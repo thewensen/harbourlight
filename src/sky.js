@@ -3,9 +3,9 @@ import * as THREE from 'three';
 
 const c = (hex) => new THREE.Color(hex);
 export const TIMES = {
-  golden: { label: 'Golden hour', sun: [-0.8, 0.44, -0.36], sunColor: c('#ffc483'), power: 4.2, zenith: c('#3f79b8'), horizon: c('#f2c9a0'), skyLight: c('#a9c4e6'), bounce: c('#a08468'), ambient: 1.9, haze: 0.00042, night: 0.12, exposure: 0.82 },
-  day: { label: 'Midday', sun: [-0.35, 0.86, -0.4], sunColor: c('#fff3df'), power: 4.0, zenith: c('#2468b8'), horizon: c('#bcd9ee'), skyLight: c('#bcd8f5'), bounce: c('#a39a8a'), ambient: 2.0, haze: 0.00024, night: 0, exposure: 0.8 },
-  night: { label: 'Night', sun: [0.5, 0.62, 0.5], sunColor: c('#8fb0ff'), power: 0.55, zenith: c('#060b1c'), horizon: c('#2a2c4c'), skyLight: c('#5a6da8'), bounce: c('#4a3a34'), ambient: 0.95, haze: 0.0005, night: 1, exposure: 1.15 },
+  golden: { label: 'Golden hour', sun: [-0.8, 0.44, -0.36], sunColor: c('#ffd2a0'), power: 5.4, zenith: c('#2f74c0'), horizon: c('#f6d3b0'), skyLight: c('#a9c4e6'), bounce: c('#a08468'), ambient: 3.6, haze: 0.00019, night: 0.12, exposure: 1.0 },
+  day: { label: 'Midday', sun: [-0.35, 0.86, -0.4], sunColor: c('#fff3df'), power: 4.0, zenith: c('#2468b8'), horizon: c('#bcd9ee'), skyLight: c('#bcd8f5'), bounce: c('#a39a8a'), ambient: 3.0, haze: 0.00012, night: 0, exposure: 0.9 },
+  night: { label: 'Night', sun: [0.5, 0.62, 0.5], sunColor: c('#8fb0ff'), power: 0.55, zenith: c('#060b1c'), horizon: c('#2a2c4c'), skyLight: c('#5a6da8'), bounce: c('#4a3a34'), ambient: 0.95, haze: 0.0003, night: 1, exposure: 1.15 },
 };
 
 export const env = {
@@ -29,15 +29,21 @@ float noise(vec2 p) {
 }`;
 
 // Replace three's flat fog with haze that takes the colour of the sky behind it.
+// It joins the end of opaque_fragment so that it is applied before tone mapping.
 THREE.ShaderChunk.fog_pars_vertex = 'varying vec3 vRay; varying float vHazeY;';
 THREE.ShaderChunk.fog_vertex = 'vRay = (vec4(mvPosition.xyz, 0.) * viewMatrix).xyz; vHazeY = vRay.y + cameraPosition.y;';
 THREE.ShaderChunk.fog_pars_fragment = '';
-THREE.ShaderChunk.fog_fragment = /* glsl */ `{
+THREE.ShaderChunk.fog_fragment = '';
+THREE.ShaderChunk.opaque_fragment += /* glsl */ `
+#ifdef USE_FOG
+{
   float dist = length(vRay);
   float haze = 1. - exp(-dist * uHaze * mix(1.25, .45, clamp(vHazeY / 260., 0., 1.)));
   vec3 d = vRay / dist; d.y = max(d.y, .015);
   gl_FragColor.rgb = mix(gl_FragColor.rgb, skyColor(d), min(haze, .94));
-}`;
+}
+#endif
+`;
 
 /** Give a built-in material the shared uniforms, plus optional shader edits. */
 export function lit(material, key = 'plain', edit = null) {
@@ -78,7 +84,7 @@ export class Sky {
           vec3 tint = mix(uHorizon * 1.02 + uSunColor * (.1 + .5 * pow(s, 6.)), uHorizon * .7, uNight);
           col = mix(col, tint, cloud * mix(.72, .3, uNight));
           vec2 g = floor(vec2(atan(d.z, d.x) * 160., d.y * 170.));
-          col += step(.9965, hash(g)) * uNight * (1. - cloud) * smoothstep(.05, .4, d.y) * hash(g + 3.) * .8;
+          col += step(.9965, hash(g)) * smoothstep(.5, 1., uNight) * (1. - cloud) * smoothstep(.05, .4, d.y) * hash(g + 3.) * .8;
         }
         gl_FragColor = vec4(col, 1.);
         #include <tonemapping_fragment>
