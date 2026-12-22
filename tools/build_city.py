@@ -1,0 +1,367 @@
+"""Turn the raw Overture/OpenStreetMap extract into data/city.json for the game.
+
+Usage: python tools/build_city.py <cache_dir> data/city.json   (needs: pyarrow shapely)
+
+Output coordinates are integer decimetres, x east and z south of ORIGIN.
+Polygons are lists of flat rings [x0,z0,x1,z1,...]: the outline, then any holes.
+"""
+import heapq
+import json
+import math
+import sys
+from collections import defaultdict
+
+import pyarrow.parquet as pq
+import shapely
+from shapely.geometry import LineString, Point, Polygon, box
+from shapely.ops import linemerge, substring, unary_union
+
+ORIGIN = (151.2093, -33.8675)  # Martin Place
+KX = 111320 * math.cos(math.radians(ORIGIN[1]))
+KZ = 110920
+CORE = (151.2005, -33.8765, 151.2165, -33.8535)  # west, south, east, north
+WIDTH = {"motorway": 9, "trunk": 9, "primary": 13, "secondary": 13, "tertiary": 11, "residential": 8.5,
+         "unclassified": 8.5, "living_street": 6, "service": 4.5, "pedestrian": 10}
+DRIVE = set(WIDTH) - {"pedestrian"}
+STOREY = 3.7
+STONE_NAMES = ("Queen Victoria Building", "Sydney Town Hall", "General Post Office", "Museum", "Cathedral",
+               "Church", "Mint", "Customs House", "State Library", "Lands", "Treasury")
+
+
+def to_xy(lon, lat, *_):
+    return (lon - ORIGIN[0]) * KX, -(lat - ORIGIN[1]) * KZ
+
+
+x0, z1 = to_xy(CORE[0], CORE[1])
+x1, z0 = to_xy(CORE[2], CORE[3])
+AREA = box(x0, z0, x1, z1)
+FAR = box(-2600, -3300, 2600, 2500)
+
+
+def load(cache, name):
+    rows = pq.read_table(f"{cache}/{name}.pq").to_pylist()
+    for r in rows:
+        r["g"] = shapely.transform(shapely.from_wkb(r["geometry"]), to_xy, interleaved=False)
+        r["name"] = (r.get("names") or {}).get("primary")
+    return rows
+
+
+def dm(v):
+    return round(v * 10)
+
+
+def flat(points):
+    return [dm(v) for p in points for v in p[:2]]
+
+
+def polys(g):
+    return [p for p in getattr(g, "geoms", [g]) if p.geom_type == "Polygon" and p.area > 1]
+
+
+def rings(p):
+    return [flat(list(p.exterior.coords)[:-1])] + [flat(list(h.coords)[:-1]) for h in p.interiors if Polygon(h).area > 2]
+
+
+def cells(g, size=250):
+    """Split a big geometry into grid cells so the game can cull it."""
+    out = []
+    bx0, bz0, bx1, bz1 = g.bounds
+    for i in range(math.floor(bx0 / size), math.ceil(bx1 / size)):
+        for j in range(math.floor(bz0 / size), math.ceil(bz1 / size)):
+            c = g.intersection(box(i * size, j * size, (i + 1) * size, (j + 1) * size))
+            out += [rings(p) for p in polys(c)]
+    return out
+
+
+def is_area(r):
+    return "Polygon" in r["g"].geom_type
+
+
+def seeded(g, salt=0):
+    """A repeatable 0..1 number from a shape's position."""
+    c = g.representative_point()
+    return (math.sin(c.x * 12.9898 + c.y * 78.233 + salt * 37.7) * 43758.5453) % 1
+
+
+def height_of(r, fallback=None):
+    # Machine-estimated heights are poor for towers, so mapped floor counts win over them.
+    machine = any(s["dataset"].startswith("Microsoft") and "height" in (s["property"] or "") for s in r["sources"])
+    if r["height"] and not machine:
+        return r["height"]
+    if r["num_floors"]:
+        return r["num_floors"] * STOREY + 1.5
+    return r["height"] or fallback
+
+
+def facade(material, top, r):
+    """0 glass curtain wall, 1 concrete grid, 2 sandstone, 3 brick."""
+    known = {"sandstone": 2, "stone": 2, "brick": 3, "glass": 0, "concrete": 1}
+    if material in known:
+        return known[material]
+    if top > 45:
+        return 0 if r < 0.58 else 1
+    return 2 if r < 0.38 else 3 if r < 0.62 else 1 if r < 0.88 else 0
+
+
+def buildings(cache):
+    parts = defaultdict(list)
+    for p in load(cache, "part"):
+        if not p["is_underground"]:
+            parts[p["building_id"]].append(p)
+    out, marks = [], {}
+
+    def emit(g, base, top, name=None, material=None):
+        for p in polys(g.buffer(0).simplify(0.25)):
+            if p.area < 6 or top - base < 1:
+                continue
+            row = {"r": rings(p), "b": round(base, 1), "t": round(top, 1), "s": facade(material, top, seeded(p))}
+            if name:
+                row["n"] = name
+            out.append(row)
+
+    for b in load(cache, "building"):
+        g, name = b["g"], b["name"]
+        if b["is_underground"] or not AREA.intersects(g):
+            continue
+        if name in ("Sydney Opera House", "Sydney Harbour Bridge - South Pylons"):
+            marks[name] = g
+            continue
+        if b["class"] in ("roof", "carport") or (b["min_height"] or 0) > 2.5:
+            continue  # canopies would block footpaths as solid boxes
+        material = b["facade_material"]
+        if name and any(k in name for k in STONE_NAMES):
+            material = "sandstone"
+        guess = 3.2 if g.area < 40 else 7 + seeded(g) * (9 if g.area < 900 else 16)
+        top = height_of(b, guess)
+        known = [(p, h) for p in parts.get(b["id"], []) if (h := height_of(p))]
+        if not known:
+            emit(g, 0, top, name, material)
+            continue
+        whole = unary_union([p["g"].buffer(0) for p, _ in known]).area > 0.8 * g.area
+        if not whole:
+            tallest = max(h for _, h in known)
+            emit(g, 0, top if top < tallest * 0.7 else min(18, tallest * 0.4), name, material)
+        for p, h in known:
+            if p["name"] == "Sydney Tower":
+                marks["Sydney Tower"] = p["g"]
+            if p["name"] == "Sydney Tower" or h > 280:
+                continue  # modelled by hand in the game
+            base = p["min_height"] or (p["min_floor"] or 0) * STOREY
+            emit(p["g"], base if base < h else 0, h, name if whole else None, p["facade_material"] or material)
+    return out, marks
+
+
+def spans(seg):
+    """Yield (start, end, level, is_tunnel, is_bridge) for each uniform stretch of a road segment."""
+    rules = (seg["level_rules"] or []) + (seg["road_flags"] or [])
+    cuts = sorted({0.0, 1.0}.union(*(r["between"] or [] for r in rules)))
+    for a, b in zip(cuts, cuts[1:]):
+        def here(r):
+            return not r["between"] or r["between"][0] <= (a + b) / 2 <= r["between"][1]
+        level = next((r["value"] for r in seg["level_rules"] or [] if here(r)), 0)
+        flags = {v for r in seg["road_flags"] or [] if here(r) for v in r["values"]}
+        yield a, b, level, "is_tunnel" in flags or level < 0, "is_bridge" in flags
+
+
+def roads(cache, pylon):
+    """Ground roads as lines, raised roads as ribbons with a height at each point."""
+    ways = []
+    south = box(x0 - 200, pylon[1], x1 + 200, z1 + 200)  # the game models the bridge itself, north of here
+    for s in load(cache, "seg"):
+        if s["subtype"] != "road" or s["class"] not in WIDTH or "Tunnel" in (s["name"] or ""):
+            continue
+        for a, b, level, tunnel, bridge in spans(s):
+            line = substring(s["g"], a, b, normalized=True).intersection(south)
+            if tunnel or line.geom_type != "LineString" or line.length < 2 or not line.intersects(AREA.buffer(150)):
+                continue
+            ways.append({"p": list(line.segmentize(12).coords), "c": s["class"], "n": s["name"] or "",
+                         "lift": bridge and level > 0, "level": level})
+
+    def key(p):
+        return round(p[0], 1), round(p[1], 1)
+
+    def ramps(w):
+        return w["lift"] or w["c"] not in ("service", "living_street")
+
+    graph, height = defaultdict(list), {}
+    for w in filter(ramps, ways):
+        for p, q in zip(w["p"], w["p"][1:]):
+            d = math.dist(p, q)
+            graph[key(p)].append((key(q), d))
+            graph[key(q)].append((key(p), d))
+        for p in w["p"]:
+            h = 6.5 * min(w["level"], 2) if w["lift"] else 0
+            if w["n"].startswith("Bradfield") and "ramp" not in w["n"]:
+                h = max(0, 52 - 0.075 * math.dist(p, pylon))  # climb to the Harbour Bridge deck
+            if h > height.get(key(p), 0):
+                height[key(p)] = h
+    queue = [(-h, k) for k, h in height.items()]
+    heapq.heapify(queue)
+    while queue:  # every raised road ramps down along the roads it joins
+        h, k = heapq.heappop(queue)
+        if -h < height[k]:
+            continue
+        for q, d in graph[k]:
+            nh = -h - 0.085 * d
+            if nh > height.get(q, 0):
+                height[q] = nh
+                heapq.heappush(queue, (-nh, q))
+
+    ground, decks = [], []
+
+    def flush(run, up, w):
+        if len(run) < 2:
+            return
+        if up:
+            decks.append({"p": [dm(v) for p, h in run for v in (*p[:2], h)], "w": WIDTH[w["c"]], "f": int(w["c"] == "pedestrian")})
+        else:
+            ground.append((LineString([p[:2] for p, _ in run]), w["c"], w["n"]))
+
+    for w in ways:
+        pts = [(p, height.get(key(p), 0) if ramps(w) else 0) for p in w["p"]]
+        run, was = [pts[0]], None
+        for a, b in zip(pts, pts[1:]):
+            up = a[1] > 0.3 or b[1] > 0.3
+            if was is not None and up != was:
+                flush(run, was, w)
+                run = [a]
+            run.append(b)
+            was = up
+        flush(run, was, w)
+    return ground, decks
+
+
+def street_lamps(ground, free):
+    lamps, seen = [], set()
+    for l, c, _ in ground:
+        if c in ("service", "living_street") or l.length < 20:
+            continue
+        for k, d in enumerate(range(10, int(l.length), 34)):
+            a, b = l.interpolate(d - 1), l.interpolate(d)
+            side = (WIDTH[c] / 2 + 0.9) * (1 if k % 2 else -1)
+            nx, nz = -(b.y - a.y) * side, (b.x - a.x) * side
+            p = Point(b.x + nx, b.y + nz)
+            cell = (p.x // 12, p.y // 12)
+            if cell not in seen and free(p):
+                seen.add(cell)
+                lamps.append([dm(p.x), dm(p.y), round(math.degrees(math.atan2(-nx, -nz)))])
+    return lamps
+
+
+def shop_awnings(blds, solid, road, plaza):
+    """Awnings along ground-floor edges that face a street: [ax,az,bx,bz,outward x,outward z]."""
+    street = unary_union([road, plaza]).buffer(6)
+    core = solid.buffer(-0.5)
+    for g in (street, core, road):
+        shapely.prepare(g)
+    out = []
+    for b in blds:
+        shape = Polygon(zip(b["r"][0][::2], b["r"][0][1::2]))
+        if b["b"] > 0 or b["t"] < 9 or seeded(shape, 3) < 0.35:
+            continue
+        pts = [(x / 10, z / 10) for x, z in shape.exterior.coords]
+        sign = 1 if shape.exterior.is_ccw else -1
+        for (ax, az), (bx, bz) in zip(pts, pts[1:]):
+            d = math.dist((ax, az), (bx, bz))
+            if d < 7:
+                continue
+            nx, nz = (bz - az) / d * sign, -(bx - ax) / d * sign
+            strip = LineString([(ax + nx * 1.4, az + nz * 1.4), (bx + nx * 1.4, bz + nz * 1.4)]).buffer(1, cap_style="flat")
+            if street.contains(strip.centroid) and not strip.intersects(road) and not strip.intersects(core):
+                out.append([dm(v) for v in (ax, az, bx, bz, nx * 2.4, nz * 2.4)])
+    return out
+
+
+def skyline(cache):
+    out = []
+    for r in load(cache, "far"):
+        g = r["g"]
+        if AREA.intersects(g) or not FAR.contains(g) or g.area < 60:
+            continue
+        h = r["height"] or (r["num_floors"] or 0) * STOREY
+        if h < 20:
+            if seeded(g) > 0.22 or g.area < 150:
+                continue  # a sample of low buildings is enough at this distance
+            h = max(h, 7 + seeded(g, 1) * 5)
+        out.append({"r": flat(list(g.minimum_rotated_rectangle.exterior.coords)[:-1]), "t": round(h)})
+    return out
+
+
+def main(cache, out):
+    blds, marks = buildings(cache)
+    opera, pylons = marks["Sydney Opera House"], marks["Sydney Harbour Bridge - South Pylons"]
+    ground, decks = roads(cache, (pylons.centroid.x, pylons.centroid.y))
+    segs, uses, nature, infra = (load(cache, n) for n in ("seg", "landuse", "land", "infra"))
+
+    near = AREA.buffer(60)
+    coast = unary_union([r["g"].buffer(0) for r in load(cache, "farland") if r["subtype"] == "land" and is_area(r)]).intersection(FAR.buffer(100))
+    coast = coast.difference(unary_union([r["g"].buffer(0) for r in load(cache, "farwater") if is_area(r) and r["g"].area > 20000]))
+    piers = unary_union([r["g"].buffer(0 if is_area(r) else 2) for r in infra if r["class"] in ("pier", "breakwater", "quay")])
+    land = unary_union([coast.intersection(near), piers.intersection(near), opera.buffer(4)]).buffer(0.4).buffer(-0.4).simplify(0.3)
+    farland = coast.intersection(FAR).difference(near).simplify(4)
+    solid = unary_union([Polygon([(x / 10, z / 10) for x, z in zip(b["r"][0][::2], b["r"][0][1::2])]).buffer(0) for b in blds])
+
+    road = unary_union([l.buffer(WIDTH[c] / 2) for l, c, _ in ground if c in DRIVE])
+    road = road.buffer(1.5).buffer(-1.5).intersection(land).difference(solid.buffer(1)).simplify(0.2)
+    kerb = road.buffer(0.3).difference(road).intersection(land)
+    plaza = unary_union([l.buffer(WIDTH[c] / 2, cap_style="flat") for l, c, _ in ground if c == "pedestrian"]
+                        + [r["g"].buffer(0) for r in uses if r["subtype"] == "pedestrian" and is_area(r)])
+    plaza = plaza.intersection(land).difference(road.buffer(0.3)).simplify(0.2)
+    green = [r["g"].buffer(0) for r in uses if r["class"] in ("park", "grass", "garden", "flowerbed", "pitch") and is_area(r)]
+    green += [r["g"].buffer(0) for r in nature if r["class"] in ("grass", "grassland", "wood", "forest", "scrub") and is_area(r)]
+    paths = unary_union([s["g"].buffer(1.6) for s in segs if s["class"] in ("footway", "path", "steps", "cycleway") and not s["level_rules"]])
+    grass = unary_union(green).intersection(land).difference(unary_union([road.buffer(2.5), plaza, paths])).simplify(0.4)
+    farpark = unary_union([r["g"].buffer(0) for r in load(cache, "farpark") if r["class"] == "park" and is_area(r)])
+
+    streets, lanes, by_name = defaultdict(list), [], defaultdict(list)
+    for l, c, n in ground:
+        if n:
+            streets[n].append(flat(l.simplify(2).coords))
+        if c in ("secondary", "tertiary", "primary") and l.length > 25:
+            lanes.append(flat(l.simplify(0.5).coords))
+        if n and c in ("secondary", "tertiary", "residential", "unclassified") and AREA.contains(l):
+            by_name[n].append(l)
+
+    def joined(lines, shortest):
+        merged = linemerge(lines) if len(lines) > 1 else lines[0]
+        return [flat(l.simplify(0.4).coords) for l in getattr(merged, "geoms", [merged]) if l.length > shortest]
+
+    rails = [s["g"].intersection(AREA) for s in segs if s["class"] == "light_rail"]
+    rails = [l for g in rails for l in getattr(g, "geoms", [g]) if l.geom_type == "LineString" and l.length > 0]
+
+    blocked = unary_union([solid.buffer(0.6), road])
+    for g in (blocked, land):
+        shapely.prepare(g)
+
+    def free(p):
+        return AREA.contains(p) and land.contains(p) and not blocked.contains(p)
+
+    def points(rows, cls, anywhere=False):
+        return [flat([(r["g"].x, r["g"].y)]) for r in rows
+                if r["class"] == cls and r["g"].geom_type == "Point" and (AREA.contains(r["g"]) if anywhere else free(r["g"]))]
+
+    tower = marks["Sydney Tower"].centroid
+    data = {
+        "credit": "Map data (c) OpenStreetMap contributors (ODbL), via Overture Maps Foundation",
+        "origin": ORIGIN, "bounds": [dm(v) for v in (x0, z0, x1, z1)],
+        "buildings": blds, "decks": decks,
+        "land": [rings(p) for p in polys(land)], "landCells": cells(land),
+        "road": cells(road), "kerb": cells(kerb), "plaza": cells(plaza), "grass": cells(grass),
+        "lanes": lanes, "streets": streets, "routes": [r for ls in by_name.values() for r in joined(ls, 140)],
+        "trams": joined(rails, 60), "trees": points(nature, "tree"), "lamps": street_lamps(ground, free),
+        "benches": points(infra, "bench"), "bins": points(infra, "waste_basket"), "signals": points(infra, "traffic_signals", True),
+        "awnings": shop_awnings(blds, solid, road, plaza), "far": skyline(cache),
+        "farLand": [rings(p) for p in polys(farland)], "farPark": [rings(p) for p in polys(farpark.intersection(farland).simplify(5))],
+        "marks": {"opera": [rings(p)[0] for p in polys(opera)], "tower": [dm(tower.x), dm(tower.y)],
+                  "pylons": [[dm(p.centroid.x), dm(p.centroid.y)] for p in polys(pylons)]},
+    }
+    with open(out, "w") as f:
+        json.dump(data, f, separators=(",", ":"))
+    for k, v in data.items():
+        print(k, len(v), len(json.dumps(v)) // 1024, "KB")
+    print("tallest", [(b["t"], b.get("n")) for b in sorted(blds, key=lambda b: -b["t"])[:24]])
+    print("opera", opera.bounds, "marks", data["marks"]["pylons"], data["marks"]["tower"], "highest deck", max(max(d["p"][2::3]) for d in data["decks"]))
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:3])

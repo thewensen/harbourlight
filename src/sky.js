@@ -1,0 +1,110 @@
+// Time of day, sky, haze and the shared lighting uniforms every material reads.
+import * as THREE from 'three';
+
+const c = (hex) => new THREE.Color(hex);
+export const TIMES = {
+  golden: { label: 'Golden hour', sun: [-0.8, 0.44, -0.36], sunColor: c('#ffc483'), power: 4.2, zenith: c('#3f79b8'), horizon: c('#f2c9a0'), skyLight: c('#a9c4e6'), bounce: c('#a08468'), ambient: 1.9, haze: 0.00042, night: 0.12, exposure: 0.82 },
+  day: { label: 'Midday', sun: [-0.35, 0.86, -0.4], sunColor: c('#fff3df'), power: 4.0, zenith: c('#2468b8'), horizon: c('#bcd9ee'), skyLight: c('#bcd8f5'), bounce: c('#a39a8a'), ambient: 2.0, haze: 0.00024, night: 0, exposure: 0.8 },
+  night: { label: 'Night', sun: [0.5, 0.62, 0.5], sunColor: c('#8fb0ff'), power: 0.55, zenith: c('#060b1c'), horizon: c('#2a2c4c'), skyLight: c('#5a6da8'), bounce: c('#4a3a34'), ambient: 0.95, haze: 0.0005, night: 1, exposure: 1.15 },
+};
+
+export const env = {
+  uSun: { value: new THREE.Vector3(0, 1, 0) }, uSunColor: { value: c('#fff') }, uZenith: { value: c('#fff') }, uHorizon: { value: c('#fff') },
+  uHaze: { value: 0.0004 }, uNight: { value: 0 }, uTime: { value: 0 },
+};
+
+export const SKY_GLSL = /* glsl */ `
+uniform vec3 uSun, uSunColor, uZenith, uHorizon;
+uniform float uHaze, uNight, uTime;
+vec3 skyColor(vec3 d) {
+  float up = clamp(d.y, 0., 1.), s = max(dot(d, uSun), 0.);
+  vec3 col = mix(uHorizon, uZenith, 1. - pow(1. - up, 3.2));
+  float day = 1. - uNight * .92;
+  return col + uSunColor * day * (pow(s, 5.) * .16 * (1. - up) + pow(s, 48.) * .3);
+}
+float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}`;
+
+// Replace three's flat fog with haze that takes the colour of the sky behind it.
+THREE.ShaderChunk.fog_pars_vertex = 'varying vec3 vRay; varying float vHazeY;';
+THREE.ShaderChunk.fog_vertex = 'vRay = (vec4(mvPosition.xyz, 0.) * viewMatrix).xyz; vHazeY = vRay.y + cameraPosition.y;';
+THREE.ShaderChunk.fog_pars_fragment = '';
+THREE.ShaderChunk.fog_fragment = /* glsl */ `{
+  float dist = length(vRay);
+  float haze = 1. - exp(-dist * uHaze * mix(1.25, .45, clamp(vHazeY / 260., 0., 1.)));
+  vec3 d = vRay / dist; d.y = max(d.y, .015);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, skyColor(d), min(haze, .94));
+}`;
+
+/** Give a built-in material the shared uniforms, plus optional shader edits. */
+export function lit(material, key = 'plain', edit = null) {
+  material.fog = true;
+  material.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, env);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vRay; varying float vHazeY;\n${SKY_GLSL}`);
+    edit?.(s);
+  };
+  material.customProgramCacheKey = () => key;
+  return material;
+}
+
+export class Sky {
+  constructor(scene) {
+    scene.fog = new THREE.Fog(0xffffff, 1, 5000); // switches three's fog hooks on
+    this.sun = new THREE.DirectionalLight(0xffffff, 1);
+    this.sun.castShadow = true;
+    const cam = this.sun.shadow.camera;
+    cam.left = cam.bottom = -115; cam.right = cam.top = 115; cam.near = 1; cam.far = 1100;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.25;
+    this.fill = new THREE.HemisphereLight(0xffffff, 0xffffff, 1);
+    scene.add(this.sun, this.sun.target, this.fill);
+
+    this.dome = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false, depthTest: false, uniforms: env,
+      vertexShader: 'varying vec3 vDir; void main() { vDir = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.); gl_Position = p.xyww; }',
+      fragmentShader: `varying vec3 vDir;\n${SKY_GLSL}
+      void main() {
+        vec3 d = normalize(vDir), col = skyColor(vec3(d.x, max(d.y, .0), d.z));
+        float s = max(dot(d, uSun), 0.);
+        col += uSunColor * mix(smoothstep(.9994, .9998, s) * 14., smoothstep(.9996, .9998, s) * 1.6, uNight);
+        if (d.y > .02) {
+          vec2 p = d.xz / (d.y + .12) * 1.6 + uTime * .004;
+          float n = noise(p) * .5 + noise(p * 2.1 + 7.) * .27 + noise(p * 4.3) * .15 + noise(p * 9.1) * .08;
+          float cloud = smoothstep(.52, .82, n) * smoothstep(.02, .2, d.y);
+          vec3 tint = mix(uHorizon * 1.02 + uSunColor * (.1 + .5 * pow(s, 6.)), uHorizon * .7, uNight);
+          col = mix(col, tint, cloud * mix(.72, .3, uNight));
+          vec2 g = floor(vec2(atan(d.z, d.x) * 160., d.y * 170.));
+          col += step(.9965, hash(g)) * uNight * (1. - cloud) * smoothstep(.05, .4, d.y) * hash(g + 3.) * .8;
+        }
+        gl_FragColor = vec4(col, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+    }));
+    this.dome.renderOrder = -10;
+    this.dome.frustumCulled = false;
+    scene.add(this.dome);
+  }
+
+  set(name, renderer) {
+    const t = TIMES[(this.name = name)];
+    env.uSun.value.set(...t.sun).normalize();
+    env.uSunColor.value.copy(t.sunColor); env.uZenith.value.copy(t.zenith); env.uHorizon.value.copy(t.horizon);
+    env.uHaze.value = t.haze; env.uNight.value = t.night;
+    this.sun.color.copy(t.sunColor); this.sun.intensity = t.power;
+    this.fill.color.copy(t.skyLight); this.fill.groundColor.copy(t.bounce); this.fill.intensity = t.ambient;
+    renderer.toneMappingExposure = t.exposure;
+  }
+
+  /** Keep the shadowed area centred ahead of the hero, snapped so edges don't shimmer. */
+  follow(p, ahead) {
+    const snap = 230 / this.sun.shadow.mapSize.x * 8;
+    const x = Math.round((p.x + ahead.x * 55) / snap) * snap, z = Math.round((p.z + ahead.z * 55) / snap) * snap;
+    this.sun.target.position.set(x, p.y, z);
+    this.sun.position.copy(env.uSun.value).multiplyScalar(600).add(this.sun.target.position);
+  }
+}
