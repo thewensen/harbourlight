@@ -3,19 +3,29 @@ import * as THREE from 'three';
 
 const c = (hex) => new THREE.Color(hex);
 export const TIMES = {
-  golden: { label: 'Golden hour', sun: [-0.8, 0.44, -0.36], sunColor: c('#ffd2a0'), power: 5.4, zenith: c('#2f74c0'), horizon: c('#f6d3b0'), skyLight: c('#a9c4e6'), bounce: c('#a08468'), ambient: 3.6, haze: 0.00019, night: 0.12, exposure: 1.0 },
-  day: { label: 'Midday', sun: [-0.35, 0.86, -0.4], sunColor: c('#fff3df'), power: 4.0, zenith: c('#2468b8'), horizon: c('#bcd9ee'), skyLight: c('#bcd8f5'), bounce: c('#a39a8a'), ambient: 3.0, haze: 0.00012, night: 0, exposure: 0.9 },
-  night: { label: 'Night', sun: [0.5, 0.62, 0.5], sunColor: c('#8fb0ff'), power: 0.55, zenith: c('#060b1c'), horizon: c('#2a2c4c'), skyLight: c('#5a6da8'), bounce: c('#4a3a34'), ambient: 0.95, haze: 0.0003, night: 1, exposure: 1.15 },
+  golden: { label: 'Golden hour', sun: [-0.42, 0.52, -0.74], sunColor: c('#ffd2a0'), power: 5.4, zenith: c('#2f74c0'), horizon: c('#f6d3b0'), skyLight: c('#b4cdee'), bounce: c('#a49a90'), ambient: 6.5, canyon: 1.5, haze: 0.00022, night: 0.1, exposure: 1.5 },
+  day: { label: 'Midday', sun: [-0.35, 0.86, -0.4], sunColor: c('#fff3df'), power: 4.0, zenith: c('#2468b8'), horizon: c('#bcd9ee'), skyLight: c('#bcd8f5'), bounce: c('#a39a8a'), ambient: 4.2, canyon: 0.8, haze: 0.00012, night: 0, exposure: 0.9 },
+  night: { label: 'Night', sun: [0.5, 0.62, 0.5], sunColor: c('#8fb0ff'), power: 0.55, zenith: c('#060b1c'), horizon: c('#2a2c4c'), skyLight: c('#5a6da8'), bounce: c('#4a3a34'), ambient: 1.6, canyon: 0.5, haze: 0.0003, night: 1, exposure: 1.15 },
 };
 
 export const env = {
   uSun: { value: new THREE.Vector3(0, 1, 0) }, uSunColor: { value: c('#fff') }, uZenith: { value: c('#fff') }, uHorizon: { value: c('#fff') },
   uHaze: { value: 0.0004 }, uNight: { value: 0 }, uTime: { value: 0 },
+  uColorMaps: { value: null }, uNormalMaps: { value: null }, uSkyVis: { value: null }, uReflect: { value: null }, uSkyBox: { value: new THREE.Vector4(0, 0, 1, 1) }, uBounce: { value: c('#fff') },
 };
 
 export const SKY_GLSL = /* glsl */ `
 uniform vec3 uSun, uSunColor, uZenith, uHorizon;
 uniform float uHaze, uNight, uTime;
+uniform sampler2D uSkyVis, uReflect; uniform vec4 uSkyBox; uniform vec3 uBounce;
+/** Baked share of open sky at a point: narrow streets get less light than rooftops. */
+float skyVisible(vec3 p, vec3 n) {
+  vec2 uv = (p.xz + n.xz * 3. - uSkyBox.xy) / uSkyBox.zw;
+  if (any(greaterThan(abs(uv - .5), vec2(.5)))) return 1.;
+  vec3 v = texture2D(uSkyVis, uv).rgb;
+  float y = max(p.y, 0.);
+  return y < 25. ? mix(v.r, v.g, y / 25.) : mix(mix(v.g, v.b, min((y - 25.) / 55., 1.)), 1., smoothstep(80., 200., y));
+}
 vec3 skyColor(vec3 d) {
   float up = clamp(d.y, 0., 1.), s = max(dot(d, uSun), 0.);
   vec3 col = mix(uHorizon, uZenith, 1. - pow(1. - up, 3.2));
@@ -45,12 +55,24 @@ THREE.ShaderChunk.opaque_fragment += /* glsl */ `
 #endif
 `;
 
+// Photographic response with a little extra contrast and colour.
+THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }', `
+vec3 CustomToneMapping(vec3 color) {
+  vec3 c = AgXToneMapping(color);
+  c = pow(c, vec3(1.42)) * 1.42;
+  return clamp(mix(vec3(dot(c, vec3(.2126, .7152, .0722))), c, 1.22), 0., 1.);
+}`);
+
 /** Give a built-in material the shared uniforms, plus optional shader edits. */
 export function lit(material, key = 'plain', edit = null) {
   material.fog = true;
   material.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, env);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vRay; varying float vHazeY;\n${SKY_GLSL}`);
+    s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      { vec3 wn = inverseTransformDirection(normal, viewMatrix); float vis = skyVisible(vRay + cameraPosition, wn);
+        reflectedLight.indirectDiffuse = reflectedLight.indirectDiffuse * vis + uBounce * (1. - vis) * BRDF_Lambert(diffuseColor.rgb);
+        reflectedLight.indirectSpecular *= mix(.35, 1., vis); }`);
     edit?.(s);
   };
   material.customProgramCacheKey = () => key;
@@ -63,7 +85,7 @@ export class Sky {
     this.sun = new THREE.DirectionalLight(0xffffff, 1);
     this.sun.castShadow = true;
     const cam = this.sun.shadow.camera;
-    cam.left = cam.bottom = -115; cam.right = cam.top = 115; cam.near = 1; cam.far = 1100;
+    cam.left = cam.bottom = -90; cam.right = cam.top = 90; cam.near = 1; cam.far = 1100;
     this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.25;
     this.fill = new THREE.HemisphereLight(0xffffff, 0xffffff, 1);
@@ -104,12 +126,13 @@ export class Sky {
     this.sun.color.copy(t.sunColor); this.sun.intensity = t.power;
     this.fill.color.copy(t.skyLight); this.fill.groundColor.copy(t.bounce); this.fill.intensity = t.ambient;
     renderer.toneMappingExposure = t.exposure;
+    env.uBounce.value.copy(t.bounce).lerp(t.horizon, 0.25).multiplyScalar(t.canyon);
   }
 
   /** Keep the shadowed area centred ahead of the hero, snapped so edges don't shimmer. */
   follow(p, ahead) {
-    const snap = 230 / this.sun.shadow.mapSize.x * 8;
-    const x = Math.round((p.x + ahead.x * 55) / snap) * snap, z = Math.round((p.z + ahead.z * 55) / snap) * snap;
+    const snap = 180 / this.sun.shadow.mapSize.x * 8;
+    const x = Math.round((p.x + ahead.x * 48) / snap) * snap, z = Math.round((p.z + ahead.z * 48) / snap) * snap;
     this.sun.target.position.set(x, p.y, z);
     this.sun.position.copy(env.uSun.value).multiplyScalar(600).add(this.sun.target.position);
   }

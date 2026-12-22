@@ -287,6 +287,42 @@ def skyline(cache):
     return out
 
 
+def sky_visibility(blds, out, cell=2.0):
+    """Bake how much open sky each spot sees, at 1, 25 and 80 m up (red, green, blue)."""
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFilter
+
+    w, h = round((x1 - x0) / cell), round((z1 - z0) / cell)
+    img = Image.new("F", (w, h), 0)
+    draw = ImageDraw.Draw(img)
+    for b in sorted(blds, key=lambda b: b["t"]):
+        if b["b"] < 6:
+            draw.polygon([((x / 10 - x0) / cell, (z / 10 - z0) / cell) for x, z in zip(b["r"][0][::2], b["r"][0][1::2])], fill=b["t"])
+    top = np.asarray(img)
+    pad = 90
+    big = np.pad(top, pad, mode="edge")
+    layers = []
+    for eye in (1, 25, 80):
+        seen = np.zeros_like(top)
+        for k in range(20):
+            a = 2 * math.pi * k / 20
+            slope = np.zeros_like(top)
+            d = 2.0
+            while d < pad * cell - 4:
+                i, j = round(math.sin(a) * d / cell), round(math.cos(a) * d / cell)
+                slope = np.maximum(slope, (big[pad + i:pad + i + h, pad + j:pad + j + w] - eye) / d)
+                d *= 1.16
+            seen += 1 / (1 + slope ** 2) / 20
+        inside = top > eye  # spread street values under the walls so that facades can sample them
+        val, wt = np.where(inside, 0, seen), (~inside).astype(np.float32)
+        for _ in range(5):
+            v, c = (sum(np.roll(m, (i, j), (0, 1)) for i in (-1, 0, 1) for j in (-1, 0, 1)) / 9 for m in (val, wt))
+            grown = np.where(c > 0.01, v / np.maximum(c, 0.01), 0)
+            val, wt = np.where(wt > 0.5, val, grown), np.where(wt > 0.5, 1, (c > 0.01).astype(np.float32))
+        layers.append(np.asarray(Image.fromarray((np.clip(val, 0, 1) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.8))))
+    Image.fromarray(np.dstack(layers)).save(out)
+
+
 def main(cache, out):
     blds, marks = buildings(cache)
     opera, pylons = marks["Sydney Opera House"], marks["Sydney Harbour Bridge - South Pylons"]
@@ -303,6 +339,7 @@ def main(cache, out):
 
     road = unary_union([l.buffer(WIDTH[c] / 2) for l, c, _ in ground if c in DRIVE])
     road = road.buffer(1.5).buffer(-1.5).intersection(land).difference(solid.buffer(1)).simplify(0.2)
+    pave = land.difference(road)
     kerb = road.buffer(0.3).difference(road).intersection(land)
     plaza = unary_union([l.buffer(WIDTH[c] / 2, cap_style="flat") for l, c, _ in ground if c == "pedestrian"]
                         + [r["g"].buffer(0) for r in uses if r["subtype"] == "pedestrian" and is_area(r)])
@@ -345,7 +382,7 @@ def main(cache, out):
         "credit": "Map data (c) OpenStreetMap contributors (ODbL), via Overture Maps Foundation",
         "origin": ORIGIN, "bounds": [dm(v) for v in (x0, z0, x1, z1)],
         "buildings": blds, "decks": decks,
-        "land": [rings(p) for p in polys(land)], "landCells": cells(land),
+        "land": [rings(p) for p in polys(land)], "pave": cells(pave), "kerbLines": [flat(l.coords) for l in getattr(road.boundary, "geoms", [road.boundary])],
         "road": cells(road), "kerb": cells(kerb), "plaza": cells(plaza), "grass": cells(grass),
         "lanes": lanes, "streets": streets, "routes": [r for ls in by_name.values() for r in joined(ls, 140)],
         "trams": joined(rails, 60), "trees": points(nature, "tree"), "lamps": street_lamps(ground, free),
@@ -355,6 +392,7 @@ def main(cache, out):
         "marks": {"opera": [rings(p)[0] for p in polys(opera)], "tower": [dm(tower.x), dm(tower.y)],
                   "pylons": [[dm(p.centroid.x), dm(p.centroid.y)] for p in polys(pylons)]},
     }
+    sky_visibility(blds, out.replace("data/city.json", "assets/tex/skyvis.png"))
     with open(out, "w") as f:
         json.dump(data, f, separators=(",", ":"))
     for k, v in data.items():

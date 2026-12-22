@@ -40,7 +40,7 @@ export class World {
   #cell(i, j, make) {
     const key = i * 4096 + j;
     let c = this.cells.get(key);
-    if (!c && make) this.cells.set(key, (c = { prisms: [], edges: [], decks: [] }));
+    if (!c && make) this.cells.set(key, (c = { prisms: [], edges: [], decks: [], hollows: [] }));
     return c;
   }
 
@@ -51,6 +51,11 @@ export class World {
 
   addLand(rings) {
     this.land.push({ rings, box: boundsOf(rings) });
+  }
+
+  /** An area of land that sits lower, such as a road between kerbs. */
+  addHollow(rings, depth) {
+    this.#spread(...boundsOf(rings), (c) => c.hollows.push({ rings, depth }));
   }
 
   /** A vertical solid between heights base and top. */
@@ -89,6 +94,7 @@ export class World {
     let best = y > -STEP && this.isLand(x, z) ? 0 : -Infinity;
     const c = this.#cell(Math.floor(x / CELL), Math.floor(z / CELL));
     if (!c) return best;
+    if (best === 0) for (const h of c.hollows) if (insideRings(h.rings, x, z)) { best = -h.depth; break; }
     for (const p of c.prisms) if (p.top <= y + STEP && p.top > best && insideRings(p.rings, x, z)) best = p.top;
     for (const d of c.decks) {
       const dx = d.bx - d.ax, dz = d.bz - d.az, l2 = dx * dx + dz * dz;

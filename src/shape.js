@@ -15,11 +15,12 @@ export class Shape {
     else if (k[0] * n[0] + k[1] * n[1] + k[2] * n[2] < 0) { [b, c] = [c, b]; if (info) info = [info[0], info[2], info[1]]; }
     this.p.push(...a, ...b, ...c);
     for (let i = 0; i < 3; i++) { this.n.push(...n); this.c.push(...this.rgb); if (this.infoSize) this.info.push(...info[i]); }
+    return this;
   }
 
   quad(a, b, c, d, n, info) {
     this.tri(a, b, c, n, info && [info[0], info[1], info[2]]);
-    this.tri(a, c, d, n, info && [info[0], info[2], info[3]]);
+    return this.tri(a, c, d, n, info && [info[0], info[2], info[3]]);
   }
 
   /** Box centred at x,z with its base at y. taper shrinks the top. */

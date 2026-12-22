@@ -2,91 +2,67 @@
 import * as THREE from 'three';
 import { Shape } from './shape.js';
 import { lit } from './sky.js';
+import { GRAIN, FACADE } from './surface.js';
+import { dressStreet } from './street.js';
 import { ringArea } from './world.js';
 
-const GRID = 250;
+const GRID = 250, KERB = 0.14;
 const m = (r) => r.map((v) => v / 10);
 export const metres = (rings) => rings.map(m);
-const rand = (x, z, k = 0) => { const s = Math.sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453; return s - Math.floor(s); };
+export const rand = (x, z, k = 0) => { const s = Math.sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453; return s - Math.floor(s); };
+
+/** Outer rings wind one way and holes the other, so walls know which way is outward. */
+function wound(r, hole) {
+  if (ringArea(r) > 0 !== hole) return r;
+  const o = [];
+  for (let i = r.length - 2; i >= 0; i -= 2) o.push(r[i], r[i + 1]);
+  return o;
+}
 
 const TINTS = [
   ['#5d7c92', '#48677c', '#6f8f9c', '#3d5668', '#7c8c94', '#55707a'], // glass
   ['#b9b2a6', '#a39d95', '#c9c1b3', '#8f8b86', '#b5a797', '#d2ccc2'], // concrete
   ['#c9ae88', '#c2a57e', '#d6c09c', '#b89a72', '#dccbac'],            // Sydney sandstone
-  ['#93553f', '#a5674c', '#7d4a3a', '#b0795b', '#d0c4b2'],            // brick and render
+  ['#8a6050', '#99705c', '#765346', '#a5826c', '#d0c4b2'],            // brick and render
 ];
 
 // ---------- materials ----------
 
-const FACADE = /* glsl */ `
-float cover(float x, float a, float w) { // antialiased 'inside the first a of each cell'
-  float f = fract(x); w = max(w, 1e-4);
-  return mix(clamp(min(f, a - f) / w + .5, 0., 1.), a, smoothstep(.3, .8, w));
-}
-vec3 glow = vec3(0.);
-void facade(inout vec3 col, vec3 n, vec3 view) {
-  float style = vKind.x, seed = vKind.y;
-  vec2 p = vWall;
-  if (style > 8.5) { col *= .8 + .2 * noise(p * 2.); return; }
-  vec2 cell = style < .5 ? vec2(1.5, 3.7) : style < 1.5 ? vec2(2.4 + seed * 1.6, 3.7) : style < 2.5 ? vec2(3.1, 4.1) : vec2(2.8, 3.5);
-  vec2 frac = style < .5 ? vec2(.93, .8) : style < 1.5 ? vec2(.76, .56) : style < 2.5 ? vec2(.42, .6) : vec2(.44, .5);
-  bool shop = p.y < 4.3;
-  if (shop) { cell = vec2(4.6, 4.3); frac = vec2(.9, .74); p.y -= .3; }
-  vec2 q = p / cell, w = fwidth(vWall) / cell;
-  float win = cover(q.x, frac.x, w.x) * cover(q.y, frac.y, w.y);
-  vec2 id = floor(q);
-  float far = smoothstep(.35, .9, max(w.x, w.y)), r = mix(hash(id + seed * 91.), .5, far);
-  // solid parts: floor lines, stone courses, weathering
-  float grime = noise(vWall * vec2(.35, .06) + seed * 40.);
-  vec3 wall = col * (.84 + .24 * grime);
-  if (style > 1.5) wall *= 1. - .16 * (1. - cover(p.y / .55, .93, w.y * cell.y / .55)) - .12 * (1. - cover(q.y, .93, w.y));
-  if (style < .5) wall *= .62;
-  // glass: tinted, mirroring the sky above and darker neighbours below
-  vec3 rf = reflect(view, n);
-  float open = smoothstep(-.05, .42, rf.y + (vWall.y - 40.) / 260. + (r - .5) * .1);
-  vec3 mirror = mix(mix(uHorizon, col, .5) * .22, skyColor(normalize(vec3(rf.x, abs(rf.y) + .04, rf.z))), open);
-  float fres = .22 + .78 * pow(1. - abs(dot(view, n)), 4.);
-  vec3 glass = mix(col * .16, vec3(.025, .035, .045), style < .5 ? .2 : .75);
-  float shine = (style < .5 ? .72 : .4) * (shop ? .5 : 1.);
-  // rooms with the lights on
-  float on = step(1. - (uNight * .42 + (shop ? .62 : .035)), hash(id + seed * 17. + 5.));
-  on = mix(on, uNight * .42 + .03, far);
-  vec3 lamp = mix(vec3(1., .68, .36), vec3(.8, .9, 1.), step(.72, fract(r * 7.)));
-  float level = shop ? mix(.75, 1.7, uNight) : mix(.3, .95, uNight);
-  if (shop) { // window displays: a bright back wall behind darker shapes
-    vec2 g = fract(q) / frac; float shelf = noise(vec2(q.x * 5. + seed * 50., floor(g.y * 3.) * 7.));
-    lamp *= mix(1., .18 + .9 * smoothstep(.35, .75, shelf), smoothstep(.95, .5, g.y)) * (.55 + .6 * g.y);
-  }
-  glow = win * (mirror * fres * shine + lamp * on * level * (.5 + .5 * r));
-  col = mix(wall, glass, win);
-  col *= mix(.62, 1., smoothstep(0., 16., vWall.y)); // streets are darker near the ground
-}`;
+const BUMP = (tangent) => `#include <normal_fragment_maps>
+  { vec3 wn = inverseTransformDirection(normal, viewMatrix), T = ${tangent}, B = cross(wn, T);
+    normal = normalize((viewMatrix * vec4(T * bump.x + B * bump.y + wn * bump.z, 0.)).xyz); }`;
 
 function facadeMaterial() {
   return lit(new THREE.MeshLambertMaterial({ vertexColors: true }), 'facade', (s) => {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 info; varying vec2 vWall; flat varying vec2 vKind; varying vec3 vN;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWall = info.xy; vKind = info.zw; vN = normal;');
-    s.fragmentShader = s.fragmentShader.replace('void main() {', `varying vec2 vWall; flat varying vec2 vKind; varying vec3 vN;\n${FACADE}\nvoid main() {`)
-      .replace('#include <color_fragment>', '#include <color_fragment>\nfacade(diffuseColor.rgb, normalize(vN), normalize(vRay));')
+    s.fragmentShader = s.fragmentShader.replace('void main() {', `varying vec2 vWall; flat varying vec2 vKind; varying vec3 vN;\n${GRAIN}${FACADE}\nvoid main() {`)
+      .replace('#include <color_fragment>', '#include <color_fragment>\nfacade(diffuseColor.rgb, normalize(vN), normalize(vRay), skyVisible(vRay + cameraPosition, vN));')
+      .replace('#include <normal_fragment_maps>', BUMP('normalize(vec3(-wn.z, 0., wn.x + 1e-5))'))
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += glow;');
   });
 }
 
+// Each ground type: colour, relief and how glossy it is at a glancing angle.
+const STREET_TURN = 'mat2(.9942, .1078, -.1078, .9942)'; // the CBD grid leans about six degrees
 const GROUND = {
-  pave: 'vec2 g = p / vec2(1.2, .6); g.x += step(1., mod(g.y, 2.)) * .5; vec2 w = fwidth(p) / vec2(1.2, .6); float line = 1. - cover(g.x, .97, w.x) * cover(g.y, .95, w.y); col *= .88 + .16 * hash(floor(g)) * (1. - smoothstep(.3, .9, w.y)) - .3 * line + .1 * noise(p * .13);',
-  plaza: 'vec2 g = p / 1.5; vec2 w = fwidth(g); float line = 1. - cover(g.x, .98, w.x) * cover(g.y, .98, w.y); col *= .9 + .12 * hash(floor(g)) * (1. - smoothstep(.3, .9, w.y)) - .3 * line + .1 * noise(p * .1);',
-  road: 'col *= .78 + .3 * noise(p * .35) + .12 * noise(p * 6.);',
-  grass: 'float n = noise(p * .12), f = noise(p * 5.); col *= .72 + .4 * n + .25 * f; col.r *= 1. + .25 * noise(p * .05);',
-  plain: '',
+  pave: `vec2 u = ${STREET_TURN} * p / 3.1; col = texel(u, 1.) * 1.5 * (.8 + .45 * noise(p * .22)); float spot = smoothstep(.74, .8, noise(p * 2.6)); col *= 1. - .22 * spot; bump = texelNormal(u, 1., .9); gloss = .55 - .3 * noise(p * .7);`,
+  plaza: `vec2 u = ${STREET_TURN} * p / 3.6; col = mix(vec3(dot(texel(u, 1.), vec3(.4))), texel(u, 1.), .4) * vec3(2.5, 2.3, 2.05) * (.8 + .4 * noise(p * .2)); bump = texelNormal(u, 1., .7); gloss = .5;`,
+  road: 'vec2 u = p / 5.; vec3 a = texel(u, 0.), b = texel(u * .37 + .3, 0.); col = mix(a, b, .4) * (.95 + .6 * noise(p * .16)); col *= 1. - .28 * smoothstep(.62, .7, noise(p * .09 + 40.)); bump = texelNormal(u * 1.7, 0., 1.6); gloss = .3;',
+  grass: 'float n = noise(p * .12), f = noise(p * 5.) * .6 + noise(p * 17.) * .4; col *= .55 + .45 * n + .5 * f; col.r *= 1. + .25 * noise(p * .05);',
+  kerb: 'float joint = cover(dot(p, vec2(.107, .994)) / 1.2, .985, fwidth(p.y) / 1.2); col *= (.7 + .3 * joint) * (.65 + .5 * noise(p * 1.1) + .15 * noise(p * 9.)); gloss = .3;',
 };
 
 function groundMaterial(kind, color) {
   const mat = new THREE.MeshLambertMaterial({ color });
-  const overlay = kind !== 'pave' && kind !== 'land';
-  if (overlay) { mat.depthTest = false; mat.depthWrite = false; }
+  if (kind === 'grass' || kind === 'plaza' || kind === 'kerb') { mat.depthTest = false; mat.depthWrite = false; }
   return lit(mat, 'ground-' + kind, (s) => {
-    s.fragmentShader = s.fragmentShader.replace('void main() {', `${FACADE.split('vec3 glow')[0]}\nvoid main() {`)
-      .replace('#include <color_fragment>', `{ vec2 p = vRay.xz + cameraPosition.xz; vec3 col = diffuseColor.rgb; ${GROUND[kind] ?? ''} diffuseColor.rgb = col; }`);
+    s.fragmentShader = s.fragmentShader.replace('void main() {', `${GRAIN}\nfloat gloss = 0.;\nvoid main() {`)
+      .replace('#include <color_fragment>', `{ vec2 p = vRay.xz + cameraPosition.xz; vec3 col = diffuseColor.rgb; ${GROUND[kind]} diffuseColor.rgb = col; bump = mix(bump, vec3(0., 0., 1.), smoothstep(15., 90., length(vRay))); }`)
+      .replace('#include <normal_fragment_maps>', BUMP('vec3(1., 0., 0.)'))
+      .replace('#include <emissivemap_fragment>', `{ vec3 v = normalize(vRay), n = normalize(vec3(bump.x * .5, 1., -bump.y * .5)), r = reflect(v, n);
+        float f = pow(1. - max(dot(-v, n), 0.), 5.) * gloss, vis = skyVisible(vRay + cameraPosition, vec3(0.));
+        totalEmissiveRadiance += f * skyColor(vec3(r.x, abs(r.y), r.z)) * mix(.25, 1., vis); }`);
   });
 }
 
@@ -109,7 +85,7 @@ function waterMaterial() {
 
 // ---------- pieces ----------
 
-function mesh(shape, material, scene, { order = 0, cast = false, receive = true } = {}) {
+export function mesh(shape, material, scene, { order = 0, cast = false, receive = true } = {}) {
   const o = new THREE.Mesh(shape.geometry(), material);
   o.renderOrder = order; o.castShadow = cast; o.receiveShadow = receive;
   o.matrixAutoUpdate = false;
@@ -119,15 +95,16 @@ function mesh(shape, material, scene, { order = 0, cast = false, receive = true 
 
 function addGround(data, world, scene) {
   const layers = [
-    ['landCells', 'pave', '#a59f97', -6], ['grass', 'grass', '#5c7f3a', -5], ['plaza', 'plaza', '#b9a88f', -4],
-    ['road', 'road', '#4b4c50', -3], ['kerb', 'plain', '#cfcac0', -2],
+    ['road', 'road', '#ffffff', -7], ['pave', 'pave', '#ffffff', -6], ['grass', 'grass', '#5f7a35', -5], ['plaza', 'plaza', '#ffffff', -4],
+    ['kerb', 'kerb', '#74726e', -2],
   ];
   for (const [key, kind, color, order] of layers) {
     const mat = groundMaterial(kind, color), tiles = new Map();
     for (const rings of data[key]) {
       const r = metres(rings), id = Math.floor(r[0][0] / GRID / 2) + ',' + Math.floor(r[0][1] / GRID / 2);
       if (!tiles.has(id)) tiles.set(id, new Shape());
-      tiles.get(id).flat(r, 0);
+      tiles.get(id).flat(r, key === 'road' ? -KERB : 0);
+      if (key === 'road') world.addHollow(r, KERB);
     }
     for (const t of tiles.values()) mesh(t, mat, scene, { order });
   }
@@ -135,8 +112,15 @@ function addGround(data, world, scene) {
   for (const rings of data.land) { const r = metres(rings); world.addLand(r); quay.walls(r, -5, 0, ringArea); }
   mesh(quay, lit(new THREE.MeshLambertMaterial({ vertexColors: true })), scene, { order: -6 });
 
+  const kerbs = new Shape().color('#6e6c68');
+  for (const line of data.kerbLines) for (let i = 0; i + 3 < line.length; i += 2) {
+    const [ax, az, bx, bz] = line.slice(i, i + 4).map((v) => v / 10);
+    if (Math.hypot(bx - ax, bz - az) > 0.02) kerbs.quad([ax, -KERB, az], [bx, -KERB, bz], [bx, 0, bz], [ax, 0, az]);
+  }
+  mesh(kerbs, lit(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })), scene, { order: -5.5 });
+
   // broken centre lines
-  const paint = new Shape();
+  const paint = new Shape(), road = 0.01 - KERB;
   for (const l of data.lanes) {
     let carry = 0;
     for (let i = 0; i + 3 < l.length; i += 2) {
@@ -144,7 +128,7 @@ function addGround(data, world, scene) {
       let s = carry;
       for (; s + 3 < d; s += 9) {
         const x = ax + ux * s, z = az + uz * s, w = 0.08;
-        paint.quad([x - uz * w, 0, z + ux * w], [x + uz * w, 0, z - ux * w], [x + ux * 3 + uz * w, 0, z + uz * 3 - ux * w], [x + ux * 3 - uz * w, 0, z + uz * 3 + ux * w], [0, 1, 0]);
+        paint.quad([x - uz * w, road, z + ux * w], [x + uz * w, road, z - ux * w], [x + ux * 3 + uz * w, road, z + uz * 3 - ux * w], [x + ux * 3 - uz * w, road, z + uz * 3 + ux * w], [0, 1, 0]);
       }
       carry = Math.max(0, s - d);
     }
@@ -154,7 +138,7 @@ function addGround(data, world, scene) {
     paint.color('#5a5a5e');
     for (const o of [-0.72, 0.72]) paint.quad([ax + nx * (o - 0.06), 0, az + nz * (o - 0.06)], [ax + nx * (o + 0.06), 0, az + nz * (o + 0.06)], [bx + nx * (o + 0.06), 0, bz + nz * (o + 0.06)], [bx + nx * (o - 0.06), 0, bz + nz * (o - 0.06)], [0, 1, 0]);
   }
-  mesh(paint, lit(new THREE.MeshLambertMaterial({ vertexColors: true, depthTest: false, depthWrite: false })), scene, { order: -1 });
+  mesh(paint, lit(new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 })), scene, { order: -1 });
 
   const water = new THREE.Mesh(new THREE.PlaneGeometry(14000, 14000).rotateX(-Math.PI / 2), waterMaterial());
   water.position.y = -1.6; water.renderOrder = -8;
@@ -169,8 +153,8 @@ function addBuildings(data, world, scene) {
     const id = Math.floor(x / GRID) + ',' + Math.floor(z / GRID);
     if (!chunks.has(id)) chunks.set(id, new Shape(4));
     const s = chunks.get(id).color(tints[Math.floor(seed * tints.length)], 0.88 + rand(x, z, 2) * 0.24);
-    rings.forEach((r, k) => {
-      const sign = (ringArea(r) > 0 ? 1 : -1) * (k ? -1 : 1);
+    rings.forEach((ring, k) => {
+      const r = wound(ring, k > 0), sign = 1;
       let run = 0;
       for (let i = 0; i < r.length; i += 2) {
         const ax = r[i], az = r[i + 1], bx = r[(i + 2) % r.length], bz = r[(i + 3) % r.length], d = Math.hypot(bx - ax, bz - az);
@@ -199,9 +183,9 @@ function addBuildings(data, world, scene) {
 
   const far = new Shape(4);
   for (const b of data.far) {
-    const r = m(b.r), seed = rand(r[0], r[1]), style = b.t > 45 ? (seed < 0.5 ? 0 : 1) : seed < 0.5 ? 3 : 1;
+    const r = wound(m(b.r), false), seed = rand(r[0], r[1]), style = b.t > 45 ? (seed < 0.5 ? 0 : 1) : seed < 0.5 ? 3 : 1;
     far.color(TINTS[style][Math.floor(seed * 5)]);
-    const sign = ringArea(r) > 0 ? 1 : -1;
+    const sign = 1;
     for (let i = 0; i < 8; i += 2) {
       const ax = r[i], az = r[i + 1], bx = r[(i + 2) % 8], bz = r[(i + 3) % 8], d = Math.hypot(bx - ax, bz - az);
       far.quad([ax, 0, az], [bx, 0, bz], [bx, b.t, bz], [ax, b.t, az], [((bz - az) / d) * sign, 0, (-(bx - ax) / d) * sign],
@@ -242,10 +226,11 @@ function addDecks(data, world, scene) {
   mesh(s, lit(new THREE.MeshLambertMaterial({ vertexColors: true })), scene, { cast: true });
 }
 
-function addAwnings(data, scene) {
+function addAwnings(data, scene, dressed) {
   const s = new Shape(), colors = ['#3f4a45', '#5b3a34', '#2f3d4d', '#6b665c', '#474747', '#7a2f2a', '#31524a'];
   for (const a of data.awnings) {
     const [ax, az, bx, bz, ox, oz] = a.map((v) => v / 10), l = Math.hypot(ox, oz), n = [ox / l, 0, oz / l], y = 3.7 + rand(ax, az) * 0.5;
+    if (dressed((ax + bx) / 2, (az + bz) / 2)) continue;
     s.color(colors[Math.floor(rand(ax, az, 4) * colors.length)]);
     s.quad([ax, y + 0.4, az], [bx, y + 0.4, bz], [bx + ox, y + 0.3, bz + oz], [ax + ox, y + 0.3, az + oz], [0, 1, 0]);
     s.quad([ax + ox, y - 0.15, az + oz], [bx + ox, y - 0.15, bz + oz], [bx + ox, y + 0.3, bz + oz], [ax + ox, y + 0.3, az + oz], n);
@@ -269,7 +254,7 @@ function blob(shape, x, y, z, r, squash, hex, seed) {
   }
 }
 
-function scatter(scene, geometry, material, spots, { reach = 420, cast = true } = {}) {
+export function scatter(scene, geometry, material, spots, { reach = 420, cast = true } = {}) {
   const tiles = new Map(), o = new THREE.Object3D(), tint = new THREE.Color();
   for (const s of spots) { const id = Math.floor(s.x / 125) + ',' + Math.floor(s.z / 125); (tiles.get(id) ?? tiles.set(id, []).get(id)).push(s); }
   const out = [];
@@ -288,7 +273,8 @@ function scatter(scene, geometry, material, spots, { reach = 420, cast = true } 
   return out;
 }
 
-function addFurniture(data, scene) {
+function addFurniture(all, scene, dressed) {
+  const plain = (l) => l.filter(([x, z]) => !dressed(x / 10, z / 10)), data = { ...all, trees: plain(all.trees), lamps: plain(all.lamps), signals: plain(all.signals) };
   const mat = lit(new THREE.MeshLambertMaterial({ vertexColors: true }));
   const tree = new Shape();
   tree.color('#6b5543').box(0, 0, 0, 0.5, 3.4, 0.5, 0, 0.6);
@@ -302,7 +288,7 @@ function addFurniture(data, scene) {
   lamp.box(0, 0, 0, 0.26, 0.7, 0.26).box(0, 0.7, 0, 0.12, 5.6, 0.12).box(0, 6.2, 0.7, 0.1, 0.1, 1.6);
   const head = new Shape().color('#fff2d8').box(0, 6.05, 1.35, 0.3, 0.12, 0.7);
   const lamps = data.lamps.map(([x, z, a]) => ({ x: x / 10, z: z / 10, turn: (a * Math.PI) / 180 }));
-  const bench = new Shape().color('#8a5a34').box(0, 0.42, 0, 1.7, 0.07, 0.5).box(0, 0.6, -0.24, 1.7, 0.36, 0.06).color('#333').box(-0.7, 0, 0, 0.08, 0.42, 0.45).box(0.7, 0, 0, 0.08, 0.42, 0.45);
+  const bench = new Shape().color('#75573f').box(0, 0.42, 0, 1.7, 0.07, 0.5).box(0, 0.6, -0.24, 1.7, 0.36, 0.06).color('#333').box(-0.7, 0, 0, 0.08, 0.42, 0.45).box(0.7, 0, 0, 0.08, 0.42, 0.45);
   const bin = new Shape().color('#3c4a44').box(0, 0, 0, 0.55, 1.05, 0.55).color('#9aa09c').box(0, 1.05, 0, 0.6, 0.12, 0.6);
   const signal = new Shape().color('#c9a227').box(0, 0, 0, 0.13, 3.1, 0.13).color('#15171a').box(0, 2.5, 0.12, 0.34, 0.95, 0.22).color('#ff3b30', 2).box(0, 3.15, 0.24, 0.16, 0.16, 0.03).color('#27d17c', 2).box(0, 2.62, 0.24, 0.16, 0.16, 0.03);
   const bulb = lit(new THREE.MeshBasicMaterial({ vertexColors: true }));
@@ -331,8 +317,10 @@ export function buildCity(data, world, scene) {
   addGround(data, world, scene);
   addBuildings(data, world, scene);
   addDecks(data, world, scene);
-  addAwnings(data, scene);
-  const { culled, glow } = addFurniture(data, scene);
+  const { culled: detail, near } = dressStreet(data, 'Castlereagh Street', scene);
+  addAwnings(data, scene, near);
+  const { culled, glow } = addFurniture(data, scene, near);
+  culled.push(...detail);
   return {
     /** Hide small things that are too far away to matter. */
     cull(eye, night) {
