@@ -93,7 +93,7 @@ function step(dt) {
   const view = { x: s, z: c };
   traffic.update(dt, hero.pos, view); people.update(dt, hero.pos, view); hero.sync();
   follow.update(dt, hero, i.look);
-  env.uTime.value += dt; jobs.update(dt); sound.update(dt, hero, traffic, follow.yaw, { night: sky.name === 'night', job: jobs.stage === 'run' });
+  env.uTime.value += dt; jobs.update(dt); sound.update(dt, hero, { night: sky.name === 'night', job: jobs.stage === 'run' });
 }
 
 function draw() {

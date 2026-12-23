@@ -10,7 +10,7 @@ Courier runs: press J or Jobs. Collect a parcel, pass the amber beacons, and lan
 
 Moving: running into anything between knee and chest height vaults or steps onto it, a ledge just in reach is pulled up onto (`src/moves.js`), and a fast landing on the run turns into a roll. Poses are in `src/pose.js`.
 
-Sound: everything is made in code when the game runs, with no recordings. `src/sound.js` has the effects and `src/music.js` the original music, written as note data. The Sound button has mute and separate music and effects volumes; N also mutes.
+Sound: the effects are recordings, all CC0, in `audio/effects.mp3` (`tools/build_sounds.py` cuts it, `src/sound.js` plays it). The original music is written as note data in `src/music.js` and made in code when the game runs. The Sound button has mute and separate music and effects volumes; N also mutes.
 
 Run it with any static server, for example `python3 -m http.server`, then open the page. There is no build step.
 
@@ -29,6 +29,12 @@ Run it with any static server, for example `python3 -m http.server`, then open t
 - Facts about George Street, Martin Place, Pitt Street Mall and Circular Quay (materials, tree types, layout, building sizes) come from written sources: City of Sydney design documents (George Street, Martin Place Urban Design Study), Tony Caro Architecture's notes on Pitt Street Mall, Grimshaw's notes on the light-rail stops, the NSW heritage register and Wikipedia. The wharf roofs and some facade details are approximations. Public artworks are left out. Light rail: grooved rails with a ground-level power strip north of Bathurst Street and overhead wires south of it, as on the real line. Sydney Tower follows published dimensions (309 m, 6.7 m shaft, 56 cables). `tests/audit.js` compares what is drawn with what can be stood on across the whole map. No photos or street-level imagery were copied or traced.
 - Hero body, jeans, shoes and hair: MakeHuman, CC0. The hoodie is original. Passers-by: MakeHuman, CC0. Vehicles are original.
 - Textures: Poly Haven (granite, sandstone, concrete, reflection photo) and ambientCG (asphalt), all CC0.
-- Sound effects and music: original, made in code.
+- Music: original, made in code.
+- Sound effects: recordings released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), so no credit is required. Packs were downloaded from GitHub copies; the licence noted in each was checked on 23 December 2026.
+  - Shoes, cloth, scuffs, a hand on cloth: [Sound Effects Pack](https://opengameart.org/content/sound-effects-pack) by OwlishMedia (Natalie Kirk).
+  - Cable reel, launcher, release click, swishes, thumps and moving air: the Smol Mechanisms, Organic Wooshes, Toolbox Rummaging and Fans and Drones packs by Ben Burnes (abstractionmusic.com).
+  - Birds in a park in Adelaide: [Park ambiences](https://opengameart.org/content/park-ambiences) by Thimras.
+  - Street: Misc SFX Pack by Timopy, on OpenGameArt. Splash: 6 Short water splashes by qubodup, on OpenGameArt.
+  - Piano notes for scoring: Meta Piano, from [Meta Open Sound](https://github.com/facebookincubator/Meta-open-sound) (its instruments are CC0; its Oculus Audio Pack is CC BY and is not used).
 - Three.js, MIT.
 - Shop names are invented.
