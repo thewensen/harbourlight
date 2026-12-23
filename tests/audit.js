@@ -1,6 +1,6 @@
 // Runs in the page: compares the highest thing drawn with the highest thing you can stand on, metre by metre, over the whole city.
 // ghost: square metres on roofs that look solid but aren't. Trees, people and vehicles are left out.
-(async()=>{const T=await import('three');const g=game,w=g.world;const X0=-820,Z0=-1300,W=1480,H=2290;const top=new Float32Array(W*H).fill(-99),who=new Int16Array(W*H).fill(-1);const ms=[];
+(async()=>{const T=await import('three');const g=game,w=g.world;const X0=-1010,Z0=-1300,W=1670,H=3320;const top=new Float32Array(W*H).fill(-99),who=new Int16Array(W*H).fill(-1);const ms=[];
 g.scene.updateMatrixWorld();const v=new T.Vector3();const skip=/rails/;
 g.scene.traverse(o=>{if(!o.isMesh||o.isInstancedMesh||o.isSkinnedMesh||skip.test(o.name))return;if(!o.visible&&!o.geometry)return;const p=o.geometry.attributes.position;if(!p||p.count<30||(o.material.transparent&&!o.name))return;for(let q=o;q;q=q.parent)if(q===g.hero.root||g.hero.gear&&(q===g.hero.gear.pack||q===g.hero.gear.bar||q===g.hero.gear.claw||q===g.hero.gear.cable)||g.jobs&&(g.jobs.parcels.includes(q)||q===g.jobs.pass||q===g.jobs.then||q===g.jobs.door||q===g.jobs.pad||q===g.jobs.ring))return;
  const id=ms.push(o)-1,ix=o.geometry.index,n=ix?ix.count:p.count;const P=[];for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i).applyMatrix4(o.matrixWorld);P.push(v.x-X0,v.y,v.z-Z0)}

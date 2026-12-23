@@ -16,7 +16,7 @@ function tower(f, u, v, w, from, top, hex, { bands = [], lights = [], head = 'ro
 }
 
 /** A gabled stone church on a frame whose u runs along its nave: length l, width w, walls up to y. */
-function church(f, l, w, y, rise, hex, { bays = 6, reach = 3, roof = SLATE } = {}) {
+export function church(f, l, w, y, rise, hex, { bays = 6, reach = 3, roof = SLATE } = {}) {
   f.roof(0, 0, l - 0.4, w + 0.5, y - 0.1, rise, { hex: roof, wall: hex }); for (const e of [1, -1]) f.gable(e * (l / 2 - 0.2), 0, w + 0.5, y - 0.1, rise, { foot: false });
   const step = (l - 3) / bays;
   for (const e of [1, -1]) for (let i = 0; i <= bays; i++) {

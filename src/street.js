@@ -9,10 +9,13 @@ const SHOPS = [ // invented names
   ['Barrine Coffee', '#f3ead8', '#2c2119'], ['Waratah Books', '#f7f3e8', '#7c1f1c'], ['Mortlake & Sons', '#d9c08a', '#14181d'], ['Harbour Optical', '#1b2a33', '#e8e6df'],
   ['Ferry Lane Bakers', '#3a2a1c', '#e6cf9e'], ['The Gull Room', '#f4f1ea', '#20404a'], ['Ironbark Barbers', '#f0e4cf', '#30343a'], ['Tide Records', '#ffd36b', '#26203a'],
   ['Kiln Ceramics', '#fbf6ec', '#a8583a'], ['Lantern Noodles', '#ffe9c4', '#8f2318'], ['Pennant Pharmacy', '#ffffff', '#1f6b4a'], ['Fig & Olive Deli', '#f5efdc', '#4b5a2c'],
+  // round Dixon Street
+  ['Nine Lanterns 海鮮酒家', '#ffd86b', '#8f1d16'], ['Jade Kettle 茶', '#f4efdc', '#1f5a43'], ['Red Plum 燒臘', '#fff3df', '#b3281c'], ['Lotus Lane 餅家', '#7a2a1c', '#f3d98f'], ['West Wind 中藥', '#f7f0dd', '#2f3f34'], ['Moon Gate 書店', '#ffe9c4', '#23364f'],
 ];
+const LOCAL = 6, chinatown = (x, z) => x > -590 && x < -385 && z > 1090 && z < 1440; // the last few are for Chinatown
 
 function signTexture() {
-  const c = document.createElement('canvas'); c.width = 1024; c.height = 1536;
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 128 * SHOPS.length;
   const g = c.getContext('2d'), h = c.height / SHOPS.length;
   SHOPS.forEach(([name, ink, ground], i) => {
     g.fillStyle = ground; g.fillRect(0, i * h, c.width, h);
@@ -64,7 +67,7 @@ function awnings(list, mats, scene, world) {
       lightsShape.color('#ffe2b4', 5).quad(...q, [0, -1, 0]);
     }
     for (let u = 0; u + 5 < d; u += 9.2) { // one tenant every two shop bays
-      const row = Math.floor(rand(ax + u, az) * SHOPS.length), c = at(Math.min(u + 4.6, d / 2 + u), l + 0.03, y + 0.17);
+      const row = chinatown(ax, az) ? SHOPS.length - 1 - Math.floor(rand(ax + u, az) * LOCAL) : Math.floor(rand(ax + u, az) * (SHOPS.length - LOCAL)), c = at(Math.min(u + 4.6, d / 2 + u), l + 0.03, y + 0.17);
       signQuad(c, right, n, Math.min(5.2, d - 1), 0.5, row, false);
       const blade = at(u + 0.35, l * 0.5, y - 0.42);
       signQuad(blade, n, right, 1.5, 0.36, row, true);

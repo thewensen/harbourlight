@@ -85,7 +85,7 @@ const MODELS = [
   })() },
 ];
 
-function tramShapes() { // a five-part low-floor tram: a cab for each end and a middle section
+export function tramShapes() { // a five-part low-floor tram: a cab for each end and a middle section
   const make = (cab) => {
     const st = cab ? [[-3.3, 3.35, 1.3], [-0.6, 3.35, 1.3], [-0.5, 3.35, 1.3], [1.6, 3.35, 1.3], [2.5, 3.1, 1.24], [3.3, 1.75, 1.05], [3.45, 1.2, 0.95]] : [[-3.2, 3.35, 1.3], [-1.1, 3.35, 1.3], [-1, 3.35, 1.3], [1, 3.35, 1.3], [1.1, 3.35, 1.3], [3.2, 3.35, 1.3]];
     const s = shell(new Shape(), st, { floor: 0.18, waist: 1.15, roof: 0.985, paint: '#d9dcdd', posts: cab ? [1] : [1, 3] });

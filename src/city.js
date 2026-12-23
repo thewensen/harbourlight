@@ -63,6 +63,7 @@ const GROUND = {
     col = (vec3(dot(t, vec3(.33))) * .75 + .1) * shade * (.86 + .28 * hash(floor(g))) * mix(.6, 1., slab) * (.88 + .24 * noise(p * .22)); float drain = smoothstep(aa, 0., s - .16); col = mix(col, vec3(.05, .048, .045) + .12 * step(.5, fract(l / .06 + sin(a * 30.) * .4)) * smoothstep(.06, .01, fwidth(l)), drain); bump = texelNormal(u / 3., 1., .5); gloss = .65;`,
   bed: `vec2 u = ${STREET_TURN} * p, g = u / vec2(.3, .15); g.x += .5 * floor(g.y); vec2 fw = fwidth(u) / vec2(.3, .15); // small granite setts between the rails
     float sett = cover(g.x, .95, fw.x) * cover(g.y, .9, fw.y); col = vec3(.115, .115, .122) * (.75 + .5 * hash(floor(g))) * mix(.6, 1., sett) * (.85 + .3 * noise(p * .3)); gloss = .5;`,
+  ballast: `vec2 u = p / 1.3; vec3 t = texel(u, 3.), k = texel(u * 2.7 + .4, 1.); col = (vec3(dot(t, vec3(.33))) * .5 + vec3(dot(k, vec3(.33))) * .6 + .02) * vec3(1.03, .97, .9) * (.55 + .5 * noise(p * 5.) + .25 * noise(p * .3)); bump = texelNormal(u, 1., 1.8);`,
   road: 'vec2 u = p / 5.; vec3 a = texel(u, 0.), b = texel(u * .37 + .3, 0.); col = mix(a, b, .4) * (.95 + .6 * noise(p * .16)); col *= 1. - .28 * smoothstep(.62, .7, noise(p * .09 + 40.)); bump = texelNormal(u * 1.7, 0., 1.6); gloss = .3;',
   grass: 'float n = noise(p * .12), f = noise(p * 5.) * .35 + noise(p * 17.) * .35 + noise(p * 43.) * .3; col *= (.3 + .3 * n + .4 * f) * mix(vec3(1.), vec3(1.25, 1.05, .9), smoothstep(.55, .8, noise(p * .35))); col.r *= 1. + .25 * noise(p * .05);',
   kerb: 'float joint = cover(dot(p, vec2(.107, .994)) / 1.2, .985, fwidth(p.y) / 1.2); col *= (.7 + .3 * joint) * (.65 + .5 * noise(p * 1.1) + .15 * noise(p * 9.)); gloss = .3;',
@@ -112,7 +113,7 @@ function addGround(data, world, scene) {
   const stone = new Stone(), cliff = (q) => { const at = (k) => (q[0][k] + q[1][k] + q[2][k]) / 3; if (!world.isSolid(at(0), at(2), at(1) + 0.01, false)) stone.ground(q); }; // no need to draw what a wall hides
   buildBreaks(stone, world);
   const layers = [ // they tile the land without overlapping, so they can share the hills
-    ['road', 'road', '#ffffff'], ['pave', 'pave', '#ffffff'], ['grass', 'grass', '#5f7a35'], ['plaza', 'plaza', '#ffffff'], ['kerb', 'kerb', '#74726e'], ['granite', 'granite', '#ffffff'], ['bed', 'bed', '#ffffff'], ['martin', 'martin', '#ffffff'], ['mall', 'mall', '#ffffff'],
+    ['road', 'road', '#ffffff'], ['pave', 'pave', '#ffffff'], ['grass', 'grass', '#5f7a35'], ['plaza', 'plaza', '#ffffff'], ['kerb', 'kerb', '#74726e'], ['granite', 'granite', '#ffffff'], ['bed', 'bed', '#ffffff'], ['ballast', 'ballast', '#ffffff'], ['martin', 'martin', '#ffffff'], ['mall', 'mall', '#ffffff'],
   ];
   for (const [key, kind, color] of layers) {
     const mat = groundMaterial(kind, color), tiles = new Map();
