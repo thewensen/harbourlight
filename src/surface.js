@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { env } from './sky.js';
 import { setGround } from './ground.js';
+import { TOWER } from './towers.js';
 
 const LAYERS = ['asphalt', 'granite', 'sandstone', 'concrete'];
 const load = (file) => new THREE.TextureLoader().loadAsync('./assets/tex/' + file);
@@ -86,9 +87,11 @@ vec3 mirror(vec3 d, float turn, float blur) {
   return mix(photo * tint, skyColor(normalize(vec3(d.x, abs(d.y) + .03, d.z))), sky);
 }
 
+${TOWER}
 void facade(inout vec3 col, vec3 n, vec3 view, float vis) {
   float style = floor(vKind.x + .01), seed = vKind.y, dist = length(vRay);
   vec2 p = vWall, fw = fwidth(vWall);
+  if (style > 9.5) { if (p.y < 4.5 && fract(vKind.x + .01) < .1) style = 0.; else { tower(col, n, view, vis); return; } }
   if (style > 8.5) { col *= .55 + .7 * texel(p / 4., 3.).g; return; }
   bool band = style > 4.5, arched = !band && style > 3.5; if (arched) style = 2.; if (band) style = 1.;
   bool curtain = style < .5, shop = p.y < 4.5 && fract(vKind.x + .01) < .1; // walls marked .25 have no shopfront

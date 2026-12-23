@@ -45,6 +45,27 @@ KNOWN = [
     ((-28, -822), {"base": 20, "m": "sandstone", "c": "#cba679", "p": 1}),    # Museum of Contemporary Art
     ((213, -598), {"m": "glass", "c": "#7fa3ad"}), ((345, -827), {"m": "concrete", "c": "#dccfb6"}), ((359, -920), {"m": "concrete", "c": "#dccfb6"}),
 ]
+# The best-known towers, whose map data is missing a height, out of date or silent about their looks. Each entry: a point inside the outline,
+# height to the roof (None keeps the mapped one), facade (see KINDS in src/towers.js), colour of its frame or fins, and the shape src/towers.js gives it, if any.
+# Heights: Wikipedia's list of tallest buildings in Sydney; those with a mast use their roof height.
+KINDS = ["clear", "crown", "veil", "ochre", "silver", "perforated", "hoods", "steelgrid", "milk", "whitegrid", "granite", "bands", "balcony", "bronze", "blue", "green", "precast", "crystal", "champagne", "dark"]
+TOWERS = [
+    ((-762, -605), 271, "crown", "#dfe8ea", "crown"), ((-744, -579), 110, "crown", "#dfe8ea", "petal"), ((-771, -545), None, "veil", "#e9e6df", None),
+    ((-697, -521), 247, "crystal", "#c9d6da", "crystal"), ((-678, -481), 230, "crystal", "#c9d6da", "crystal"),
+    ((-663, -403), 217, "ochre", "#96493a", "pill"), ((-658, -329), 178, "silver", "#b9bdbd", "pill"), ((-651, -255), 169, "perforated", "#b59d6c", "pill"),
+    ((-61, -569), 245, "champagne", "#cfc4b0", "braced"), ((-45, -540), 238, "clear", "#a9a49a", None), ((206, -503), 216, "hoods", "#e6e5e0", "stacked"),
+    ((187, -385), 206, "steelgrid", "#a9a7a3", "crate"), ((192, -329), 145, "steelgrid", "#a9a7a3", None), ((243, -298), 162, "milk", "#e8ebe8", "sails"),
+    ((229, -160), None, "granite", "#b7a08c", None), ((226, -202), None, "blue", "#a99a8c", "spire"),
+    ((219, -74), 160, "clear", "#dfe2e2", "masts"), ((-156, 578), 196, "green", "#9fb0ad", "stepped"), ((-158, 801), 237, "balcony", "#dcdad4", "screen"),
+    ((-1, 131), 228, "whitegrid", "#e2ded4", "columns"), ((-138, -285), 170, "whitegrid", "#e4e0d6", "round"), ((-203, -524), 180, "bronze", "#a58d7b", None),
+    ((-65, 534), 195, "blue", "#c4ccd0", "screen"), ((31, -94), 173, "dark", "#50504e", "truss"), ((162, -95), 140, "clear", "#c8ccca", "red"), ((93, -86), 174, "champagne", "#c9c2b3", None),
+    ((88, -299), 139, "clear", "#dfe4e4", None), ((-259, -386), 193, "bands", "#d9d2c2", None), ((-205, -419), 127, "bands", "#cfc7b6", None), ((39, -606), 164, "blue", "#7f97a3", None),
+    ((-68, -630), 198, "balcony", "#d8d2c6", None), ((51, -320), 166, "granite", "#a78f80", "steps"), ((18, 701), 165, "bronze", "#6e5a4a", None), ((-207, 832), 162, "granite", "#b89f8a", None),
+    ((-252, -689), None, "precast", "#d3c1a4", None), ((-314, 931), 170, "balcony", "#cfd3d3", None), ((-160, 883), None, "balcony", "#cdbfa9", "steps"), ((-126, -552), 155, "champagne", "#b98e4f", None),
+    ((-124, -89), 152, "blue", "#8e9ba0", None), ((-229, -191), None, "clear", "#9da3a2", None), ((-221, -642), None, "precast", "#d8cdb9", None), ((-464, -588), None, "precast", "#d6c6a8", None),
+    ((-89, 959), 32, None, "#b7aea0", None),  # Castlereagh Place: approved, 267 m, not built yet
+]
+SKYLINE = [((-196, 1046), 34, 30, 230), ((-292, 1064), 38, 38, 222)]  # World Tower and Latitude, just outside the mapped area and missing from it; places read from their street corners
 MARTIN = LineString([(-198, -2.6), (262, 48)])
 MALL = LineString([(-90, 155), (-99.5, 364)])
 QUAY = box(20, -1000, 330, -690)
@@ -208,7 +229,36 @@ def buildings(cache):
             base = p["min_height"] or (p["min_floor"] or 0) * STOREY
             emit(p["g"], base if base < h else 0, h, name if whole else None, p["facade_material"] or material, colour, known_as.get("p"))
     settle(out)
+    towers(out)
     return out, marks, covers
+
+
+def towers(rows):
+    bare = lambda row: row["t"] in (188, 218) and 2200 < row["r"][0][0] < 2500 and -3500 < row["r"][0][1] < -2700  # Aurora Place's sail and mast, drawn by hand
+    rows[:] = [row for row in rows if not bare(row)]
+    shapes = [Polygon(list(zip(row["r"][0][::2], row["r"][0][1::2]))).buffer(0) for row in rows]
+    for (x, z), top, kind, colour, shape in TOWERS:
+        here = [i for i, g in enumerate(shapes) if g.contains(Point(x * 10, z * 10))]
+        if not here:
+            print("no tower at", x, z)
+            continue
+        if shape in ("spire", "steps"):  # mapped as a stack of blocks: dress them all
+            zone = max((shapes[i] for i in here), key=lambda g: g.area).buffer(30)
+            dressed = [i for i, g in enumerate(shapes) if rows[i]["t"] > 80 and zone.contains(g.centroid)]
+        else:
+            dressed = [max(here, key=lambda i: rows[i]["t"])]
+        for i in dressed:
+            rows[i].update({"c": colour} if kind is None else {"s": 10 + KINDS.index(kind), "c": colour})
+        if top and shape not in ("spire", "steps"):
+            rows[dressed[0]]["t"] = top
+        if shape:
+            rows[max(dressed, key=lambda i: rows[i]["t"])]["h"] = shape
+    seen = {id(rows[i]) for i in range(len(rows)) if rows[i]["s"] >= 10}
+    usual = [("blue", "#8fa3ad"), ("granite", "#a89a8c"), ("clear", "#b9bdbb"), ("bands", "#cfc8b8"), ("bronze", "#7d6a58"), ("precast", "#cdbfa8"), ("green", "#8fa39d"), ("whitegrid", "#d5d0c5"), ("dark", "#55585a"), ("bands", "#b3aca0"), ("champagne", "#b9ae9c"), ("silver", "#aeb2b2")]
+    for row, g in zip(rows, shapes):  # every other tall building gets one of the facades common in the city
+        if row["t"] > 45 and row["b"] == 0 and row["s"] < 2 and id(row) not in seen and "c" not in row:
+            kind, colour = usual[int(seeded(g.centroid.buffer(1), 7) * len(usual)) % len(usual)]
+            row.update({"s": 10 + KINDS.index(kind), "c": colour})
 
 
 def settle(rows):
@@ -363,6 +413,8 @@ def skyline(cache):
                 continue  # a sample of low buildings is enough at this distance
             h = max(h, 7 + seeded(g, 1) * 5)
         out.append({"r": flat(list(g.minimum_rotated_rectangle.exterior.coords)[:-1]), "t": round(h)})
+    for (x, z), w, d, top in SKYLINE:
+        out.append({"r": flat([(x - w / 2, z - d / 2), (x + w / 2, z - d / 2), (x + w / 2, z + d / 2), (x - w / 2, z + d / 2)]), "t": top})
     return out
 
 

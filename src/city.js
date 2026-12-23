@@ -6,6 +6,7 @@ import { GRAIN, FACADE } from './surface.js';
 import { dressStreets } from './street.js';
 import { Forest } from './trees.js';
 import { onApproach } from './landmarks.js';
+import { buildTower, towerUniforms } from './towers.js';
 import { ringArea, insideRings } from './world.js';
 import { height, slope, drape, frontages, steep } from './ground.js';
 import { Stone, buildBreaks, onStairs } from './cliffs.js';
@@ -38,6 +39,7 @@ const BUMP = (tangent) => `#include <normal_fragment_maps>
 
 function facadeMaterial() {
   return lit(new THREE.MeshLambertMaterial({ vertexColors: true }), 'facade', (s) => {
+    Object.assign(s.uniforms, towerUniforms);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 info; varying vec2 vWall; flat varying vec2 vKind; varying vec3 vN;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWall = info.xy; vKind = info.zw; vN = normal;');
     s.fragmentShader = s.fragmentShader.replace('void main() {', `varying vec2 vWall; flat varying vec2 vKind; varying vec3 vN;\n${GRAIN}${FACADE}\nvoid main() {`)
@@ -163,18 +165,19 @@ function addBuildings(data, world, scene) {
   const chunks = new Map(), material = facadeMaterial();
   world.roofs = {};
   for (const b of data.buildings.slice().sort((p, q) => p.b - q.b)) { // from the ground up, so upper storeys can rest on lower ones
-    const rings = metres(b.r), [x, z] = rings[0], seed = rand(x, z), tints = b.c ? [b.c] : TINTS[b.s === 4 ? 2 : b.s === 5 ? 1 : b.s], outer = rings[0];
+    const rings = metres(b.r), [x, z] = rings[0], seed = rand(x, z), tints = b.c ? [b.c] : TINTS[b.s === 4 ? 2 : b.s === 5 || b.s > 9 ? 1 : b.s], outer = rings[0];
     let lo = Infinity, hi = -Infinity, mean = 0;
     for (let i = 0; i < outer.length; i += 2) for (const t of [0, 0.5]) { const h = height(outer[i] + (outer[(i + 2) % outer.length] - outer[i]) * t, outer[i + 1] + (outer[(i + 3) % outer.length] - outer[i + 1]) * t); lo = Math.min(lo, h); hi = Math.max(hi, h); mean += h / outer.length; }
     const raised = b.b > 0, top = Math.max(mean + b.t, hi + Math.min(b.t, 4)), small = b.t < 6;
     let base = raised ? mean + b.b : lo - 1.5;
     if (raised) { let rest = base; for (let i = 0; i < outer.length; i += 2) { const f = world.floorAt(outer[i] * 0.9 + (outer[(i + outer.length / 2 & ~1) % outer.length]) * 0.1, outer[i + 1] * 0.9 + outer[(i + outer.length / 2 & ~1) % outer.length + 1] * 0.1, base); if (f > base - 3) rest = Math.min(rest, f); } base = rest; } // on a slope the parts of one building don't quite meet
-    world.addPrism(rings, base, top);
+    if (!b.h) world.addPrism(rings, base, top);
     const hall = data.marks.halls[b.n], byHand = b.s === 4 && hall && Math.hypot(hall[0] / 10 - x, hall[1] / 10 - z) < 150; // two buildings share a name in the map data
     if (b.n && (!hall || byHand)) world.roofs[b.n] = Math.max(world.roofs[b.n] ?? 0, top);
     const id = Math.floor(x / GRID) + ',' + Math.floor(z / GRID);
     if (!chunks.has(id)) chunks.set(id, new Shape(4));
     const s = chunks.get(id).color(tints[Math.floor(seed * tints.length)], 0.88 + rand(x, z, 2) * 0.24), above = hi + 4.5;
+    if (b.h && buildTower(s, world, b, outer, base, raised ? mean : hi, seed)) continue;
     rings.forEach((ring, k) => {
       const r = wound(ring, k > 0);
       let run = 0;
