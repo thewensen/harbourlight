@@ -10,12 +10,12 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
   const open = async (options, query = '') => {
     const page = await (await browser.newContext(options)).newPage(); page.errors = [];
     page.on('console', (m) => { if (m.type() === 'error' && !/favicon/.test(m.location().url)) page.errors.push(m.text()); }); page.on('pageerror', (e) => page.errors.push(e.stack));
-    await page.goto(url + query); await page.waitForFunction('window.ready', null, { timeout: 60000 });
+    await page.goto(url + query); await page.waitForFunction('window.ready', null, { timeout: 60000 }); await page.evaluate(() => { game.surprises.rest = 1e9; }); // nothing unexpected, unless a test asks for it
     if (out) await page.screenshot({ path: `${out}/title-${options.viewport.width}.jpg` });
     return page;
   };
   const only = process.argv[3];
-  for (const [name, run] of [['desktop', desktop], ['traffic', trafficTest], ['swing', swingTest], ['stunts', stuntsTest], ['jobs', jobsTest], ['story', storyTest], ['solid', solidTest], ['cliffs', cliffsTest], ['moves', movesTest], ['sound', soundTest], ['pacing', pacingTest], ['phone', phoneTest], ['memory', memoryTest]]) if (!only || only === name) await run();
+  for (const [name, run] of [['desktop', desktop], ['traffic', trafficTest], ['swing', swingTest], ['stunts', stuntsTest], ['surprises', surprisesTest], ['jobs', jobsTest], ['story', storyTest], ['solid', solidTest], ['cliffs', cliffsTest], ['moves', movesTest], ['sound', soundTest], ['pacing', pacingTest], ['phone', phoneTest], ['memory', memoryTest]]) if (!only || only === name) await run();
   await browser.close(); server.close(); process.exit(failures ? 1 : 0);
 
   async function desktop() {
@@ -171,8 +171,8 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
   }
   await page.evaluate(() => { game.jobs.sheet(); }); check('a finished story can be replayed', await page.evaluate(() => document.querySelectorAll('details [data-chapter]').length === 5)); await snap('story-done');
 
-  const lost = await page.evaluate(async () => { const S = game.story, c = S.chapters[2], h = game.hero; await S.begin(c); while (S.open) S.next(); h.place(c.from.x, c.from.y, c.from.z); game.input.keys.clear(); let t = 0; for (; t < 60 * 200 && !S.open; t++) game.step(1 / 60); const R = [Math.round(t / 60), document.querySelector('#talk p').textContent]; S.next(); await new Promise((f) => setTimeout(f, 200)); return [...R, S.open, game.jobs.stage]; });
-  check('standing still loses the race, and it can be run again', lost[0] > 60 && lost[0] < 190 && /again/.test(lost[1]) && lost[2] && lost[3] === 'fetch', JSON.stringify(lost)); check('no errors in the story', !page.errors.length, page.errors.join('\n').slice(0, 600)); await page.context().close();
+  const lost = await page.evaluate(async () => { const S = game.story, c = S.chapters[2], h = game.hero; await S.begin(c); while (S.open) S.next(); h.place(c.from.x, c.from.y, c.from.z); game.input.keys.clear(); let t = 0; for (; t < 60 * 300 && !S.open; t++) game.step(1 / 60); const R = [Math.round(t / 60), document.querySelector('#talk p').textContent]; S.next(); await new Promise((f) => setTimeout(f, 200)); return [...R, S.open, game.jobs.stage]; });
+  check('standing still loses the race, and it can be run again', lost[0] > 60 && lost[0] < 290 && /again/.test(lost[1]) && lost[2] && lost[3] === 'fetch', JSON.stringify(lost)); check('no errors in the story', !page.errors.length, page.errors.join('\n').slice(0, 600)); await page.context().close();
   }
 
   async function stuntsTest() {
@@ -194,6 +194,27 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
   check('a flip scores and fills the boost', r.flip[0] && r.flip[1] >= 100 && r.flip[2] === 2, JSON.stringify(r.flip)); check('landing banks the points and saves them', r.bank[0] >= 100 && r.bank[1] === 0 && r.bank[2], JSON.stringify(r.bank)); check('landing mid-flip loses them', r.botch[0] && !r.botch[1] && r.botch[2], JSON.stringify(r.botch));
   check('a dive falls fast and swings out faster', r.dive[0] && r.dive[1] < -30 && r.caught[0] && r.caught[2] > r.caught[1] + 3, JSON.stringify([r.dive, r.caught])); check('a boost adds speed and costs one', r.boost[0] && r.boost[2] > Math.min(41, r.boost[1] + 5) && r.boost[3] === 1, JSON.stringify(r.boost)); check('runs along a wall and leaps off', r.wall[0] && r.wall[1] && r.wall[2] >= 30, JSON.stringify(r.wall));
   check('stunts never go through walls or the ground', !r.inside.length && !r.out && r.top < 60, JSON.stringify([r.inside.length, r.inside.slice(0, 5), r.out, r.top, r.kinds])); check('no page errors', !page.errors.length, page.errors.join('\n')); await page.close();
+  }
+
+  async function surprisesTest() {
+  const page = await open({ viewport: { width: 480, height: 270 } }); await page.evaluate(() => { window.requestAnimationFrame = () => 0; });
+  const r = await page.evaluate(() => {
+    const { hero: h, world: w, input: I, step, put, follow, surprises: S, traffic: T, people: P, jobs: J, style } = game, R = { places: [], thief: [], tram: {}, rescue: {} }, go = (n, f) => { for (let i = 0; i < n; i++) { f?.(i); step(1 / 60); } }; I.enabled = true;
+    // something can happen almost anywhere, and it starts and stops cleanly
+    for (const p of game.PLACES) { put(p[1], p[2], p[3]); go(30); const got = ['thief', 'tram', 'rescue'].filter((k) => { const ok = S.begin(k); go(20); S.stop(); return ok; }); R.places.push([p[0], got.join()]); go(2); }
+    R.clean = [P.list.some((p) => p.posed || p.flee), S.light.visible || S.cradle.visible || S.loot.visible || S.pad.visible, J.goal];
+    for (let k = 0; k < 6; k++) { put([-205, 56, 148, -304, 0, -262][k], [330, 90, -676, 690, 0, 1500][k]); go(30); if (!S.begin('thief')) continue; const a = { x: S.goal.x, z: 0 }, from = [0, 0]; go(1); from[0] = S.goal.x; from[1] = S.goal.z; let walls = 0; go(300, () => { if (S.goal && w.isSolid(S.goal.x, S.goal.z)) walls++; }); R.thief.push([Math.round(Math.hypot(S.goal.x - from[0], S.goal.z - from[1])), walls]); S.stop(); }
+    put(-205, 330); go(30); S.begin('thief'); go(5); h.place(S.goal.x + 1, S.goal.y, S.goal.z); const t0 = style.total; go(3); R.caught = [!S.now, style.total - t0, S.counts.thief, JSON.parse(localStorage.getItem('harbourlight.helped')).thief];
+    put(-205, 330); go(30); S.begin('tram'); go(60); h.place(S.goal.x, S.goal.y + 1, S.goal.z); h.grounded = false; go(40); const s0 = h.pos.clone(); go(60); R.ride = [h.grounded, Math.round(h.pos.distanceTo(s0)), T.riding?.k]; I.presses.add('Space'); go(8); R.jump = Math.hypot(h.vel.x, h.vel.z); go(50);
+    for (let i = 0; i < 900 && S.now; i++) { const g = S.goal, d = Math.hypot(g.x - h.pos.x, g.z - h.pos.z); follow.yaw = Math.atan2(g.x - h.pos.x, g.z - h.pos.z); I.keys = new Set(d > 1.5 ? ['KeyW'] : []); step(1 / 60); } I.keys.clear(); go(240); R.tram = [S.counts.tram, T.trams.some((t) => t.runaway)];
+    put(-205, 330); go(30); for (let i = 0; i < 8 && !S.now; i++) S.begin('rescue'); go(2); const g = S.goal, q = S.jib.rotation.y; h.place(g.x + Math.sin(q) * 2, g.y, g.z + Math.cos(q) * 2); h.grounded = false; go(3); R.grab = [S.now?.stage, P.list.some((p) => p.posed?.ride)]; const d = S.goal; h.place(d.x + 1, d.y + 0.4, d.z); go(20); R.rescue = [S.counts.rescue, P.list.some((p) => p.posed)];
+    put(-205, 330); go(30); S.begin('rescue') || S.begin('thief'); go(60 * 82); R.late = [!S.now, S.counts.rescue + S.counts.thief]; S.rest = 1; go(90); R.itself = !!S.now; J.begin(J.jobs[1]); go(2); R.job = [!S.now, J.stage]; J.drop(); return R;
+  });
+  check('surprises can happen almost everywhere', r.places.filter((p) => p[1]).length >= r.places.length - 4, JSON.stringify(r.places)); check('they tidy up after themselves', !r.clean[0] && !r.clean[1] && !r.clean[2], JSON.stringify(r.clean));
+  check('the thief runs, and never through walls', r.thief.length > 3 && r.thief.filter((t) => t[0] > 12).length >= r.thief.length - 1 && r.thief.every((t) => !t[1]), JSON.stringify(r.thief)); check('catching the thief pays', r.caught[0] && r.caught[1] === 300 && r.caught[2] === 1 && r.caught[3] === 1, JSON.stringify(r.caught));
+  check('a tram roof carries you, and a jump keeps its speed', r.ride[0] && r.ride[1] > 8 && r.jump > 8, JSON.stringify([r.ride, r.jump])); check('the tram can be stopped', r.tram[0] === 1 && !r.tram[1], JSON.stringify(r.tram));
+  check('a rescue can be finished', r.grab[0] === 1 && r.grab[1] && r.rescue[0] === 1 && !r.rescue[1], JSON.stringify([r.grab, r.rescue])); check('time runs out, they come on their own, and jobs end them', r.late[0] && r.late[1] === 2 && r.itself && r.job[0] && r.job[1] !== 'idle', JSON.stringify([r.late, r.itself, r.job]));
+  check('no page errors', !page.errors.length, page.errors.join('\n')); await page.close();
   }
 
   async function jobsTest() {

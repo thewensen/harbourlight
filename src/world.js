@@ -32,7 +32,7 @@ function boundsOf(rings) {
 
 export class World {
   /** height(x, z) gives the ground level; the default is a flat world. */
-  constructor(height = () => 0, steep = () => false) {
+  constructor(height = () => 0, steep = () => false) { this.movers = [];
     this.height = height;
     this.steep = steep; // steep(x, z, r, rise): does the ground jump by more than rise within r metres?
     this.cells = new Map();
@@ -156,6 +156,7 @@ export class World {
       const h = d.ay + (d.by - d.ay) * t;
       if (h <= y + 1.1 && h > best) best = h;
     }
+    for (const m of this.movers) { const t = m.top(x, z); if (t <= y + STEP + 0.2 && t > best) best = t; } // roofs of trams going past
     return best;
   }
 

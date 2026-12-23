@@ -26,6 +26,8 @@ export class Style {
     if (!this.sum) return 0; const got = this.sum * this.times, many = this.kinds.size; this.reset(); this.total += got; const record = got > this.best; if (record) this.best = got; this.save();
     this.show(`+${got.toLocaleString('en-AU')}`, record && many > 1 ? 'Your best run of moves' : 'points', 'good'); if (many > 1) this.ui.chime('G5', 'C6'); this.on('bank', got); return got;
   }
+  /** Points for something other than moves. */
+  award(name, points) { this.total += points; this.save(); this.hero.stunts.earn(3); this.show(`+${points}`, name, 'good'); this.on('award', points); }
   show(big, small, how = '') { const e = $('style'); e.hidden = false; e.className = how; e.firstElementChild.textContent = big; e.lastElementChild.textContent = small; this.shown = how ? 1.6 : 3; }
 
   update(dt) {

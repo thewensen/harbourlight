@@ -96,7 +96,7 @@ export class Story {
 
   update(dt) {
     const J = this.jobs, r = this.rival; if (!r?.on) return; if (!J.job?.rival) { r.show(false); return; }
-    const racing = J.stage === 'run'; let go = 0; if (racing && J.time > 0.6) { const lead = this.lead; go = lead > 150 ? 0.45 : lead > 80 ? 0.58 : lead > 30 ? 0.72 : lead > -40 ? 0.86 : 0.98; } // she never gets out of sight, and never gives up
+    const racing = J.stage === 'run'; let go = 0; if (racing && J.time > 0.6) { const lead = this.lead; go = lead > 350 ? 0.32 : lead > 150 ? 0.45 : lead > 80 ? 0.58 : lead > 30 ? 0.72 : lead > -40 ? 0.86 : 0.98; } // she never gets out of sight, and never gives up
     r.update(dt, go); if (racing && r.done) J.finish(false);
   }
   draw(camera) { if (this.rival?.on) this.rival.hero.drawGear(camera); }

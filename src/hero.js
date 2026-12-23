@@ -59,7 +59,7 @@ export class Hero {
   }
 
   place(x, y, z, heading = this.heading) {
-    this.pos.set(x, y, z); this.vel.set(0, 0, 0); this.safe.copy(this.pos); this.clear.copy(this.pos); this.heading = heading; this.splashed = false; this.gear.release(); this.gear.target = null; this.hold = null; this.over = null; this.move = null; this.roll = null; this.stunts.clear(); this.pose.swing = this.pose.crouch = 0; this.pose.was.set(0, 0, 0); this.lean.set(0, 1, 0); this.sync();
+    this.pos.set(x, y, z); this.vel.set(0, 0, 0); this.safe.copy(this.pos); this.clear.copy(this.pos); this.heading = heading; this.splashed = false; this.gear.release(); this.gear.target = null; this.hold = null; this.over = null; this.move = null; this.roll = null; this.base = null; this.stunts.clear(); this.pose.swing = this.pose.crouch = 0; this.pose.was.set(0, 0, 0); this.lean.set(0, 1, 0); this.sync();
   }
 
   /**
@@ -67,6 +67,7 @@ export class Hero {
    * line: { held, pressed, yaw, up, trick, tricked } for the strand and the trick button (held, and a fresh press). Jump works as the swing button too once airborne.
    */
   update(dt, wish, run, jump, pressed, line = { held: false, pressed: false, yaw: this.heading }) {
+    if (this.base && !this.grounded) { this.vel.x += this.base.x; this.vel.z += this.base.z; this.base = null; } // stepped or jumped off something moving
     const { pos, vel, world, gear } = this, flat = Math.hypot(vel.x, vel.z);
     this.landed += dt; gear.wait -= dt;
     if (this.move) { // hands on a wall or ledge: finish that first
@@ -186,8 +187,8 @@ export class Hero {
       if (d < 24) { gear.release(); vel.set(0, 3, 0); this.climb = false; this.over = { x: n.x, z: n.z, go: 13, out: d + 2.5, up: lip, left: 3.5 }; return; }
     }
     // same wall, further up; falls back to anywhere in reach
-    const hit = world.raycast({ x: pos.x, y: pos.y + 1.9, z: pos.z }, AIM.set(a.x - n.x * 0.3 - pos.x, Math.min(24, top - a.y + 10), a.z - n.z * 0.3 - pos.z).normalize(), 40);
-    if (hit && !hit.normal.y && hit.point.y > pos.y + 6) gear.hook(pos, vel, ax, az, { ...hit, along: (hit.point.x - pos.x) * ax + (hit.point.z - pos.z) * az, side: (hit.point.x - pos.x) * -az + (hit.point.z - pos.z) * ax });
+    let hit = null; for (const k of [1, 0.65, 0.4]) { hit = world.raycast({ x: pos.x, y: pos.y + 1.9, z: pos.z }, AIM.set(a.x - n.x * 0.3 - pos.x, Math.min(24, top - a.y + 10) * k, a.z - n.z * 0.3 - pos.z).normalize(), 40); if (hit && !hit.normal.y && hit.point.y > pos.y + 6) break; hit = null; } // lower if the first try goes over the top
+    if (hit) gear.hook(pos, vel, ax, az, { ...hit, along: (hit.point.x - pos.x) * ax + (hit.point.z - pos.z) * az, side: (hit.point.x - pos.x) * -az + (hit.point.z - pos.z) * ax });
     else gear.fire(pos, vel, ax, az);
     gear.side = side; gear.wait = 0.2;
   }
@@ -205,6 +206,9 @@ export class Hero {
     const { vel } = this, flat = Math.hypot(vel.x, vel.z); this.stunts.loosed(this.gear.age, flat, vel.y); this.gear.release(); this.gear.wait = 0.05; this.pose.tuck = vel.y > 2 ? 1 : 0.4; if (this.climb) vel.y = Math.max(vel.y, 7); this.air = Math.max(this.air, 0.2);
     if (vel.y > -4) { vel.y += 5 + flat * 0.12; if (flat > 1 && flat < 36) { vel.x *= 1.05; vel.z *= 1.05; } }
   }
+
+  /** Standing on something that moves at v = { x, z }, or not. Speed is then measured from it. */
+  ride(v) { if (!this.grounded) return; if (v && !this.base) { this.vel.x -= v.x; this.vel.z -= v.z; } else if (!v && this.base) { this.vel.x += this.base.x; this.vel.z += this.base.z; } this.base = v ? { x: v.x, z: v.z } : null; }
 
   sync() {
     const { root, pos, lean } = this; // tilt about the waist, so the body hangs from the line

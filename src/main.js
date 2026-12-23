@@ -25,6 +25,7 @@ import { CityMap, PLACES } from './map.js';
 import { Jobs } from './jobs.js';
 import { slimAll, upload } from './lean.js';
 import { Story } from './story.js';
+import { Surprises } from './surprises.js';
 import { Style } from './style.js';
 import { Sound } from './sound.js';
 
@@ -75,6 +76,7 @@ const jobs = new Jobs(world, scene, hero, {
 });
 style.on = (what, got) => { if (jobs.stage === 'run') jobs.points += got; }; // moves made on a run count towards its score
 const story = new Story(jobs, world, scene, { put, pause: jobs.ui.pause, rival: async () => twin(hero) });
+const surprises = new Surprises(world, scene, hero, traffic, people, jobs, { chime: (...notes) => sound.chime(...notes), award: (name, points) => style.award(name, points), kerb: (x, z) => jobs.kerb(x, z) });
 let playing = false, last = 0, tick = 0;
 
 function put(x, z, y = 0, heading = 3.03) {
@@ -112,9 +114,9 @@ function step(dt) {
   hero.update(dt, new THREE.Vector3(s * i.y - c * i.x, 0, c * i.y + s * i.x), i.run, i.jump, i.presses.has('Space'), { held: i.swing, pressed: i.presses.has('Swing'), yaw: follow.yaw, up: i.up, trick: i.trick, tricked: i.presses.has('Trick') || (i.presses.has('Tug') && !!hero.gear.line) });
   if (hero.splashed) hero.place(hero.safe.x, hero.safe.y + 0.1, hero.safe.z);
   const view = { x: s, z: c };
-  traffic.update(dt, hero.pos, view); people.update(dt, hero.pos, view); hero.sync();
+  traffic.update(dt, hero.pos, view); hero.ride(traffic.riding); people.update(dt, hero.pos, view); hero.sync();
   follow.update(dt, hero, i.look);
-  env.uTime.value += dt; jobs.update(dt); style.update(dt); story.update(dt); sound.update(dt, hero, { night: sky.name === 'night', job: jobs.stage === 'run' });
+  env.uTime.value += dt; jobs.update(dt); surprises.update(dt); style.update(dt); story.update(dt); sound.update(dt, hero, { night: sky.name === 'night', job: jobs.stage === 'run' });
 }
 
 function draw() {
@@ -123,7 +125,7 @@ function draw() {
   if (tick % 10 === 0) city.cull(camera.position, env.uNight.value > 0.5, quality.detail);
   if (tick % 15 === 0) { $('street').textContent = map.street(hero.pos.x, hero.pos.z); $('fps').textContent = quality.fps ? `${quality.fps} fps at ${Math.round(quality.scale * 100)}%` : ''; }
   if (tick++ % 3 === 1) map.draw(hero.pos, hero.heading, follow.yaw, jobs);
-  jobs.draw(camera); story.draw(camera);
+  jobs.draw(camera); surprises.draw(); story.draw(camera);
   renderer.render(scene, camera);
 }
 
@@ -179,4 +181,4 @@ window.shot = (o) => {
   renderer.render(scene, camera);
   return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, hero: hero.pos.toArray(), url: renderer.domElement.toDataURL('image/jpeg', 0.92) };
 };
-window.game = { scene, traffic, people, world, hero, input, follow, step, draw, put, map, quality, data, PLACES, jobs, story, travel, sound, style }; window.ready = true;
+window.game = { scene, traffic, people, world, hero, input, follow, step, draw, put, map, quality, data, PLACES, jobs, story, travel, sound, style, surprises }; window.ready = true;

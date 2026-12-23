@@ -206,8 +206,9 @@ export class Traffic {
       c.blocked = c.v < 0.2 && by ? c.blocked + dt : 0; if (c.blocked > 5) { c.pass = 2.5; c.blocked = 0; } // sort out standoffs at crossings
       c.s = (c.s + c.v * dt) % c.path.length; this.#place(c);
     }
-    this.fresh = false;
-    for (const t of this.trams) {
+    this.fresh = false; const on = this.#under(hero), { trams } = this;
+    for (const t of trams) {
+      if (t.runaway) { t.v += Math.max(-7 * dt, Math.min(3 * dt, t.runaway.v - t.v)); t.s = Math.min(t.path.length - 1, t.s + t.v * dt); if (t.runaway.v === 0 && t.v < 0.05) t.runaway = null; continue; }
       if ((t.wait -= dt) > 0) continue;
       const stop = t.stops.find((v) => v > t.s + 0.5) ?? 1e9, end = t.path.length - 1, left = Math.min(stop, end) - t.s;
       let clear = 99; for (let k = 2; k < 22; k += 2) { const [x, z] = t.path.point(t.s + k); if (Math.hypot(x - hero.x, z - hero.z) < 1.9 && up < 3) { clear = k - 3; break; } }
@@ -215,7 +216,21 @@ export class Traffic {
       if (left < 0.6) { t.v = 0; t.wait = 7; if (stop >= end) t.s = 0; else t.s = stop + 0.01; }
     }
     for (const f of this.ferries) { f.s += f.v * dt; const u = f.s % this.ferryPath.length, near = Math.min(u, this.ferryPath.length - u); f.v = Math.min(7, 1.2 + near * 0.05); }
-    this.#bump(hero, up);
+    this.#carry(on, hero, dt); this.#bump(hero, up);
+    this.world.movers = [...this.tramParts()].filter((p) => Math.hypot(p.x - hero.x, p.z - hero.z) < 45).map((p) => ({ top: (x, z) => this.#roof(p, x, z) }));
+  }
+
+  /** Height of a tram's roof at a spot, or -Infinity beside it. */
+  #roof(p, x, z) {
+    const dx = x - p.x, dz = z - p.z, s = Math.sin(p.heading), c = Math.cos(p.heading), f = dx * s + dz * c, r = dx * c - dz * s; if (Math.abs(f) > 3.45 || Math.abs(r) > 1.45) return -Infinity;
+    const a = this.world.height(p.x + s * 2.6, p.z + c * 2.6), b = this.world.height(p.x - s * 2.6, p.z - c * 2.6); return (a + b) / 2 + ((a - b) / 5.2) * f + (Math.abs(r) < 0.95 && Math.abs(f + (p.cab ? 1 : 0)) < 1.8 ? 3.72 : 3.42);
+  }
+  /** The car the player is standing on. */
+  #under(hero) { for (const p of this.tramParts()) if (Math.abs(p.x - hero.x) + Math.abs(p.z - hero.z) < 6) { const t = this.#roof(p, hero.x, hero.z); if (Math.abs(hero.y - t) < 0.3) { const s = Math.sin(p.heading), c = Math.cos(p.heading), dx = hero.x - p.x, dz = hero.z - p.z; return { tram: p.tram, k: p.k, f: dx * s + dz * c, r: dx * c - dz * s }; } } return null; }
+  /** Take the player along with it. */
+  #carry(on, hero, dt) {
+    this.riding = null; if (!on) return; const p = [...this.tramParts()].find((q) => q.tram === on.tram && q.k === on.k); if (!p) return;
+    const s = Math.sin(p.heading), c = Math.cos(p.heading), x = p.x + s * on.f + c * on.r, z = p.z + c * on.f - s * on.r; if (Math.hypot(x - hero.x, z - hero.z) > 3) return; this.riding = { ...on, x: (x - hero.x) / dt, z: (z - hero.z) / dt }; hero.x = x; hero.z = z; const y = this.#roof(p, x, z); if (y > -1e3) hero.y = y;
   }
 
   /** Vehicles are solid to the player. */
@@ -227,14 +242,14 @@ export class Traffic {
       if (pr < pf) { const k = Math.sign(r || 1) * pr; hero.x += c * k; hero.z -= s * k; } else { const k = Math.sign(f || 1) * pf; hero.x += s * k; hero.z += c * k; }
     };
     for (const c of this.cars) if (c.path) { const m = this.models[c.model]; box(c.x, c.z, c.heading, m.length, m.width, m.bus ? 3 : 1.4); }
-    for (const p of this.tramParts()) box(p.x, p.z, p.heading, 6.6, 2.6, 3.3);
+    for (const p of this.tramParts()) if (hero.y < this.#roof(p, hero.x, hero.z) - 0.6 || this.#roof(p, hero.x, hero.z) === -Infinity) box(p.x, p.z, p.heading, 6.6, 2.6, 3.3);
   }
 
   *tramParts() {
     for (const t of this.trams) for (let k = 0; k < 10; k++) { // two five-part trams coupled together, 67 m in all
       const mid = t.s - 3.4 - k * 6.7, a = t.path.point(mid + 2.6), b = t.path.point(mid - 2.6);
       if (mid < 3) continue; // still beyond the end of the line
-      yield { x: (a[0] + b[0]) / 2, z: (a[1] + b[1]) / 2, heading: Math.atan2(a[0] - b[0], a[1] - b[1]) + (k % 5 === 4 ? Math.PI : 0), cab: k % 5 === 0 || k % 5 === 4 };
+      yield { tram: t, k, x: (a[0] + b[0]) / 2, z: (a[1] + b[1]) / 2, heading: Math.atan2(a[0] - b[0], a[1] - b[1]) + (k % 5 === 4 ? Math.PI : 0), cab: k % 5 === 0 || k % 5 === 4 };
     }
   }
 

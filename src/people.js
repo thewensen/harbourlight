@@ -15,11 +15,11 @@ void bend(inout vec3 p, inout vec3 n, vec2 pivot, float a) { // turn about the x
   p.yz = pivot + vec2(q.x * c - q.y * s, q.x * s + q.y * c); n.yz = vec2(n.y * c - n.z * s, n.y * s + n.z * c);
 }
 void walk(inout vec3 p, inout vec3 n) {
-  float side = p.x > 0. ? 0. : 3.14159, a = stride.x + side, k = stride.y;
-  bend(p, n, uLegs.zw, limb.y * k * (.1 + .85 * max(0., sin(a + 1.9)) * max(0., sin(a + 1.9))));
-  bend(p, n, uLegs.xy, limb.x * -k * (.06 + .44 * sin(a)));
-  bend(p, n, uArms.zw, limb.w * -(.18 + k * (.22 - .15 * sin(a))));
-  bend(p, n, uArms.xy, limb.z * k * .4 * sin(a));
+  float side = p.x > 0. ? 0. : 3.14159, a = stride.x + side, ride = step(2., stride.y), k = stride.y * (1. - ride); // ride: carried on someone's back
+  bend(p, n, uLegs.zw, limb.y * (ride * 1.35 + k * (.1 + .85 * max(0., sin(a + 1.9)) * max(0., sin(a + 1.9)))));
+  bend(p, n, uLegs.xy, limb.x * (-ride * 1.2 - k * (.06 + .44 * sin(a))));
+  bend(p, n, uArms.zw, limb.w * -(.18 + ride * .5 + k * (.22 - .15 * sin(a))));
+  bend(p, n, uArms.xy, limb.z * (k * .4 * sin(a) - ride * .8));
   p.y -= k * .028 * (1. - abs(cos(stride.x)));
   vCloth = (part.x < .5 ? cSkin : part.x < 1.5 ? cTop : part.x < 2.5 ? cBottom : part.x < 3.5 ? cHair : part.x < 4.5 ? vec3(.05) : vec3(.8)) * part.y * 1.6;
 }`;
@@ -82,9 +82,9 @@ export class People {
   }
 
   /** Somewhere a pedestrian would walk: land, clear of walls, and not on the road. */
-  free(x, z, r = 0.45) {
+  free(x, z, r = 0.45, road = false) {
     const w = this.world;
-    for (const [a, b] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) if (w.isSolid(x + a, z + b) || w.kind(x + a, z + b) !== 'path') return false;
+    for (const [a, b] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) if (w.isSolid(x + a, z + b) || (w.kind(x + a, z + b) !== 'path' && !(road && w.kind(x + a, z + b) === 'road'))) return false;
     if (w.steep(x, z, 0.6, 0.45)) return false; // they keep off cliffs and stairs
     return true;
   }
@@ -106,16 +106,17 @@ export class People {
     if (this.sinceLocal > 1) { this.sinceLocal = 0; this.local = this.segs.filter((s) => { const t = Math.min(1, Math.max(0, ((hero.x - s.ax) * s.ux + (hero.z - s.az) * s.uz) / s.d)); return Math.hypot(hero.x - s.ax - (s.bx - s.ax) * t, hero.z - s.az - (s.bz - s.az) * t) < REACH; }); }
     this.tick = (this.tick ?? 0) + 1;
     list.forEach((p, i) => {
+      if (p.posed) return; // someone else is moving this one
       let dx = p.x - hero.x, dz = p.z - hero.z, d = Math.hypot(dx, dz);
-      if (d > REACH) { if (this.local.length && (this.fresh || (this.tick + i) % 20 === 0)) this.#spawn(p, hero, view); return; }
+      if (d > REACH && !p.flee) { if (this.local.length && (this.fresh || (this.tick + i) % 20 === 0)) this.#spawn(p, hero, view); return; }
       if ((this.tick + i) % 8 === 0) this.#steer(p, list);
       p.wait = Math.max(0, p.wait - dt);
       p.v += ((p.wait ? 0 : p.speed) - p.v) * Math.min(1, dt * 4);
-      const diff = Math.atan2(Math.sin(p.turn - p.heading), Math.cos(p.turn - p.heading)); p.heading += diff * Math.min(1, dt * 3.5);
+      const diff = Math.atan2(Math.sin(p.turn - p.heading), Math.cos(p.turn - p.heading)); p.heading += diff * Math.min(1, dt * (p.flee ? 7 : 3.5));
       const nx = p.x + Math.sin(p.heading) * p.v * dt, nz = p.z + Math.cos(p.heading) * p.v * dt;
-      if (this.free(nx, nz, 0.25)) { p.x = nx; p.z = nz; p.stuck = 0; } else { p.stuck += dt; p.v *= 0.8; if (p.stuck > 0.4) { p.turn = p.heading + 2 + Math.random() * 2; p.stuck = 0; } }
+      if (this.free(nx, nz, 0.25, !!p.flee)) { p.x = nx; p.z = nz; p.stuck = 0; } else { p.stuck += dt; p.v *= 0.8; if (p.stuck > 0.4) { p.turn = p.heading + 2 + Math.random() * 2; p.stuck = 0; } }
       if (d < 0.75 && Math.abs(hero.y - this.world.height(hero.x, hero.z)) < 1.6) { const k = (0.75 - d) / (d || 1), x = p.x + dx * k, z = p.z + dz * k; if (this.free(x, z, 0.2)) { p.x = x; p.z = z; } } // make room for the player
-      p.phase += p.v * dt * 4.35 / p.size;
+      p.phase += p.v * dt * (p.v > 3 ? 2.1 : 4.35) / p.size;
     });
     this.fresh = false;
   }
@@ -128,7 +129,8 @@ export class People {
       const a = Math.atan2(s.ux, s.uz), c = Math.cos(a - p.heading), score = d + (1 - Math.abs(c)) * 14;
       if (score < best) { best = score; along = c > 0 ? a : a + Math.PI; }
     }
-    const clear = (a, l) => this.free(p.x + Math.sin(a) * l, p.z + Math.cos(a) * l, 0.35);
+    if (p.flee && Math.hypot(p.flee.x - p.x, p.flee.z - p.z) < 30 && (p.flee.x - p.x) * Math.sin(along) + (p.flee.z - p.z) * Math.cos(along) > 0) along += Math.PI; // turn and run from the hero
+    const clear = (a, l) => this.free(p.x + Math.sin(a) * l, p.z + Math.cos(a) * l, 0.35, !!p.flee);
     let goal = along;
     for (const o of [0, 0.35, -0.35, 0.7, -0.7, 1.1, -1.1, 1.57, -1.57, 2.2, -2.2, 3.1]) if (clear(along + o, 1) && clear(along + o, 2.2)) { goal = along + o; break; }
     for (const q of list) {
@@ -145,11 +147,11 @@ export class People {
     const { o } = this, meshes = this.kinds.flat();
     for (const m of meshes) m.count = 0;
     for (const p of this.list) {
-      const y = this.world.height(p.x, p.z), d = Math.hypot(p.x - eye.x, p.z - eye.z, y - eye.y);
+      const y = p.posed?.y ?? this.world.height(p.x, p.z), d = Math.hypot(p.x - eye.x, p.z - eye.z, y - eye.y);
       if (d > REACH * 1.2) continue;
       const kind = this.kinds[p.kind], m = d < CLOSE * detail && kind[0].count < kind[0].max ? kind[0] : d < FAR * detail ? kind[1] : kind[2], i = m.count++, g = m.geometry.attributes;
-      o.position.set(p.x, y, p.z); o.rotation.y = p.heading; o.scale.setScalar(p.size); o.updateMatrix(); m.setMatrixAt(i, o.matrix);
-      g.stride.setXY(i, p.phase, Math.min(1, p.v / 1.1));
+      o.position.set(p.x, y, p.z); if (p.posed) o.quaternion.copy(p.posed.q); else o.rotation.set(0, p.heading, 0); o.scale.setScalar(p.size); o.updateMatrix(); m.setMatrixAt(i, o.matrix);
+      g.stride.setXY(i, p.phase, p.posed ? (p.posed.ride ? 3 : 0) : p.v > 3 ? 1.75 : Math.min(1, p.v / 1.1));
       for (const n of ['cTop', 'cBottom', 'cSkin', 'cHair']) g[n].setXYZ(i, p[n].r, p[n].g, p[n].b);
     }
     for (const m of meshes) { m.visible = m.count > 0; if (m.count) { m.instanceMatrix.needsUpdate = true; for (const n of ['stride', 'cTop', 'cBottom', 'cSkin', 'cHair']) m.geometry.attributes[n].needsUpdate = true; } }

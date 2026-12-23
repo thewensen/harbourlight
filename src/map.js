@@ -58,7 +58,7 @@ export class CityMap {
     const goal = jobs.goal, s = Math.sin(yaw - Math.PI), q = Math.cos(yaw - Math.PI);
     for (const p of goal ? [goal] : jobs.jobs.map((j) => j.from)) {
       const dx = (p.x - pos.x) * SCALE * k, dz = (p.z - pos.z) * SCALE * k, far = Math.hypot(dx, dz), rim = h * 0.9; if (far > rim && !goal) continue;
-      const n = Math.min(1, rim / far); this.#dot(g, h + (dx * q - dz * s) * n, h + (dx * s + dz * q) * n, c.width * (goal ? 0.045 : 0.03), goal && !goal.pass && goal !== jobs.job.from ? '#8fe3c0' : '#ffc266');
+      const n = Math.min(1, rim / far); this.#dot(g, h + (dx * q - dz * s) * n, h + (dx * s + dz * q) * n, c.width * (goal ? 0.045 : 0.03), goal?.colour ?? (goal && !goal.pass && goal !== jobs.job.from ? '#8fe3c0' : '#ffc266'));
     }
     this.#arrow(g, h, h, yaw - heading, c.width * 0.05);
   }

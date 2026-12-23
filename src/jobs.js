@@ -20,14 +20,14 @@ const $ = (id) => document.getElementById(id), make = (tag, cls, text = '') => {
 const stamps = (n) => { const e = make('span', 'stamps'); e.setAttribute('aria-label', `${n} of 3 stamps`); for (let i = 0; i < 3; i++) e.append(make('i', i < n ? 'on' : '')); return e; };
 
 /** A column of light that fades out towards the top. */
-function beacon(colour, radius, tall) {
+export function beacon(colour, radius, tall) {
   const g = new THREE.CylinderGeometry(radius, radius, tall, 20, 1, true).translate(0, tall / 2, 0), c = new THREE.Color(colour), p = g.attributes.position, a = new Float32Array(p.count * 4);
   for (let i = 0; i < p.count; i++) a.set([c.r, c.g, c.b, p.getY(i) > 1 ? 0 : 0.62], i * 4);
   g.setAttribute('color', new THREE.BufferAttribute(a, 4));
   const m = new THREE.Mesh(g, lit(new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }), 'beacon'));
   m.visible = false; return m;
 }
-function hoop(colour, radius) {
+export function hoop(colour, radius) {
   const m = new THREE.Mesh(new THREE.RingGeometry(radius - 0.45, radius, 40).rotateX(-Math.PI / 2), lit(new THREE.MeshBasicMaterial({ color: colour, transparent: true, depthWrite: false, side: THREE.DoubleSide }), 'hoop'));
   m.visible = false; return m;
 }
@@ -54,7 +54,7 @@ export class Jobs {
   }
 
   get open() { return !$('board').hidden || !!this.story?.open; }
-  get goal() { return this.stage === 'fetch' ? this.job.from : this.stage === 'run' ? this.job.stops[this.at] : null; }
+  get goal() { return this.stage === 'fetch' ? this.job.from : this.stage === 'run' ? this.job.stops[this.at] : this.stage === 'idle' ? this.extra?.goal ?? null : null; } // extra: see surprises.js
   /** Everything still to visit, for the map. */
   get route() { return this.stage === 'fetch' ? [this.job.from, ...this.job.stops] : this.stage === 'run' ? this.job.stops.slice(this.at) : []; }
 
@@ -122,10 +122,10 @@ export class Jobs {
     $('job').hidden = !run; $('goal').hidden = !g; if (!g) return;
     if (run) { const left = Math.max(0, this.job.par[2] - this.time), text = clock(left); $('left').textContent = text; $('left').classList.toggle('low', left < 10); $('load').textContent = this.job.name; $('count').textContent = this.job.story ? `${this.at} of ${this.job.stops.length} stops` : `${this.at} of ${this.job.stops.length} stops, ${this.points} points`;
       if (this.job.rival) { const lead = Math.round(this.story.lead); $('left').textContent = clock(this.time); $('left').classList.toggle('low', lead > 40); $('count').textContent = lead > 3 ? `Juno is ${lead} m ahead` : lead < -3 ? `You are ${-lead} m ahead` : 'Neck and neck'; } }
-    const v = (this.v ??= new THREE.Vector3()).set(g.x, g.y + (g.pass ? 12 : 3), g.z), far = Math.hypot(g.x - this.hero.pos.x, g.z - this.hero.pos.z), w = innerWidth, h = innerHeight;
+    const v = (this.v ??= new THREE.Vector3()).set(g.x, g.y + (g.lift ?? (g.pass ? 12 : 3)), g.z), far = Math.hypot(g.x - this.hero.pos.x, g.z - this.hero.pos.z), w = innerWidth, h = innerHeight;
     v.applyMatrix4(camera.matrixWorldInverse); const back = v.z > -0.1; v.applyMatrix4(camera.projectionMatrix);
     let x = back ? -v.x : v.x, y = back ? -v.y : v.y; const off = back || Math.abs(x) > 0.86 || Math.abs(y) > 0.7, k = off ? 1 / Math.max(Math.abs(x) / 0.86, Math.abs(y) / 0.5, 1e-3) : 1;
-    x *= k; y *= k; $('goal').style.transform = `translate(${((x + 1) / 2) * w}px, ${((1 - y) / 2) * h}px)`; $('goal').classList.toggle('door', run && !g.pass);
+    x *= k; y *= k; $('goal').style.transform = `translate(${((x + 1) / 2) * w}px, ${((1 - y) / 2) * h}px)`; $('goal').classList.toggle('door', run && !g.pass); $('goal').style.color = g.colour ?? '';
     $('goal').firstElementChild.style.transform = `rotate(${off ? Math.atan2(x * w, y * h) : Math.PI}rad)`; $('goal').lastElementChild.textContent = `${Math.round(far)} m`;
   }
 }
