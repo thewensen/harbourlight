@@ -118,6 +118,12 @@ export class Site {
       for (let i = 0; i < n; i++) { const a = u0 + i * step; if (lattice) { const w = step / 2; for (const c of [a, a + w]) { bar(c, 0.05, c + w, 0.92); bar(c, 0.92, c + w, 0.05); bar(c + w / 2, 0.05, c + w / 2, 0.92); } bar(a, 0.48, a + step, 0.48); } else for (let k = 0; k < 7; k++) bar(a + ((k + 0.5) * step) / 7, 0.05, a + ((k + 0.5) * step) / 7, 0.92); } });
   }
 
+  /** A square bar between two points [u, y, v]. */
+  strut(a, b, w = 0.2, hex = '#d9dbd8') {
+    const A = new THREE.Vector3(...this.P(...a)), B = new THREE.Vector3(...this.P(...b)), d = B.clone().sub(A).normalize(), i = d.clone().cross(new THREE.Vector3(0.31, 0.9, 0.3)).normalize(), j = d.clone().cross(i), at = (P, k, l) => [P.x + (i.x * k + j.x * l) * w * 0.5, P.y + (i.y * k + j.y * l) * w * 0.5, P.z + (i.z * k + j.z * l) * w * 0.5];
+    return this.put(PLAIN, (s) => { s.color(hex); for (const [k, l, m, n] of [[1, 1, -1, 1], [-1, 1, -1, -1], [-1, -1, 1, -1], [1, -1, 1, 1]]) s.quad(at(A, k, l), at(A, m, n), at(B, m, n), at(B, k, l), [(i.x * (k + m) + j.x * (l + n)) / 2, (i.y * (k + m) + j.y * (l + n)) / 2, (i.z * (k + m) + j.z * (l + n)) / 2]); });
+  }
+
   chimney(u, v, y, h = 2.6, hex = STONE, kind = BLOCKS) { this.box(u, y, v, 1.5, h, 0.9, hex, kind).box(u, y + h - 0.3, v, 1.8, 0.3, 1.2, TRIM); return this.solid(u, v, 1.5, 0.9, y - 1, y + h); }
 }
 
@@ -140,4 +146,15 @@ export function sites(world, scene, make) {
   const kits = [], material = facadeMaterial(); material.side = THREE.DoubleSide; // railings and arches are seen from both sides
   make((name, build) => { const y = world.roofs[name]; if (name && y === undefined) return; const kit = new Shape(); kits.push(kit); build((x, z, deg) => new Site(world, x, z, deg, kit), y); });
   for (const kit of kits) if (!kit.empty) { kit.infoSize = 4; mesh(kit, material, scene, { cast: true }); }
+}
+
+/** A pointed or domed cap over a square or round tower: profile is [radius, height] pairs, solid from the roof it stands on. */
+export function cap(f, u, v, y, profile, n = 8, turn = 0) { const [x, z] = f.xz(u, v); return f.put(PLAIN, (s) => turned(s, x, y, z, profile, n, turn), y - 0.5); }
+
+/** Battlements along a ring of points [x, z]. */
+export function battlements(f, ring, y, hex, wide = 1, gap = 0.9) {
+  return f.put(PLAIN, (s) => {
+    s.color(hex);
+    ring.forEach(([ax, az], i) => { const [bx, bz] = ring[(i + 1) % ring.length], l = Math.hypot(bx - ax, bz - az), n = Math.floor(l / (wide + gap)), turn = Math.atan2(bx - ax, bz - az); for (let k = 0; k < n; k++) { const t = (k + 0.5) / n; s.box(ax + (bx - ax) * t, y - 0.05, az + (bz - az) * t, 0.4, 0.85, wide, turn); } });
+  });
 }

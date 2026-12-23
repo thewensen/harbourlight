@@ -56,7 +56,13 @@ KNOWN = [
     ((-10, -1157), {"n": "Campbells Stores", "only": 6.4, "m": "sandstone", "c": "#b79f79", "p": 1, "upper": (9.6, "brick", "#94705f")}), ((15, -1067), {"only": 15.5, "m": "brick", "c": "#8d6a5a", "p": 1}),
     ((-328, -1004), {"only": 7.5, "m": "blocks", "c": "#bda47c"}), ((-552, -1036), {"only": 11.4, "m": "sandstone", "c": "#c4a97e", "p": 1}), ((-322, -1085), {"only": 10.6, "m": "sandstone", "c": "#bfa67c", "p": 1}),
     ((-435, -873), {"m": "sandstone", "c": "#c8ae80", "p": 1}), ((-10, -950), {"m": "sandstone", "c": "#cdb78f", "p": 1}),
-    ((262, -505), {"only": 14, "m": "sandstone", "c": "#c9ac7c", "p": 1}),  # the old Treasury, now the front of the InterContinental
+    # Civic buildings, churches and older office blocks across the city; domes, towers and spires are in src/civic.js
+    ((60, -398), {"only": 18.5, "m": "sandstone", "c": "#c8ad7d", "p": 1}), ((280, -434), {"m": "sandstone", "c": "#c8ad7d", "p": 1}), ((28, 561), {"only": 12.6, "m": "sandstone", "c": "#c4a878", "p": 1}),
+    ((152, 915), {"m": "plain", "c": "#b7a194", "p": 1, "whole": 1}), ((530, -844), {"only": 8.4, "m": "sandstone", "c": "#c9b083", "p": 1}), ((467, -446), {"only": 9, "m": "sandstone", "c": "#ddd3b9", "p": 1}),
+    ((249, -20), {"only": 13, "m": "blocks", "c": "#c6ab7c"}), ((-305.5, -492), {"only": 10, "m": "blocks", "c": "#bda47a"}), ((-388, -385.7), {"m": "blocks", "c": "#bfa57a", "whole": 1}), ((-81, 674), {"only": 12, "m": "sandstone", "c": "#d6c9a8", "p": 1}),
+    ((-335, 165), {"m": "sandstone", "c": "#ddd2b6"}), ((-342, -63), {"m": "brick", "c": "#9c7a62"}), ((-193, 381), {"m": "brick", "c": "#9b6f58"}), ((-164, 389), {"m": "sandstone", "c": "#cdbb95"}), ((-181, 270), {"m": "sandstone", "c": "#d5cbb4"}),
+    ((-357, -194), {"m": "sandstone", "c": "#8d9a80"}), ((94, -166), {"m": "sandstone", "c": "#ac968a"}), ((286, -352), {"m": "sandstone", "c": "#cbb39c"}), ((294, -407), {"m": "sandstone", "c": "#d9d0bd"}), ((52, 204), {"m": "sandstone", "c": "#cdb48a"}),
+    ((53, 309), {"m": "sandstone", "c": "#cfb88d"}), ((262, -505), {"only": 14, "m": "sandstone", "c": "#c9ac7c", "p": 1}),  # the old Treasury, now the front of the InterContinental
     ((213, -598), {"m": "glass", "c": "#7fa3ad"}), ((345, -827), {"m": "concrete", "c": "#dccfb6"}), ((359, -920), {"m": "concrete", "c": "#dccfb6"}),
 ]
 # The best-known towers, whose map data is missing a height, out of date or silent about their looks. Each entry: a point inside the outline,
@@ -164,7 +170,7 @@ def height_of(r, fallback=None):
 
 def facade(material, top, r):
     """0 glass curtain wall, 1 concrete grid, 2 sandstone, 3 brick, 4 arched sandstone, 5 long window strips."""
-    known = {"sandstone": 2, "stone": 2, "brick": 3, "glass": 0, "concrete": 1, "arched": 4, "station": 5, "blocks": 7, "bricks": 8}
+    known = {"sandstone": 2, "stone": 2, "brick": 3, "glass": 0, "concrete": 1, "arched": 4, "station": 5, "blocks": 7, "bricks": 8, "plain": 9}
     if material in known:
         return known[material]
     if top > 45:
@@ -247,7 +253,7 @@ def buildings(cache):
             if p["name"] == "Sydney Tower" or h > 280:
                 continue  # modelled by hand in the game
             base = p["min_height"] or (p["min_floor"] or 0) * STOREY
-            emit(p["g"], base if base < h else 0, h, name if whole else None, p["facade_material"] or material, colour, known_as.get("p"))
+            emit(p["g"], base if base < h else 0, h, name if whole else None, (material if known_as.get("whole") else p["facade_material"] or material), colour, known_as.get("p"))
     settle(out)
     towers(out)
     return out, marks, covers
@@ -587,7 +593,7 @@ def shop_awnings(blds, solid, road, plaza):
     out = []
     for b in blds:
         shape = Polygon(zip(b["r"][0][::2], b["r"][0][1::2]))
-        if b["b"] > 0 or b["t"] < 9 or b.get("p") or (b["s"] == 4 and b.get("n") not in ("Queen Victoria Building", "Strand Arcade")) or b.get("v") and b["v"][5] or seeded(shape, 3) < 0.35 and MALL.distance(shape) > 14:
+        if b["b"] > 0 or b["t"] < 9 or b.get("p") or 6 < b["s"] < 10 or (b["s"] == 4 and b.get("n") not in ("Queen Victoria Building", "Strand Arcade")) or b.get("v") and b["v"][5] or seeded(shape, 3) < 0.35 and MALL.distance(shape) > 14:
             continue
         pts = [(x / 10, z / 10) for x, z in shape.exterior.coords]
         sign = 1 if shape.exterior.is_ccw else -1
