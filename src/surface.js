@@ -104,11 +104,13 @@ void facade(inout vec3 col, vec3 n, vec3 view, float vis) {
   if (style > 6.5) { // plain walls: 7 sandstone blocks, 8 brick
     vec3 t = texel(p / (style > 7.5 ? vec2(1.5, .9) : vec2(3.4)), 2.); col *= mix(vec3(dot(t, vec3(.33)) / .36), t / vec3(.46, .36, .22), .3) * (.74 + .26 * noise(vec2(p.x * 2.2, p.y * .12)) + .22 * noise(p * vec2(.15, .08))); return;
   }
+  bool ware = style > 5.5; if (ware) style = 3.; // brick warehouse: windows stacked in tall bays, arched at every third floor
   bool band = style > 4.5, arched = !band && style > 3.5; if (arched) style = 2.; if (band) style = 1.;
   bool curtain = style < .5, shop = p.y < 4.5 && fract(vKind.x + .01) < .1; // walls marked .25 have no shopfront
   vec2 cell = curtain ? vec2(1.5, 3.7) : style < 1.5 ? vec2(2.4 + floor(seed * 3.) * .8, 3.7) : style < 2.5 ? vec2(3.1, 4.1) : vec2(2.8, 3.5);
   vec2 frac = curtain ? vec2(.955, .74) : style < 1.5 ? vec2(.8, .58) : style < 2.5 ? vec2(.42, .62) : vec2(.44, .52);
   if (arched) { cell = vec2(4.2, 6.2); frac = vec2(.6, .8); }
+  if (ware) { cell = vec2(3.7, 3.9); frac = vec2(.66, .7); }
   if (band) { cell = vec2(2.6, 3.95); frac = vec2(.97, .46); } // long strips of steel windows
   float recess = curtain ? .07 : style < 1.5 ? .38 : .3;
   vec2 lift = vec2(0.);
@@ -122,11 +124,14 @@ void facade(inout vec3 col, vec3 n, vec3 view, float vis) {
   vec3 t = texel(uv, layer);
   float grey = dot(t, vec3(.33)) / (layer == 2. ? .36 : layer == 3. ? .27 : .09);
   vec3 wall = layer == 1. ? t * 1.15 : col * mix(vec3(grey), t / (layer == 2. ? vec3(.46, .36, .22) : vec3(.29, .27, .2)), .3);
+  if (ware && !shop) { // sunken panels under the windows, and a stone course over each row of arches
+    float bay = cover(q.x, frac.x, w.x), row = mod(id.y, 3.); wall *= 1. - .3 * bay * step(.5, row); wall = mix(wall, vec3(.5, .42, .29) * (grey * .5 + .5), step(1.5, row) * smoothstep(.86, .88, fract(q.y)));
+  }
   float streak = noise(vec2(p.x * 2.2 + seed * 30., p.y * .12)), stain = noise(p * vec2(.15, .08) + seed * 9.);
   wall *= .68 + .3 * streak + .28 * stain;
   if (curtain) wall = mix(vec3(.05, .055, .06), col * .4, .3);
   bump = curtain ? vec3(0., 0., 1.) : texelNormal(uv, layer, 1.1);
-  if (style > 1.5 && !shop) { // moulded band at each floor
+  if (style > 1.5 && !shop && !ware) { // moulded band at each floor
     float b = fract((p.y - .2) / cell.y); float band = smoothstep(.93, .94, b) * (1. - w.y * 2.);
     wall *= 1. + .16 * band - .34 * smoothstep(.9, .93, b) * (1. - step(.93, b));
   }
@@ -137,7 +142,7 @@ void facade(inout vec3 col, vec3 n, vec3 view, float vis) {
   float inside = cover(q.x, frac.x, w.x) * cover(q.y, frac.y, w.y) * (shop ? step(0., p.y) : 1.); // solid plinth below a shop floor
   vec2 g = at + v.xy / v.z * recess;
   vec2 over = max(-g, g - open);
-  if (arched && !shop) { // semicircular heads with a raised stone ring
+  if ((arched || ware && mod(id.y, 3.) > 1.5) && !shop) { // semicircular heads with a raised stone ring
     float R = open.x * .5; vec2 c = vec2(R, open.y - R), a = at - c, b = g - c;
     float ring = length(a) - R, soft = max(fw.x, .02);
     if (a.y > 0.) inside *= 1. - smoothstep(-soft, soft, ring);

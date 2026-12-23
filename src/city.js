@@ -171,7 +171,7 @@ const CREAM = ['#d8c9ab', '#cbb48f', '#e0d6c2', '#c7b08a'];
 
 /** The mouldings of Sydney's stone and brick buildings: a cornice under the parapet, and a string course above the shops. Shallow enough that the hero climbs past them. */
 function trim(s, ring, b, street, top, seed, x, z) {
-  const r = wound(ring, false), stone = b.s === 3 ? CREAM[Math.floor(seed * 4)] : b.c ?? TINTS[2][Math.floor(rand(x, z) * 5)], drop = b.t > 14 ? 1.5 : 0.75, bands = [[top - drop, 0.27, 0.5]]; if (b.t > 12) bands.push([street + 4.55, 0.15, 0.32]); if (b.t > 24) bands.push([top - drop - 4.3, 0.14, 0.3]);
+  const r = wound(ring, false), stone = b.s === 3 || b.s === 6 ? CREAM[Math.floor(seed * 4)] : b.c ?? TINTS[2][Math.floor(rand(x, z) * 5)], drop = b.t > 14 ? 1.5 : 0.75, bands = [[top - drop, 0.27, 0.5]]; if (b.t > 12) bands.push([street + 4.55, 0.15, 0.32]); if (b.t > 24) bands.push([top - drop - 4.3, 0.14, 0.3]);
   s.color(stone, 0.98); bands.push([top - 0.16, 0.07, 0.17]);
   for (let i = 0; i < r.length; i += 2) {
     const ax = r[i], az = r[i + 1], bx = r[(i + 2) % r.length], bz = r[(i + 3) % r.length], d = Math.hypot(bx - ax, bz - az); if (d < 2.5) continue;
@@ -199,7 +199,7 @@ function addBuildings(data, world, scene) {
     if (b.h && buildTower(s, world, b, outer, base, raised ? mean : hi, seed)) continue;
     const terrace = b.v && b.p, levels = Math.max(1, Math.round((b.t - 1.5) / 3.7)), cell = b.s === 3 ? [2.8, 3.5] : [3.1, 4.1]; // the front of a house: its windows line up with its own width and floors
     if (b.v) (world.terraces ??= []).push({ v: b.v, top, levels, hex: b.c, brick: b.s === 3, door: !!b.p });
-    const dressed = !terrace && b.s > 1 && b.s < 5 && !raised && b.t > 7 && b.t < 60, parapet = dressed ? (b.t > 14 ? 1.5 : 0.75) : 0;
+    const dressed = !terrace && (b.s > 1 && b.s < 5 || b.s === 6) && !raised && b.t > 7 && b.t < 60, parapet = dressed ? (b.t > 14 ? 1.5 : 0.75) : 0;
     rings.forEach((ring, k) => {
       const r = wound(ring, k > 0);
       let run = 0;
@@ -223,7 +223,7 @@ function addBuildings(data, world, scene) {
       }
     });
     if (dressed) trim(s, rings[0], b, hi, top, seed, x, z);
-    s.color(b.s === 3 || b.s === 8 ? '#8a5f4c' : '#8b8a86', 0.8 + seed * 0.35);
+    s.color(b.s === 3 || b.s === 6 || b.s === 8 ? '#8a5f4c' : '#8b8a86', 0.8 + seed * 0.35);
     s.flat(rings, top, [x, z, 9, seed]);
     const area = Math.abs(ringArea(rings[0]));
     if (b.t > 22 && area > 250 && rings.length === 1 && b.s !== 4) { // plant room, inset from the edge

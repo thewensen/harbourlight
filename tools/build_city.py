@@ -517,7 +517,7 @@ def street_kit(ground, segs, infra, road, free, solid, rail):
 
 HOUSES = box(-700, -1240, 30, -562)  # The Rocks and Millers Point
 PAINTWORK = ["#d9cfb8", "#e3ddcc", "#cbb894", "#d6c3a3", "#c9c4b6", "#b9ab93", "#cfae92", "#e6e1d6"]
-FACE_BRICK = ["#a2705a", "#96634f", "#ad7f66"]
+FACE_BRICK = ["#93705f", "#886555", "#9c7a68"]
 
 
 def terraces(blds, streets, road):
@@ -582,6 +582,31 @@ def terraces(blds, streets, road):
         look = 0 if seed * 7 % 1 < 0.3 else 1 if seed * 7 % 1 < 0.62 else 2
         b["v"] = [dm(v[0]), dm(v[1]), dm(v[2]), dm(v[3]), round(v[4], 1), min(v[5], 1) if shops else v[5], look, k]
     print("houses", len(found), "rows", len({top(i) for i in range(len(found))}))
+
+
+WAREHOUSES = ("York Street", "Clarence Street", "Kent Street", "Sussex Street", "Barrack Street", "Erskine Street", "York Lane", "Clarence Lane", "Wynyard Lane", "Druitt Street", "Slip Street", "Market Row", "Council Place")
+STUCCO = ["#d8cdb3", "#cdbd9c", "#c9b7a0", "#d9d4c4", "#b8a88c", "#c4a58a", "#bfc0b2", "#cfc4ae"]
+
+
+def character(blds, streets):
+    """Older low blocks take the look of their part of town: brick warehouses with tall arched bays west of George Street, painted stucco and face brick elsewhere."""
+    lines = [(n, LineString([(x / 10, z / 10) for x, z in zip(l[::2], l[1::2])])) for n, ls in streets.items() for l in ls if len(l) > 3]
+    tree = STRtree([l for _, l in lines])
+    count = defaultdict(int)
+    for b in blds:
+        if b["b"] or b.get("c") or b.get("v") or b.get("h") or b["s"] > 3 or not 8 < b["t"] < 45:
+            continue
+        g = Polygon(zip([v / 10 for v in b["r"][0][::2]], [v / 10 for v in b["r"][0][1::2]])).buffer(0)
+        seed = seeded(g, 11)
+        street = lines[tree.nearest(g)][0]
+        if street in WAREHOUSES and g.area < 1500 and b["t"] < 36 and seed < 0.62:
+            b["s"], b["c"] = 6, FACE_BRICK[int(seed * 97) % 3]
+            count["warehouse"] += 1
+        elif b["s"] < 2 and g.area < 900 and b["t"] < 32 and seed < (0.9 if b["s"] == 0 else 0.55):
+            brick = seed * 13 % 1 < 0.35
+            b["s"], b["c"] = (3, FACE_BRICK[int(seed * 997) % 3]) if brick else (2, STUCCO[int(seed * 997) % 8])
+            count["brick" if brick else "stucco"] += 1
+    print("character", dict(count))
 
 
 def shop_awnings(blds, solid, road, plaza):
@@ -773,6 +798,7 @@ def main(cache, out):
                     zelkovas.append([dm(p.x), dm(p.y)])
 
     terraces(blds, streets, road)
+    character(blds, streets)
     kit = street_kit(ground, segs, infra, road, free, solid, rail)
     for x, z, a, _, room in kit["buses"]:  # a shelter beside each stop, where the footpath is wide enough
         a = math.radians(a)
