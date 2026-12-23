@@ -197,17 +197,19 @@ function addBuildings(data, world, scene) {
     if (!chunks.has(id)) chunks.set(id, new Shape(4));
     const s = chunks.get(id).color(tints[Math.floor(seed * tints.length)], 0.88 + rand(x, z, 2) * 0.24), above = hi + 4.5;
     if (b.h && buildTower(s, world, b, outer, base, raised ? mean : hi, seed)) continue;
-    const dressed = b.s > 1 && b.s < 5 && !raised && b.t > 7 && b.t < 60, parapet = dressed ? (b.t > 14 ? 1.5 : 0.75) : 0;
+    const terrace = b.v && b.p, levels = Math.max(1, Math.round((b.t - 1.5) / 3.7)), cell = b.s === 3 ? [2.8, 3.5] : [3.1, 4.1]; // the front of a house: its windows line up with its own width and floors
+    if (b.v) (world.terraces ??= []).push({ v: b.v, top, levels, hex: b.c, brick: b.s === 3, door: !!b.p });
+    const dressed = !terrace && b.s > 1 && b.s < 5 && !raised && b.t > 7 && b.t < 60, parapet = dressed ? (b.t > 14 ? 1.5 : 0.75) : 0;
     rings.forEach((ring, k) => {
       const r = wound(ring, k > 0);
       let run = 0;
       for (let i = 0; i < r.length; i += 2) {
         const ax = r[i], az = r[i + 1], bx = r[(i + 2) % r.length], bz = r[(i + 3) % r.length], d = Math.hypot(bx - ax, bz - az);
         if (d < 0.05) continue;
-        const n = [(bz - az) / d, 0, -(bx - ax) / d], wall = (t0, t1, y0, y1, zero, plain) => {
+        const bays = Math.max(1, Math.round(d / 2.5)), n = [(bz - az) / d, 0, -(bx - ax) / d], wall = (t0, t1, y0, y1, zero, plain) => {
           if (parapet && y1 > top - parapet + 0.01 && y0 < top - parapet) { wall(t0, t1, y0, top - parapet, zero, plain); y0 = top - parapet; } // zero: where this stretch counts its storeys from
           if (y1 - y0 < 0.02) return;
-          const bare = parapet && y0 >= top - parapet - 0.01, P = (t, y) => [ax + (bx - ax) * t, y, az + (bz - az) * t], I = (t, y) => [run + d * t, y - zero, bare ? 9 : b.s + (plain ? 0.25 : 0), seed];
+          const bare = parapet && y0 >= top - parapet - 0.01, P = (t, y) => [ax + (bx - ax) * t, y, az + (bz - az) * t], I = terrace ? (t, y) => [(t * bays - 0.29) * cell[0], ((y - top + 0.8) / 3.7 + levels - 0.16) * cell[1], b.s + 0.25, seed] : (t, y) => [run + d * t, y - zero, bare ? 9 : b.s + (plain ? 0.25 : 0), seed];
           s.quad(P(t0, y0), P(t1, y0), P(t1, y1), P(t0, y1), n, [I(t0, y0), I(t1, y0), I(t1, y1), I(t0, y1)]);
         };
         if (raised) wall(0, 1, base, top, mean, true);

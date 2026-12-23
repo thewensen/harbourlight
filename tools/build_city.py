@@ -52,6 +52,10 @@ KNOWN = [
     ((376, 409), {"only": 11, "m": "blocks", "c": "#c2a678"}), ((175, 216), {"only": 9, "m": "bricks", "c": "#94705f"}), ((366, 757), {"only": 16.8, "m": "sandstone", "c": "#ccb083", "p": 1}),
     ((285.8, 221.2), {"only": 3.2, "m": "bricks", "c": "#a67e68"}), ((285.5, 235), {"only": 3.2, "m": "bricks", "c": "#a67e68"}), ((290, 200), {"only": 3.2, "m": "bricks", "c": "#a67e68"}),  # the Barracks' walls and gate lodges
     ((124, 216), {"only": 9, "m": "sandstone", "c": "#cfc3a6", "p": 1}), ((158, 239), {"only": 9, "m": "sandstone", "c": "#cfc3a6", "p": 1}), ((327, -69), {"only": 12.6, "m": "sandstone", "c": "#c9b48c", "p": 1}),  # King Street Courts; the library's 1988 wing
+    # The Rocks and Millers Point; roofs, domes and gables are in src/rocks.js
+    ((-10, -1157), {"n": "Campbells Stores", "only": 6.4, "m": "sandstone", "c": "#b79f79", "p": 1, "upper": (9.6, "brick", "#94705f")}), ((15, -1067), {"only": 15.5, "m": "brick", "c": "#8d6a5a", "p": 1}),
+    ((-328, -1004), {"only": 7.5, "m": "blocks", "c": "#bda47c"}), ((-552, -1036), {"only": 11.4, "m": "sandstone", "c": "#c4a97e", "p": 1}), ((-322, -1085), {"only": 10.6, "m": "sandstone", "c": "#bfa67c", "p": 1}),
+    ((-435, -873), {"m": "sandstone", "c": "#c8ae80", "p": 1}), ((-10, -950), {"m": "sandstone", "c": "#cdb78f", "p": 1}),
     ((262, -505), {"only": 14, "m": "sandstone", "c": "#c9ac7c", "p": 1}),  # the old Treasury, now the front of the InterContinental
     ((213, -598), {"m": "glass", "c": "#7fa3ad"}), ((345, -827), {"m": "concrete", "c": "#dccfb6"}), ((359, -920), {"m": "concrete", "c": "#dccfb6"}),
 ]
@@ -208,6 +212,7 @@ def buildings(cache):
         if g.area < 2000 and station.contains(g.centroid) or b["class"] == "service" and MARTIN.distance(g) < 5:
             continue  # inside the main station; fountain walls
         known_as = next((k for p, k in KNOWN if g.contains(Point(p))), {})
+        name = known_as.get("n") or name
         colour = known_as.get("c")
         material = known_as.get("m") or b["facade_material"]
         if name == "Museum of Contemporary Art":
@@ -216,7 +221,9 @@ def buildings(cache):
             x, z, w, d = known_as["cut"]
             g = g.difference(rotate(box(x - w / 2, z - d / 2, x + w / 2, z + d / 2), 6))
         if "only" in known_as:
-            emit(g, 0, known_as["only"], name, material, colour, known_as.get("p", 0))
+            emit(g, 0, known_as["only"], None if "upper" in known_as else name, material, colour, known_as.get("p", 0))
+            if "upper" in known_as:
+                emit(g, known_as["only"], known_as["upper"][0], name, *known_as["upper"][1:], 1)
             continue
         if name == "Strand Arcade":
             material = "arched"
@@ -502,6 +509,75 @@ def street_kit(ground, segs, infra, road, free, solid, rail):
     return {"crossings": crossings, "signals": signals, "names": names, "signs": signs, "buses": buses}
 
 
+HOUSES = box(-700, -1240, 30, -562)  # The Rocks and Millers Point
+PAINTWORK = ["#d9cfb8", "#e3ddcc", "#cbb894", "#d6c3a3", "#c9c4b6", "#b9ab93", "#cfae92", "#e6e1d6"]
+FACE_BRICK = ["#a2705a", "#96634f", "#ad7f66"]
+
+
+def terraces(blds, streets, road):
+    """Finds the old quarter's houses and gives each v = [front middle x, z, width, depth of the main roof, degrees, porch, look, group].
+    porch: 2 room for a verandah with posts, 1 a balcony only, 0 neither. Look: 0 plain with a gabled roof, 1 parapet and iron lace, 2 gabled roof and iron lace."""
+    lines = [(n, LineString([(x / 10, z / 10) for x, z in zip(l[::2], l[1::2])])) for n, ls in streets.items() for l in ls if len(l) > 3 and not any(k in n for k in ("Expressway", "Highway", "Walk", "Stairs", "Steps", "Hickson"))]
+    lines = [(n, l) for n, l in lines if HOUSES.intersects(l)]
+    found = []
+    for b in blds:
+        g = Polygon(zip([v / 10 for v in b["r"][0][::2]], [v / 10 for v in b["r"][0][1::2]])).buffer(0)
+        name = b.get("n") or ""
+        if b["b"] or b.get("h") or not 6 <= b["t"] <= 17 or not 35 < g.area < 265 or not HOUSES.contains(g.centroid) or b.get("c") or any(k in name for k in ("Sirius", "Church", "Cottage", "Toilet", "Observatory", "Dome", "Station")):
+            continue
+        ring = list(shapely.geometry.polygon.orient(g.simplify(0.5) if g.geom_type == "Polygon" else g.convex_hull).exterior.coords)
+        best = None
+        for (ax, az), (bx, bz) in zip(ring, ring[1:]):
+            w = math.dist((ax, az), (bx, bz))
+            if w < 3.4 or w > 19:
+                continue
+            nx, nz, mx, mz = (bz - az) / w, -(bx - ax) / w, (ax + bx) / 2, (az + bz) / 2
+            for n, l in lines:
+                q = l.interpolate(l.project(Point(mx, mz)))
+                d = q.distance(Point(mx, mz))
+                if d > 26 or d < 0.5 or ((q.x - mx) * nx + (q.y - mz) * nz) / d < 0.75:
+                    continue
+                cost = d + (14 if "Lane" in n or "Cambridge" in n else 0) - min(w, 6)
+                if best is None or cost < best[0]:
+                    best = (cost, n, w, nx, nz, mx, mz)
+        if not best:
+            continue
+        _, street, w, nx, nz, mx, mz = best
+        depth = 0
+        for d in (4, 5, 6, 7, 8, 9, 10):  # how far back the house keeps its full width
+            part = Polygon([(mx - nz * a - nx * c, mz + nx * a - nz * c) for a, c in ((-w / 2, 0), (w / 2, 0), (w / 2, d), (-w / 2, d))])
+            if g.intersection(part).area > 0.93 * part.area:
+                depth = d
+        if depth:
+            gap = road.distance(Point(mx, mz))
+            found.append((b, g, street, [mx, mz, w, depth, math.degrees(math.atan2(-nz, nx)), 2 if gap > 2.9 else 1 if gap > 1.6 else 0]))
+    group = list(range(len(found)))  # a row of matching houses shares its looks
+
+    def top(i):
+        while group[i] != i:
+            i = group[i]
+        return i
+
+    for i, (b, g, street, v) in enumerate(found):
+        for j in range(i):
+            c, h, other, u = found[j]
+            if other == street and abs(v[2] - u[2]) < 0.9 and abs(b["t"] - c["t"]) < 4 and g.distance(h) < 0.6:
+                group[top(i)] = top(j)
+    for i, (b, g, street, v) in enumerate(found):
+        k = top(i)
+        seed = seeded(found[k][1], 5)
+        shops = street in ("George Street", "Playfair Street") or street == "Argyle Street" and g.centroid.x > -230
+        brick = seed < 0.24 or "Gloucester" in street and seed < 0.7
+        b["t"] = found[k][0]["t"]
+        b["s"] = 3 if brick else 2
+        b["c"] = FACE_BRICK[int(seed * 97) % 3] if brick else PAINTWORK[int(seed * 997) % 8]
+        if not shops:
+            b["p"] = 1
+        look = 0 if seed * 7 % 1 < 0.3 else 1 if seed * 7 % 1 < 0.62 else 2
+        b["v"] = [dm(v[0]), dm(v[1]), dm(v[2]), dm(v[3]), round(v[4], 1), min(v[5], 1) if shops else v[5], look, k]
+    print("houses", len(found), "rows", len({top(i) for i in range(len(found))}))
+
+
 def shop_awnings(blds, solid, road, plaza):
     """Awnings along ground-floor edges that face a street: [ax,az,bx,bz,outward x,outward z]."""
     street = unary_union([road, plaza]).buffer(6)
@@ -511,7 +587,7 @@ def shop_awnings(blds, solid, road, plaza):
     out = []
     for b in blds:
         shape = Polygon(zip(b["r"][0][::2], b["r"][0][1::2]))
-        if b["b"] > 0 or b["t"] < 9 or b.get("p") or (b["s"] == 4 and b.get("n") not in ("Queen Victoria Building", "Strand Arcade")) or seeded(shape, 3) < 0.35 and MALL.distance(shape) > 14:
+        if b["b"] > 0 or b["t"] < 9 or b.get("p") or (b["s"] == 4 and b.get("n") not in ("Queen Victoria Building", "Strand Arcade")) or b.get("v") and b["v"][5] or seeded(shape, 3) < 0.35 and MALL.distance(shape) > 14:
             continue
         pts = [(x / 10, z / 10) for x, z in shape.exterior.coords]
         sign = 1 if shape.exterior.is_ccw else -1
@@ -690,6 +766,7 @@ def main(cache, out):
                     taken.append(p)
                     zelkovas.append([dm(p.x), dm(p.y)])
 
+    terraces(blds, streets, road)
     kit = street_kit(ground, segs, infra, road, free, solid, rail)
     for x, z, a, _, room in kit["buses"]:  # a shelter beside each stop, where the footpath is wide enough
         a = math.radians(a)
