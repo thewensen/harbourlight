@@ -26,6 +26,7 @@ import { Jobs } from './jobs.js';
 import { slimAll, upload } from './lean.js';
 import { Story } from './story.js';
 import { Surprises } from './surprises.js';
+import { Rewards } from './rewards.js';
 import { Style } from './style.js';
 import { Sound } from './sound.js';
 
@@ -71,12 +72,13 @@ if (quality.phone) sky.small();
 const jobs = new Jobs(world, scene, hero, {
   go: (x, z, heading) => { put(x, z, 0, heading); if (matchMedia('(pointer: fine)').matches) input.capture(); },
   time: (name) => { const old = sky.name; if (name !== old) setTime(name); return old; },
-  chime: (...notes) => sound.chime(...notes), bank: () => style.bank(),
+  chime: (...notes) => sound.chime(...notes), bank: () => style.bank(), pay: (name, points) => style.award(name, points),
   pause: (open) => { sound.pause(open); input.enabled = playing && !open; input.release(); if (open) document.exitPointerLock?.(); else if (matchMedia('(pointer: fine)').matches) input.capture(); },
 });
 style.on = (what, got) => { if (jobs.stage === 'run') jobs.points += got; }; // moves made on a run count towards its score
 const story = new Story(jobs, world, scene, { put, pause: jobs.ui.pause, rival: async () => twin(hero) });
 const surprises = new Surprises(world, scene, hero, traffic, people, jobs, { chime: (...notes) => sound.chime(...notes), award: (name, points) => style.award(name, points), kerb: (x, z) => jobs.kerb(x, z) });
+const rewards = new Rewards(world, scene, hero, { style, jobs, story, surprises }, { chime: (...notes) => sound.chime(...notes) });
 let playing = false, last = 0, tick = 0;
 
 function put(x, z, y = 0, heading = 3.03) {
@@ -108,6 +110,7 @@ function step(dt) {
   if (i.presses.has('KeyM')) showMap(true);
   if (i.presses.has('KeyT')) nextTime();
   if (i.presses.has('KeyJ')) jobs.sheet();
+  if (i.presses.has('KeyU')) rewards.sheet();
   if (i.presses.has('KeyN')) { mute(); jobs.say(sound.muted ? 'Muted' : 'Sound on', ''); }
   if (i.presses.has('KeyR')) put(hero.safe.x, hero.safe.z);
   const s = Math.sin(follow.yaw), c = Math.cos(follow.yaw);
@@ -116,7 +119,7 @@ function step(dt) {
   const view = { x: s, z: c };
   traffic.update(dt, hero.pos, view); hero.ride(traffic.riding); people.update(dt, hero.pos, view); hero.sync();
   follow.update(dt, hero, i.look);
-  env.uTime.value += dt; jobs.update(dt); surprises.update(dt); style.update(dt); story.update(dt); sound.update(dt, hero, { night: sky.name === 'night', job: jobs.stage === 'run' });
+  env.uTime.value += dt; jobs.update(dt); surprises.update(dt); rewards.update(dt); style.update(dt); story.update(dt); sound.update(dt, hero, { night: sky.name === 'night', job: jobs.stage === 'run' });
 }
 
 function draw() {
@@ -125,7 +128,7 @@ function draw() {
   if (tick % 10 === 0) city.cull(camera.position, env.uNight.value > 0.5, quality.detail);
   if (tick % 15 === 0) { $('street').textContent = map.street(hero.pos.x, hero.pos.z); $('fps').textContent = quality.fps ? `${quality.fps} fps at ${Math.round(quality.scale * 100)}%` : ''; }
   if (tick++ % 3 === 1) map.draw(hero.pos, hero.heading, follow.yaw, jobs);
-  jobs.draw(camera); surprises.draw(); story.draw(camera);
+  jobs.draw(camera); surprises.draw(); rewards.draw(camera.position); story.draw(camera);
   renderer.render(scene, camera);
 }
 
@@ -155,7 +158,7 @@ $('jobs').addEventListener('click', () => jobs.sheet());
 $('sound').addEventListener('click', () => mixer(true)); $('mixed').addEventListener('click', () => mixer(false)); $('mute').addEventListener('click', mute);
 for (const n of ['music', 'effects']) $(n).addEventListener('input', () => { if (sound.muted) sound.mute(false); sound.volume(n, $(n).value / 100); showSound(); if (n === 'effects') sound.hero('land', 0.5, hero.pos); });
 $('close').addEventListener('click', () => showMap(false));
-addEventListener('keydown', (e) => { if (!$('mixer').hidden && e.code === 'Escape') { e.stopImmediatePropagation(); mixer(false); } if (!$('map').hidden && (e.code === 'KeyM' || e.code === 'Escape')) { e.stopImmediatePropagation(); showMap(false); } if (jobs.open && (e.code === 'KeyJ' || e.code === 'Escape')) { e.stopImmediatePropagation(); jobs.close(); } }, true);
+addEventListener('keydown', (e) => { if (!$('mixer').hidden && e.code === 'Escape') { e.stopImmediatePropagation(); mixer(false); } if (!$('map').hidden && (e.code === 'KeyM' || e.code === 'Escape')) { e.stopImmediatePropagation(); showMap(false); } if (jobs.open && (e.code === 'KeyJ' || e.code === 'KeyU' || e.code === 'Escape')) { e.stopImmediatePropagation(); jobs.close(); } }, true);
 addEventListener('resize', () => { quality.apply(camera); if (!playing) draw(); });
 
 put(56, -28); setTime('golden'); quality.apply(camera); follow.pitch = 0.02; follow.update(0.1, hero, { x: 0, y: 0 }); hero.update(0.016, new THREE.Vector3(), false, false, false);
@@ -181,4 +184,4 @@ window.shot = (o) => {
   renderer.render(scene, camera);
   return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, hero: hero.pos.toArray(), url: renderer.domElement.toDataURL('image/jpeg', 0.92) };
 };
-window.game = { scene, traffic, people, world, hero, input, follow, step, draw, put, map, quality, data, PLACES, jobs, story, travel, sound, style, surprises }; window.ready = true;
+window.game = { scene, traffic, people, world, hero, input, follow, step, draw, put, map, quality, data, PLACES, jobs, story, travel, sound, style, surprises, rewards }; window.ready = true;

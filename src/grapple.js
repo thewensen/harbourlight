@@ -82,7 +82,7 @@ class Strand {
 
 export class Grapple {
   constructor(world, scene) {
-    this.world = world; this.line = null; this.side = 1; this.target = null; this.age = 0; this.checked = 0; this.wait = 0;
+    this.world = world; this.line = null; this.side = 1; this.target = null; this.age = 0; this.checked = 0; this.wait = 0; this.reach = REACH; this.climb = CLIMB; // both can be upgraded, see rewards.js
     this.up = new THREE.Vector3(0, 1, 0); this.tmp = new THREE.Vector3();
     const metal = lit(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.35 }), 'gear'), fibre = lit(new THREE.MeshLambertMaterial({ color: '#eef0ea', emissive: '#c9d2d6', emissiveIntensity: 0.22, side: THREE.DoubleSide }), 'fibre'), shape = cuff().geometry();
     this.arm = 1; this.cuffs = [new THREE.Mesh(shape, metal), new THREE.Mesh(shape, metal)]; // left, right; arm: which one is in use
@@ -100,7 +100,7 @@ export class Grapple {
     let best = null;
     for (const turn of TURNS) for (const tilt of TILTS) {
       const a = turn / 57.3, e = tilt / 57.3, c = Math.cos(a), s = Math.sin(a), k = Math.cos(e), dir = { x: (fx * c - fz * s) * k, y: Math.sin(e), z: (fz * c + fx * s) * k };
-      const hit = this.world.raycast(from, dir, REACH);
+      const hit = this.world.raycast(from, dir, this.reach);
       if (!hit || hit.normal.y) continue;
       const rise = hit.point.y - pos.y, along = (hit.point.x - pos.x) * fx + (hit.point.z - pos.z) * fz, side = (hit.point.x - pos.x) * -fz + (hit.point.z - pos.z) * fx;
       if (rise < 6.5) continue;
@@ -136,7 +136,7 @@ export class Grapple {
     // draw in until the bottom of the arc clears the street
     const room = pivot.y - Math.max(this.world.floorAt(pos.x, pos.z, pos.y), this.world.height(pos.x, pos.z)) - CLEAR - HANG;
     if (l.length > Math.max(4, room)) l.length = Math.max(4, room, l.length - (speed > 18 ? REEL * 1.8 : REEL) * dt);
-    if (up) { l.length = Math.max(2.4, l.length - CLIMB * dt); const k = Math.exp(-1.6 * dt); vel.x *= k; vel.z *= k; if (vel.y < 0) vel.y *= Math.exp(-9 * dt); } // the cuff pulls straight up the strand
+    if (up) { l.length = Math.max(2.4, l.length - this.climb * dt); const k = Math.exp(-1.6 * dt); vel.x *= k; vel.z *= k; if (vel.y < 0) vel.y *= Math.exp(-9 * dt); } // the cuff pulls straight up the strand
     if (!up && room < l.length + 3 && vel.y < 0) { const gap = pos.y - (pivot.y - room - HANG); if (gap < 3) vel.y *= Math.exp(-(3 - Math.max(-1, gap)) * 4 * dt); } // it brakes hard just above the street
     if (!up && pos.y + HANG < pivot.y - 1 && speed < 31) { vel.x += fx * 9 * dt; vel.z += fz * 9 * dt; } // leaning into it
     const side = wish.x * -fz + wish.z * fx; vel.x += -fz * side * 15 * dt; vel.z += fx * side * 15 * dt;

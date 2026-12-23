@@ -33,7 +33,7 @@ export function hoop(colour, radius) {
 }
 
 export class Jobs {
-  /** ui: { go(x, z, heading) to move the hero, time(name) to set the time of day and return the old one, pause(open) when a sheet covers the game, chime(...notes) to play a little tune, bank() to add up any moves still in the air }. */
+  /** ui: { go(x, z, heading) to move the hero, time(name) to set the time of day and return the old one, pause(open) when a sheet covers the game, chime(...notes) to play a little tune, bank() to add up any moves still in the air, pay(name, points) to pay the player }. */
   constructor(world, scene, hero, ui) {
     this.world = world; this.hero = hero; this.ui = ui; this.job = null; this.stage = 'idle'; this.at = 0; this.time = 0; this.points = 0; this.end = null; this.wait = 0; this.armed = true; this.dusk = null; this.spin = 0;
     this.best = {}; try { this.best = JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { /* storage is off: bests last until the page closes */ }
@@ -44,7 +44,7 @@ export class Jobs {
     this.carried = new THREE.Mesh(box(1), card); this.carried.position.set(0, 0.2, -0.19); this.carried.castShadow = true; this.carried.frustumCulled = false; this.carried.visible = false; hero.bones.spine.add(this.carried);
     this.pass = beacon(AMBER, 1.8, 60); this.then = beacon(AMBER, 0.7, 60); this.door = beacon(MINT, 1.8, 60); this.ring = hoop(AMBER, 6); this.pad = hoop(MINT, PAD);
     scene.add(this.pass, this.then, this.door, this.ring, this.pad);
-    $('board').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b?.dataset.chapter) this.story.begin(this.story.chapters[b.dataset.chapter]); else if (b?.dataset.job) this.begin(this.jobs.find((j) => j.id === b.dataset.job)); else if (b?.dataset.do === 'drop') { this.drop(); this.close(); } else if (b) this.close(); });
+    $('board').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b?.dataset.gear) this.rewards.tap(b.dataset.gear); else if (b?.dataset.do === 'gear') this.rewards.sheet(); else if (b?.dataset.do === 'jobs') this.sheet(); else if (b?.dataset.chapter) this.story.begin(this.story.chapters[b.dataset.chapter]); else if (b?.dataset.job) this.begin(this.jobs.find((j) => j.id === b.dataset.job)); else if (b?.dataset.do === 'drop') { this.drop(); this.close(); } else if (b) this.close(); });
   }
 
   /** The nearest clear spot on a footpath, away from traffic. */
@@ -83,6 +83,7 @@ export class Jobs {
     this.ui.bank(); const j = this.job, time = this.time, n = done ? (time <= j.par[0] ? 3 : time <= j.par[1] ? 2 : 1) : 0, score = done ? this.points + 500 + Math.round((j.par[2] - time) * 10) : 0, old = this.best[j.id];
     this.end = { job: j, done, time, stamps: n, score, old, record: done && !(old?.time <= time) };
     if (done && !j.story) { this.best[j.id] = { time: Math.min(time, old?.time ?? Infinity), score: Math.max(score, old?.score ?? 0), stamps: Math.max(n, old?.stamps ?? 0) }; try { localStorage.setItem(KEY, JSON.stringify(this.best)); } catch { /* storage is off */ } }
+    if (done) this.ui.pay(j.story ? 'Chapter done' : 'Courier pay', j.story ? 500 : 200 + n * 100);
     this.drop(); this.stage = 'over'; this.wait = 1; if (done) this.ui.chime('C5', 'E5', 'G5', 'C6'); else this.ui.chime('E4', 'B3');
     this.say(done ? (j.rival ? 'You win' : j.story ? 'You made it' : 'Delivered') : j.rival ? 'Juno got there first' : 'Too late', '');
   }
@@ -101,15 +102,17 @@ export class Jobs {
       const { chapters, done } = this.story, over = done >= chapters.length, tile = (c, i, first) => { const b = make('button', first ? 'job tale' : 'job'); b.dataset.chapter = i; b.append(make('b', '', first ? `Story ${i + 1} of ${chapters.length}: ${c.name}` : c.name), make('span', '', c.note), make('em', '', first ? (i ? 'Carry on' : 'Start here') : 'Played')); return b; };
       if (!over) list.prepend(tile(chapters[done], done, true)); if (done) { const past = document.createElement('details'), inner = make('div', 'jobs'); past.append(make('summary', '', over ? 'Story finished. Play a chapter again' : 'Play a chapter again'), inner); inner.append(...chapters.slice(0, done).map((c, i) => tile(c, i, false))); list.append(past); }
     }
-    $('board').querySelector('[data-do=drop]').hidden = this.stage !== 'run' && this.stage !== 'fetch'; this.show();
+    this.foot('jobs'); this.show();
   }
   report() {
     const { job, done, time, stamps: n, score, old, record } = this.end, list = $('board').querySelector('.jobs'), next = this.jobs[(this.jobs.indexOf(job) + 1) % this.jobs.length]; this.stage = 'idle';
     $('board').querySelector('h2').textContent = done ? (record && old ? 'Delivered, and a new best' : 'Delivered') : 'Too late'; $('board').querySelector('p').textContent = done ? `${job.name}, to ${job.who}.` : `${job.name} had to be there in ${clock(job.par[2]).slice(0, -2)}.`;
     const sum = make('div', 'sum'); if (done) sum.append(make('strong', '', clock(time)), stamps(n), make('span', '', `${score.toLocaleString('en-AU')} points`), make('em', '', n < 3 ? `${job.par[n === 2 ? 0 : 1]} seconds gets you ${n === 2 ? 'three' : 'two'} stamps.` : old && !record ? `Your best is ${clock(old.time)}.` : 'As quick as they come.'));
     const again = make('button', 'main', done ? 'Run it again' : 'Try again'), on = make('button', 'job'); again.dataset.job = job.id; on.dataset.job = next.id; on.append(make('b', '', `Next: ${next.name}`), stamps(this.best[next.id]?.stamps ?? 0), make('span', '', next.note));
-    list.classList.add('one'); list.replaceChildren(sum, again, on); $('board').querySelector('[data-do=drop]').hidden = true; this.show(); again.focus();
+    list.classList.add('one'); list.replaceChildren(sum, again, on); this.foot('jobs'); this.show(); again.focus();
   }
+  /** The buttons under a sheet. */
+  foot(on) { const q = (n) => $('board').querySelector(`[data-do=${n}]`); q('drop').hidden = this.stage !== 'run' && this.stage !== 'fetch'; q('gear').hidden = on === 'gear'; q('jobs').hidden = on !== 'gear'; }
   show() { $('board').hidden = false; $('board').scrollTop = 0; this.ui.pause(true); }
   close() { if (this.open) { $('board').hidden = true; this.ui.pause(false); } }
 

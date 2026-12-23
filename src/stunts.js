@@ -7,9 +7,9 @@ const FLIPS = {
 };
 
 export class Stunts {
-  constructor(hero) { this.h = hero; this.charge = 1; this.room = 3; this.clear(); }
-  /** charge: tugs in hand, up to room. */
-  clear() { this.flip = null; this.dive = 0; this.wall = null; this.stamina = 1.8; this.rest = 0; this.held = 0; this.skimmed = false; this.kick = 0; this.steep = 0; this.fell = 0; this.lately = 0; }
+  constructor(hero) { this.h = hero; this.charge = 1; this.room = 3; this.grip = 1.8; this.clear(); }
+  /** charge: tugs in hand, up to room. grip: seconds of wall running. */
+  clear() { this.flip = null; this.dive = 0; this.wall = null; this.stamina = this.grip; this.rest = 0; this.held = 0; this.skimmed = false; this.kick = 0; this.steep = 0; this.fell = 0; this.lately = 0; }
   earn(n = 1) { this.charge = Math.min(this.room, this.charge + n); }
 
   /** Speed the hero up over the ground along (x, z), without passing the limit. */
@@ -18,9 +18,9 @@ export class Stunts {
   /** The trick button: tap for a flip, hold to dive, or tug the strand while swinging. ax, az: the way ahead. */
   button(dt, wish, held, pressed, ax, az) {
     const h = this.h, { vel, pos, gear, world } = h; this.kick = Math.max(0, this.kick - dt * 1.6); this.rest = Math.max(0, this.rest - dt); this.lately = Math.max(0, this.lately - dt);
-    if (h.grounded) { this.stamina = 1.8; this.dive = 0; this.held = 0; return; }
+    if (h.grounded) { this.stamina = this.grip; this.dive = 0; this.held = 0; return; }
     if (gear.line) {
-      this.dive = 0; this.held = 0; this.stamina = 1.8;
+      this.dive = 0; this.held = 0; this.stamina = this.grip;
       if (pressed) { if (this.charge >= 1) { this.charge--; this.#rush(ax, az, 11); vel.y = Math.max(vel.y, -8); this.kick = 1; h.on('boost', 1); } else h.on('empty', 1); }
       return;
     }

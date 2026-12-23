@@ -15,7 +15,7 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
     return page;
   };
   const only = process.argv[3];
-  for (const [name, run] of [['desktop', desktop], ['traffic', trafficTest], ['swing', swingTest], ['stunts', stuntsTest], ['surprises', surprisesTest], ['jobs', jobsTest], ['story', storyTest], ['solid', solidTest], ['cliffs', cliffsTest], ['moves', movesTest], ['sound', soundTest], ['pacing', pacingTest], ['phone', phoneTest], ['memory', memoryTest]]) if (!only || only === name) await run();
+  for (const [name, run] of [['desktop', desktop], ['traffic', trafficTest], ['swing', swingTest], ['stunts', stuntsTest], ['surprises', surprisesTest], ['rewards', rewardsTest], ['jobs', jobsTest], ['story', storyTest], ['solid', solidTest], ['cliffs', cliffsTest], ['moves', movesTest], ['sound', soundTest], ['pacing', pacingTest], ['phone', phoneTest], ['memory', memoryTest]]) if (!only || only === name) await run();
   await browser.close(); server.close(); process.exit(failures ? 1 : 0);
 
   async function desktop() {
@@ -214,6 +214,23 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
   check('the thief runs, and never through walls', r.thief.length > 3 && r.thief.filter((t) => t[0] > 12).length >= r.thief.length - 1 && r.thief.every((t) => !t[1]), JSON.stringify(r.thief)); check('catching the thief pays', r.caught[0] && r.caught[1] === 300 && r.caught[2] === 1 && r.caught[3] === 1, JSON.stringify(r.caught));
   check('a tram roof carries you, and a jump keeps its speed', r.ride[0] && r.ride[1] > 8 && r.jump > 8, JSON.stringify([r.ride, r.jump])); check('the tram can be stopped', r.tram[0] === 1 && !r.tram[1], JSON.stringify(r.tram));
   check('a rescue can be finished', r.grab[0] === 1 && r.grab[1] && r.rescue[0] === 1 && !r.rescue[1], JSON.stringify([r.grab, r.rescue])); check('time runs out, they come on their own, and jobs end them', r.late[0] && r.late[1] === 2 && r.itself && r.job[0] && r.job[1] !== 'idle', JSON.stringify([r.late, r.itself, r.job]));
+  check('no page errors', !page.errors.length, page.errors.join('\n')); await page.close();
+  }
+
+  async function rewardsTest() {
+  const page = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }); await page.evaluate(() => { window.requestAnimationFrame = () => 0; });
+  const r = await page.evaluate(() => {
+    const { hero: h, world: w, step, put, rewards: G, style, jobs: J, story } = game, R = { spots: [], picks: [] }, go = (n) => { for (let i = 0; i < n; i++) step(1 / 60); }, tap = (id) => document.querySelector(`[data-gear=${id}]`).click();
+    for (const s of G.spots) { if (w.isSolid(s.x, s.z, s.y) || Math.abs(w.floorAt(s.x, s.z, 500) - s.y + 1.05) > 0.1) R.spots.push(s.name); if (game.PLACES.some((p) => Math.hypot(p[1] - s.x, p[2] - s.z) < 14 && Math.abs(w.height(p[1], p[2]) - s.y) < 5)) R.spots.push(`${s.name} is at a travel stop`); }
+    style.total = 0; put(56, -28, 0, 3.05); go(10); R.start = [h.gear.reach, h.stunts.room, h.gear.climb, h.stunts.grip]; G.sheet(); tap('reach'); tap('navy'); tap('orange'); R.poor = [G.data.spent, G.data.wear, h.gear.reach];
+    style.total = 30000; style.save(); G.sheet(); for (const id of ['reach', 'reach', 'reach', 'boost', 'climb', 'grip', 'navy', 'grey', 'navy', 'orange']) tap(id); R.rich = [h.gear.reach, h.stunts.room, h.gear.climb, h.stunts.grip, G.data.spent, G.data.wear, G.cloth.color.b > G.cloth.color.r]; let juno = 0; game.scene.traverse((o) => { if (o.isMesh && o.material === G.cloth) juno++; }); R.worn = juno;
+    J.close(); G.data.rivets = [0]; const t0 = style.total; for (let i = 1; i < G.spots.length; i++) { const s = G.spots[i]; h.place(s.x, s.y - 1.05, s.z); h.grounded = true; go(2); R.picks.push(G.data.rivets.includes(i)); } R.pay = style.total - t0; h.place(...['x', 'y', 'z'].map((k) => G.spots[0][k])); go(2); G.sheet(); tap('jacaranda'); R.all = [G.data.rivets.length, G.data.wear]; return R;
+  });
+  check('rivets are out in the open, and none at a travel stop', !r.spots.length, r.spots.join()); check('nothing can be had without the points', r.poor[0] === 0 && r.poor[1] === 'grey' && r.poor[2] === 78, JSON.stringify(r.poor));
+  check('upgrades and hoodies work and cost points once', r.rich.join() === '106,4,21.25,2.6,11500,navy,true', JSON.stringify([r.start, r.rich])); check('only Eddie changes clothes', r.worn >= 1, String(r.worn)); check('rivets are picked up and pay', r.picks.every(Boolean) && r.pay === 3750, JSON.stringify([r.picks, r.pay])); check('every rivet earns the last hoodie', r.all.join() === '16,jacaranda', r.all.join());
+  await page.screenshot({ path: path.join(out, 'rewards-phone.jpg'), type: 'jpeg', timeout: 90000 }); check('the workbench fits a phone', await page.evaluate(() => { const b = document.getElementById('board'); return b.scrollWidth <= b.clientWidth + 1 && [...b.querySelectorAll('button')].filter((x) => x.offsetParent).every((x) => x.offsetHeight >= 40); }));
+  await page.evaluate(() => document.querySelector('#board [data-do=jobs]').click()); check('it leads back to the jobs', await page.evaluate(() => !!document.querySelector('#board [data-chapter]') && !document.querySelector('[data-do=gear]').hidden));
+  await page.reload(); await page.waitForFunction('window.ready', null, { timeout: 90000 }); check('everything is kept after a reload', await page.evaluate(() => game.hero.gear.reach === 106 && game.rewards.data.wear === 'jacaranda' && game.rewards.data.rivets.length === 16 && game.hero.stunts.room === 4));
   check('no page errors', !page.errors.length, page.errors.join('\n')); await page.close();
   }
 
