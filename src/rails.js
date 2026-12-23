@@ -8,7 +8,7 @@ import { height, slope } from './ground.js';
 const HALF = 1.05, LIFT = 0.045, WIRE = 5.7, WIRES_FROM = 797; // z of the change-over by Bathurst Street
 
 /** Even steps along a line, with the direction smoothed through the bends. */
-export function walk(l, step) {
+function walk(l, step) {
   const p = []; for (let i = 0; i < l.length; i += 2) p.push([l[i] / 10, l[i + 1] / 10]);
   const out = []; let run = 0;
   for (let i = 0; i + 1 < p.length; i++) {
@@ -28,29 +28,14 @@ const steel = () => lit(new THREE.MeshLambertMaterial({ transparent: true, depth
     .replace('#include <map_fragment>', `
     float v = vTrack.x, u = abs(v), px = max(fwidth(v), 1e-4), along = mod(vTrack.y, 11.), fl = fwidth(vTrack.y);
     float edge = strip(u, .72, .15, px), head = strip(u, .7525, .036, px), groove = strip(u, .69, .024, px) * smoothstep(.05, .015, px), check = strip(u, .655, .011, px) * smoothstep(.03, .01, px);
-    float live = max(vTrack.z, 0.), tie = step(vTrack.z, -.5) * smoothstep(1.29, 1.25, u) * mix(smoothstep(.12, .1, abs(mod(vTrack.y, .62) - .31)), .36, smoothstep(.1, .5, fl)); // sleepers on open track
-    float power = strip(v, 0., .13, px) * live, plate = strip(v, 0., .05, px) * live * mix(1., smoothstep(8. + fl, 8. - fl, along), smoothstep(3., 1., fl)); // 8 m live lengths with 3 m gaps between
+    float power = strip(v, 0., .13, px) * vTrack.z, plate = strip(v, 0., .05, px) * vTrack.z * mix(1., smoothstep(8. + fl, 8. - fl, along), smoothstep(3., 1., fl)); // 8 m live lengths with 3 m gaps between
     float metal = clamp(max(head, check) + plate * .55, 0., 1.);
-    vec3 tone = mix(vec3(.05, .05, .053), vec3(.42, .43, .45), metal); tone = mix(tone, vec3(.008), groove * step(-.5, vTrack.z)); tone = mix(tone, vec3(.2, .185, .165), tie * (1. - head));
-    diffuseColor = vec4(tone, max(max(max(edge * .92 * step(-.5, vTrack.z), head), power * .85), tie));`)
+    vec3 tone = mix(vec3(.05, .05, .053), vec3(.42, .43, .45), metal); tone = mix(tone, vec3(.008), groove);
+    diffuseColor = vec4(tone, max(max(edge * .92, head), power * .85));`)
     .replace('#include <emissivemap_fragment>', `
     { vec3 up = normalize(vNormal), eye = normalize(vRay), r = reflect(eye, normalize((vec4(up, 0.) * viewMatrix).xyz)); r.y = abs(r.y) + .02;
       totalEmissiveRadiance += skyColor(normalize(r)) * metal * (1. - groove) * (.1 + .5 * pow(1. - clamp(-eye.y, 0., 1.), 4.)) * mix(1., .5, uNight); }`);
 });
-
-/** Open track with sleepers, at whatever height level(x, z) gives. */
-export function openTrack(lines, level, scene) {
-  const p = [], n = [], t = [];
-  for (const line of lines) {
-    const w = walk(line, 6);
-    for (let i = 0; i + 1 < w.length; i++) {
-      const at = (o, v) => { const x = o.x - o.uz * v, z = o.z + o.ux * v; return [x, level(o.x, o.z) + LIFT, z, v, o.s]; }, [a, b, c, d] = [at(w[i], -1.3), at(w[i], 1.3), at(w[i + 1], 1.3), at(w[i + 1], -1.3)];
-      for (const q of [a, b, c, a, c, d]) { p.push(q[0], q[1], q[2]); n.push(0, 1, 0); t.push(q[3], q[4], -1); }
-    }
-  }
-  const geo = new THREE.BufferGeometry(); for (const [k, v] of [['position', p], ['normal', n], ['track', t]]) geo.setAttribute(k, new THREE.Float32BufferAttribute(v, 3));
-  const m = new THREE.Mesh(geo, steel()); m.name = 'open track'; m.receiveShadow = true; m.renderOrder = 1; m.matrixAutoUpdate = false; scene.add(m);
-}
 
 export function buildRails(data, world, scene) {
   const material = steel(), tiles = new Map(), gear = new Shape(), wires = new Shape(), posts = [];

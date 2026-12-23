@@ -11,7 +11,7 @@ import pyarrow.fs as fs
 import pyarrow.parquet as pq
 
 RELEASE = "overturemaps-us-west-2/release/2026-12-16.0/"
-CORE = (151.1983, -33.8858, 151.2165, -33.8535)  # playable area: west, south, east, north
+CORE = (151.1983, -33.8765, 151.2165, -33.8535)  # playable area: west, south, east, north
 WIDE = (151.180, -33.892, 151.240, -33.836)      # skyline scenery around it
 LAYERS = {
     "building": ("theme=buildings/type=building", CORE, None),

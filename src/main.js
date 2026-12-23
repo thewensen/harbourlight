@@ -7,8 +7,6 @@ import { buildMacquarie } from './macquarie.js';
 import { buildRocks } from './rocks.js';
 import { buildCivic } from './civic.js';
 import { buildDarling } from './darling.js';
-import { buildCentral } from './central.js';
-import { buildChinatown } from './chinatown.js';
 import { buildPlaces } from './places.js';
 import { buildRails } from './rails.js';
 import { tile } from './shape.js';
@@ -23,9 +21,9 @@ import { Traffic } from './traffic.js';
 import { People } from './people.js';
 import { CityMap, PLACES } from './map.js';
 import { Jobs } from './jobs.js';
-import { Story } from './story.js';
 import { Sound } from './sound.js';
 
+THREE.DefaultLoadingManager.setURLModifier(stamped); // see tools/stamp.py
 const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('view'), antialias: true, powerPreference: 'high-performance' });
 renderer.toneMapping = THREE.CustomToneMapping;
 renderer.shadowMap.enabled = true;
@@ -33,7 +31,7 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.25, 7000), world = new World(height, steep);
 const $ = (id) => document.getElementById(id), stage = (t) => { $('stage').textContent = t; };
 stage('Loading the map');
-const data = await (await fetch('./data/city.json')).json();
+const data = await (await fetch(stamped('./data/city.json'))).json();
 stage('Loading textures');
 const [{ reflect }] = await Promise.all([loadSurfaces(data.bounds), loadGround()]);
 stage('Raising the buildings');
@@ -45,12 +43,10 @@ buildMacquarie(world, scene);
 buildRocks(data, world, scene);
 buildCivic(data, world, scene);
 buildDarling(data, world, scene);
-buildCentral(data, world, scene);
-buildChinatown(data, world, scene);
 buildPlaces(data, world, scene);
 buildRails(data, world, scene);
 tile(scene);
-const traffic = new Traffic(data, world, scene), people = new People(await (await fetch('./assets/people.json')).json(), data, world, scene);
+const traffic = new Traffic(data, world, scene), people = new People(await (await fetch(stamped('./assets/people.json'))).json(), data, world, scene);
 for (const o of scene.children) if (o.isMesh && !o.children.length) { o.updateMatrix(); o.matrixAutoUpdate = false; } // the city never moves, and traffic and people place their own copies
 const hero = new Hero(world, scene, await loadHero(renderer, reflect));
 sky.set('golden', renderer);
@@ -67,7 +63,6 @@ const jobs = new Jobs(world, scene, hero, {
   chime: (...notes) => sound.chime(...notes),
   pause: (open) => { sound.pause(open); input.enabled = playing && !open; input.release(); if (open) document.exitPointerLock?.(); else if (matchMedia('(pointer: fine)').matches) input.capture(); },
 });
-const story = new Story(jobs, world, scene, { put, pause: jobs.ui.pause, rival: () => loadHero(renderer, reflect) });
 let playing = false, last = 0, tick = 0;
 
 /** Draw the whole city once into a corner, so all of it is on the graphics chip before play. Otherwise each part goes up the first time it is seen, and frames stall: 11 MB at once from the tower deck. */
@@ -114,7 +109,7 @@ function step(dt) {
   const view = { x: s, z: c };
   traffic.update(dt, hero.pos, view); people.update(dt, hero.pos, view); hero.sync();
   follow.update(dt, hero, i.look);
-  env.uTime.value += dt; jobs.update(dt); story.update(dt); sound.update(dt, hero, { night: sky.name === 'night', job: jobs.stage === 'run' });
+  env.uTime.value += dt; jobs.update(dt); sound.update(dt, hero, { night: sky.name === 'night', job: jobs.stage === 'run' });
 }
 
 function draw() {
@@ -123,7 +118,7 @@ function draw() {
   if (tick % 10 === 0) city.cull(camera.position, env.uNight.value > 0.5, quality.detail);
   if (tick % 15 === 0) { $('street').textContent = map.street(hero.pos.x, hero.pos.z); $('fps').textContent = quality.fps ? `${quality.fps} fps at ${Math.round(quality.scale * 100)}%` : ''; }
   if (tick++ % 3 === 1) map.draw(hero.pos, hero.heading, follow.yaw, jobs);
-  jobs.draw(camera); story.draw(camera);
+  jobs.draw(camera);
   renderer.render(scene, camera);
 }
 
@@ -132,7 +127,7 @@ function loop(now) {
   requestAnimationFrame(loop);
   if (!quality.ready(now - last)) return;
   const real = (now - last) / 1000; last = now;
-  if (!$('map').hidden || (jobs.open && !story.open) || !$('mixer').hidden) return;
+  if (!$('map').hidden || jobs.open || !$('mixer').hidden) return;
   let left = Math.min(0.1, Math.max(0.001, real)); // small steps keep collisions solid when frames are slow
   step(Math.min(left, 1 / 30)); left -= 1 / 30;
   while (left > 0.002) { step(Math.min(left, 1 / 30)); left -= 1 / 30; }
@@ -177,4 +172,4 @@ window.shot = (o) => {
   renderer.render(scene, camera);
   return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, hero: hero.pos.toArray(), url: renderer.domElement.toDataURL('image/jpeg', 0.92) };
 };
-window.game = { scene, traffic, people, world, hero, input, follow, step, draw, put, map, quality, data, PLACES, jobs, story, travel, sound }; window.ready = true;
+window.game = { scene, traffic, people, world, hero, input, follow, step, draw, put, map, quality, data, PLACES, jobs, travel, sound }; window.ready = true;

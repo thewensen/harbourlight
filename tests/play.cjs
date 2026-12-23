@@ -1,4 +1,4 @@
-// Plays the game in headless Chromium: node tests/play.cjs   (needs Playwright; writes screenshots to the folder in argv[2], if given; argv[3] = desktop, traffic, swing, jobs, story, solid, cliffs, moves, sound, pacing or phone runs just that part)
+// Plays the game in headless Chromium: node tests/play.cjs   (needs Playwright; writes screenshots to the folder in argv[2], if given; argv[3] = desktop, traffic, swing, jobs, solid, cliffs, moves, sound, pacing or phone runs just that part)
 const { chromium, devices } = require('playwright'), fs = require('fs'), http = require('http'), path = require('path');
 const root = path.join(__dirname, '..'), out = process.argv[2], types = { '.js': 'text/javascript', '.html': 'text/html', '.json': 'application/json' };
 let failures = 0;
@@ -15,7 +15,7 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
     return page;
   };
   const only = process.argv[3];
-  for (const [name, run] of [['desktop', desktop], ['traffic', trafficTest], ['swing', swingTest], ['jobs', jobsTest], ['story', storyTest], ['solid', solidTest], ['cliffs', cliffsTest], ['moves', movesTest], ['sound', soundTest], ['pacing', pacingTest], ['phone', phoneTest]]) if (!only || only === name) await run();
+  for (const [name, run] of [['desktop', desktop], ['traffic', trafficTest], ['swing', swingTest], ['jobs', jobsTest], ['solid', solidTest], ['cliffs', cliffsTest], ['moves', movesTest], ['sound', soundTest], ['pacing', pacingTest], ['phone', phoneTest]]) if (!only || only === name) await run();
   await browser.close(); server.close(); process.exit(failures ? 1 : 0);
 
   async function desktop() {
@@ -134,29 +134,6 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
   check('a long fall ends in a safe landing', r.drop[0] && Math.abs(r.drop[1]) < 0.5, JSON.stringify(r.drop)); check('no page errors', !page.errors.length, page.errors.join('\n')); await page.close();
   }
 
-  // every chapter from its button on the job sheet to its last line of talk
-  async function storyTest() {
-  const page = await open({ viewport: { width: 1280, height: 720 } }); await page.addScriptTag({ path: path.join(__dirname, 'pilot.js') });
-  await page.evaluate(() => { window.requestAnimationFrame = () => 0; game.input.view.requestPointerLock = () => {}; document.body.classList.add('playing'); document.getElementById('title').hidden = true; });
-  const snap = async (name) => { if (!out) return; await page.evaluate(() => { for (let i = 0; i < 2; i++) game.draw(); }); await page.screenshot({ path: path.join(out, name + '.jpg'), type: 'jpeg', quality: 90, timeout: 60000 }); };
-  const talk = async () => { const said = []; while (await page.evaluate(() => game.story.open)) { said.push(await page.textContent('#talk p')); await page.evaluate(() => document.querySelector('#talk button').click()); if (said.length > 20) break; } return said.length; };
-  await page.evaluate(() => { game.jobs.sheet(); }); check('the job sheet offers the first chapter', await page.evaluate(() => /Story 1 of 5/.test(document.querySelector('[data-chapter]').textContent))); await snap('story-sheet');
-  const n = await page.evaluate(() => game.story.chapters.length);
-  for (let i = 0; i < n; i++) {
-    await page.evaluate((i) => { game.jobs.sheet(); document.querySelector(`[data-chapter="${i}"]`).click(); }, i); await page.waitForFunction(() => game.story.open, null, { timeout: 30000 }); if (i === 2) await snap('story-talk');
-    const before = await talk(), r = await page.evaluate((i) => {
-      const c = game.story.chapters[i], { hero: h, world: w, story: S } = game, near = Math.hypot(h.pos.x - c.from.x, h.pos.z - c.from.z), R = { near: +near.toFixed(1), spots: [c.from, ...c.stops].filter((p) => w.isSolid(p.x, p.z, p.y + 1)).length, inside: 0, lead: [], swung: false, shown: false }; let k = 0;
-      const e = pilot(c, (t, J) => { if (h.gear.line) R.swung = true; if (S.rival?.on && J.stage === 'run') { const p = S.rival.hero.pos; R.shown = true; if (p.y < 250 && w.isSolid(p.x, p.z, p.y + 1)) R.inside++; if (k++ % 300 === 0) R.lead.push(Math.round(S.lead)); } return false; });
-      for (let t = 0; t < 400 && !S.open; t++) game.step(1 / 60); return { ...R, id: c.id, done: e?.done, time: e && +e.time.toFixed(1), limit: c.par[2], unarmed: !!c.unarmed, rival: !!c.rival, saved: localStorage.getItem('harbourlight.story'), open: S.open, locked: !!h.gear.locked, hidden: !S.rival?.on };
-    }, i), after = await talk();
-    check(`chapter ${i + 1} can be finished and is saved`, r.done && !r.spots && r.near < 8 && r.saved === String(i + 1) && before > 1 && after > 3 && !r.locked && r.hidden && r.swung !== r.unarmed && r.shown === r.rival, JSON.stringify(r)); if (r.rival) check('Juno stays out of the walls', r.inside < 6, String(r.inside));
-  }
-  await page.evaluate(() => { game.jobs.sheet(); }); check('a finished story can be replayed', await page.evaluate(() => document.querySelectorAll('details [data-chapter]').length === 5)); await snap('story-done');
-
-  const lost = await page.evaluate(async () => { const S = game.story, c = S.chapters[2], h = game.hero; await S.begin(c); while (S.open) S.next(); h.place(c.from.x, c.from.y, c.from.z); game.input.keys.clear(); let t = 0; for (; t < 60 * 200 && !S.open; t++) game.step(1 / 60); const R = [Math.round(t / 60), document.querySelector('#talk p').textContent]; S.next(); await new Promise((f) => setTimeout(f, 200)); return [...R, S.open, game.jobs.stage]; });
-  check('standing still loses the race, and it can be run again', lost[0] > 60 && lost[0] < 190 && /again/.test(lost[1]) && lost[2] && lost[3] === 'fetch', JSON.stringify(lost)); check('no errors in the story', !page.errors.length, page.errors.join('\n').slice(0, 600)); await page.context().close();
-  }
-
   async function jobsTest() {
   const page = await open({ viewport: { width: 1280, height: 720 } }); await page.addScriptTag({ path: path.join(__dirname, 'pilot.js') });
   await page.evaluate(() => { window.requestAnimationFrame = () => 0; game.input.view.requestPointerLock = () => {}; }); // headless Chrome floods itself with mouse events while the pointer is locked, until it runs out of memory
@@ -186,7 +163,7 @@ R.climb = []; for (const [x, z, yaw] of [[-56, -120, 3.1], [-205, 420, 0], [60, 
   async function solidTest() {
   const page = await open({ viewport: { width: 640, height: 360 } }); await page.evaluate(() => { window.requestAnimationFrame = () => 0; });
   const audit = await page.evaluate(fs.readFileSync(path.join(__dirname, 'audit.js'), 'utf8'));
-  check('what you see on the roofs is what you stand on', audit.ghost < 600 /* slivers along roof edges, in 5.5 million square metres */, JSON.stringify(audit)); check('rails lie on the ground along the whole line', audit.rails.n > 300 && audit.rails.low > -0.01, JSON.stringify(audit.rails));
+  check('what you see on the roofs is what you stand on', audit.ghost < 200, JSON.stringify(audit)); check('rails lie on the ground along the whole line', audit.rails.n > 300 && audit.rails.low > -0.01, JSON.stringify(audit.rails));
   const r = await page.evaluate(() => {
     const { hero: h, world: w, input: I, step, put, follow, data } = game, R = {}; I.enabled = true; const [x, z] = data.marks.tower.map((v) => v / 10), g = w.height(x, z);
     // the winch climbs Sydney Tower past the overhang of its turret

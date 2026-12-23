@@ -40,8 +40,8 @@ export class Hero {
     this.pos = new THREE.Vector3(); this.vel = new THREE.Vector3();
     this.heading = 0; this.air = 0; this.sinceJump = 9;
     this.safe = new THREE.Vector3();
-    this.gear = new Grapple(world, scene);
-    this.hold = null; this.over = null; this.lean = new THREE.Vector3(0, 1, 0); this.landed = 9; this.look = 0; this.hand = new THREE.Vector3(); this.arm = new THREE.Vector3(); this.side = new THREE.Vector3(); this.front = new THREE.Vector3();
+    this.gear = new Grapple(world, scene); this.bones.spine.add(this.gear.pack); this.gear.pack.position.set(0, 0.17, -0.165);
+    this.hold = null; this.over = null; this.lean = new THREE.Vector3(0, 1, 0); this.landed = 9; this.look = 0; this.hands = [new THREE.Vector3(), new THREE.Vector3()];
     this.grounded = false; this.splashed = false;
     this.contact = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ // soft darkening where the feet meet the ground
       transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -20, uniforms: { uFade: { value: 1 } },
@@ -195,10 +195,11 @@ export class Hero {
     this.contact.position.set(this.pos.x, Math.max(this.world.floorAt(this.pos.x, this.pos.z, this.pos.y), -9) + 0.015, this.pos.z); this.contact.material.uniforms.uFade.value = Math.max(0, 1 - (this.pos.y - this.contact.position.y) / 2.5);
   }
 
-  /** Put the grapple gun in the right hand. Call just before drawing. */
+  /** Put the grapple in the hands. Call just before drawing. */
   drawGear(camera) {
     this.root.updateMatrixWorld(true);
-    const { hand, arm, side, front, root } = this; this.bones.handR.localToWorld(hand.set(-0.012, -0.075, 0.02)); this.bones.forearmR.getWorldPosition(arm); arm.subVectors(hand, arm).normalize();
-    side.set(-1, 0, 0).applyQuaternion(root.quaternion); front.set(0, 0, 1).applyQuaternion(root.quaternion); this.gear.draw(hand, arm, side, front, root.visible, camera);
+    ['L', 'R'].forEach((s, i) => this.bones['hand' + s].localToWorld(this.hands[i].set(i ? -0.02 : 0.02, -0.05, 0.05)));
+    if (!this.gear.line) { this.bones.spine.localToWorld(this.gear.bar.position.set(0, 0.06, -0.24)); this.root.getWorldQuaternion(this.gear.bar.quaternion); } // clipped to the pack
+    this.gear.draw(this.hands[0], this.hands[1], this.root.visible, camera);
   }
 }

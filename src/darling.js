@@ -17,12 +17,12 @@ const mix = (a, b, t) => a + (b - a) * t;
 // ---------- buildings whose walls or roofs an extruded outline can't give ----------
 
 /** An outline cut into pieces no longer than `step`. */
-export const cut = (pts, step) => pts.flatMap((p, i) => { const q = pts[(i + 1) % pts.length], n = Math.max(1, Math.round(Math.hypot(q[0] - p[0], q[1] - p[1]) / step)); return Array.from({ length: n }, (_, k) => [mix(p[0], q[0], k / n), mix(p[1], q[1], k / n)]); });
+const cut = (pts, step) => pts.flatMap((p, i) => { const q = pts[(i + 1) % pts.length], n = Math.max(1, Math.round(Math.hypot(q[0] - p[0], q[1] - p[1]) / step)); return Array.from({ length: n }, (_, k) => [mix(p[0], q[0], k / n), mix(p[1], q[1], k / n)]); });
 /** The way out of an outline at each of its points. */
-export const outward = (pts) => pts.map((p, i) => { const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[1] - a[1]) / l, -(b[0] - a[0]) / l]; });
-export const push = (pts, out, by) => pts.map((p, i) => [p[0] + out[i][0] * by(i), p[1] + out[i][1] * by(i)]);
+const outward = (pts) => pts.map((p, i) => { const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[1] - a[1]) / l, -(b[0] - a[0]) / l]; });
+const push = (pts, out, by) => pts.map((p, i) => [p[0] + out[i][0] * by(i), p[1] + out[i][1] * by(i)]);
 /** Solid slices following walls that lean. */
-export const slices = (t, rows, n = 3) => { for (let k = 0; k + 1 < rows.length; k++) for (let i = 0; i < n; i++) { const f = (i + 0.5) / n; t.solid(rows[k].pts.map((p, j) => [mix(p[0], rows[k + 1].pts[j][0], f), mix(p[1], rows[k + 1].pts[j][1], f)]), mix(rows[k].y, rows[k + 1].y, i / n), mix(rows[k].y, rows[k + 1].y, (i + 1) / n)); } };
+const slices = (t, rows, n = 3) => { for (let k = 0; k + 1 < rows.length; k++) for (let i = 0; i < n; i++) { const f = (i + 0.5) / n; t.solid(rows[k].pts.map((p, j) => [mix(p[0], rows[k + 1].pts[j][0], f), mix(p[1], rows[k + 1].pts[j][1], f)]), mix(rows[k].y, rows[k + 1].y, i / n), mix(rows[k].y, rows[k + 1].y, (i + 1) / n)); } };
 
 Object.assign(SHAPES, {
   ribbon(t) { // a glass wave: the middle swells over the water, and the roof rolls down towards the west
