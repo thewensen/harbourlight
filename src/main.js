@@ -5,21 +5,99 @@ import { buildLandmarks } from './landmarks.js';
 import { Sky, env } from './sky.js';
 import { loadSurfaces } from './surface.js';
 import { Hero, loadHero } from './hero.js';
+import { Input } from './input.js';
+import { Follow } from './camera.js';
+import { Quality } from './quality.js';
+import { CityMap, PLACES } from './map.js';
 
 const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('view'), antialias: true, powerPreference: 'high-performance' });
 renderer.toneMapping = THREE.CustomToneMapping;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.25, 7000), world = new World();
+const $ = (id) => document.getElementById(id), stage = (t) => { $('stage').textContent = t; };
+stage('Loading the map');
 const data = await (await fetch('./data/city.json')).json();
+stage('Loading textures');
 const { reflect } = await loadSurfaces(data.bounds);
+stage('Raising the buildings');
+await new Promise((r) => setTimeout(r, 30));
 const sky = new Sky(scene), city = buildCity(data, world, scene);
 buildLandmarks(data, world, scene);
 const hero = new Hero(world, scene, await loadHero(renderer, reflect));
 sky.set('golden', renderer);
 
+
+const TIMES = ['golden', 'day', 'night'];
+const input = new Input($('view'), { stick: $('stick'), knob: $('knob'), jump: $('jump') });
+const follow = new Follow(camera, world), quality = new Quality(renderer), map = new CityMap(data, $('minimap'), $('map'), travel);
+let playing = false, last = 0, tick = 0;
+
+function put(x, z, y = 0, heading = 3.03) {
+  const p = y ? { x, y, z } : world.openSpot(x, z);
+  hero.place(p.x, y ? world.floorAt(x, z, y) : Math.max(0, world.floorAt(p.x, p.z, 0.3)), p.z, heading); follow.snap(hero);
+}
+function travel([, x, z, y]) { put(x, z, y); showMap(false); if (matchMedia('(pointer: fine)').matches) input.capture(); }
+function showMap(open) {
+  $('map').hidden = !open; input.enabled = playing && !open; input.release();
+  if (open) { document.exitPointerLock?.(); map.drawBig(hero.pos, hero.heading); }
+}
+function setTime(name) { sky.set(name, renderer); $('time').textContent = { golden: 'Sunset', day: 'Midday', night: 'Night' }[name]; }
+const nextTime = () => setTime(TIMES[(TIMES.indexOf(sky.name) + 1) % 3]);
+
+/** Advance the game by dt seconds; drawing is separate so tests can run it without a screen. */
+function step(dt) {
+  const i = input.read(dt);
+  if (i.presses.has('KeyM')) showMap(true);
+  if (i.presses.has('KeyT')) nextTime();
+  if (i.presses.has('KeyR')) put(hero.safe.x, hero.safe.z);
+  const s = Math.sin(follow.yaw), c = Math.cos(follow.yaw);
+  hero.update(dt, new THREE.Vector3(s * i.y - c * i.x, 0, c * i.y + s * i.x), i.run, i.jump, i.presses.has('Space'));
+  if (hero.splashed) hero.place(hero.safe.x, hero.safe.y + 0.1, hero.safe.z);
+  follow.update(dt, hero, i.look);
+  env.uTime.value += dt;
+}
+
+function draw() {
+  sky.follow(hero.pos, camera.getWorldDirection(new THREE.Vector3()));
+  if (tick % 10 === 0) city.cull(camera.position, env.uNight.value > 0.5);
+  if (tick % 15 === 0) { $('street').textContent = map.street(hero.pos.x, hero.pos.z); $('fps').textContent = quality.fps ? `${quality.fps} fps at ${Math.round(quality.scale * 100)}%` : ''; }
+  if (tick++ % 2 === 0) map.draw(hero.pos, hero.heading, follow.yaw);
+  renderer.render(scene, camera);
+}
+
+function loop(now) {
+  if (!playing) return;
+  requestAnimationFrame(loop);
+  const real = (now - last) / 1000; last = now;
+  if (!$('map').hidden) return;
+  let left = Math.min(0.1, Math.max(0.001, real)); // small steps keep collisions solid when frames are slow
+  step(Math.min(left, 1 / 30)); left -= 1 / 30;
+  while (left > 0.002) { step(Math.min(left, 1 / 30)); left -= 1 / 30; }
+  quality.frame(real, camera); draw();
+}
+
+function play() {
+  document.body.classList.add('playing'); playing = input.enabled = true; last = performance.now();
+  if (matchMedia('(pointer: fine)').matches) input.capture();
+  $('view').focus(); requestAnimationFrame(loop);
+}
+$('play').addEventListener('click', play);
+$('time').addEventListener('click', nextTime);
+$('minimap').addEventListener('click', () => showMap(true));
+$('close').addEventListener('click', () => showMap(false));
+addEventListener('keydown', (e) => { if (!$('map').hidden && (e.code === 'KeyM' || e.code === 'Escape')) { e.stopImmediatePropagation(); showMap(false); } }, true);
+addEventListener('resize', () => { quality.apply(camera); if (!playing) draw(); });
+
+put(56, -28); setTime('golden'); quality.apply(camera); follow.pitch = 0.02; follow.update(0.1, hero, { x: 0, y: 0 }); hero.update(0.016, new THREE.Vector3(), false, false, false);
+stage('Preparing the light');
+await renderer.compileAsync(scene, camera);
+renderer.shadowMap.needsUpdate = true; draw();
+$('stage').hidden = true; $('play').hidden = false; $('play').focus();
+
 // Test hook: render one frame from a given place.
 window.shot = (o) => {
+  playing = false; renderer.shadowMap.needsUpdate = true; renderer.setPixelRatio(1);
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h, false); camera.aspect = w / h; camera.fov = o.fov ?? 62; camera.updateProjectionMatrix();
   sky.set(o.time ?? 'golden', renderer);
@@ -32,4 +110,4 @@ window.shot = (o) => {
   renderer.render(scene, camera);
   return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, hero: hero.pos.toArray(), url: renderer.domElement.toDataURL('image/jpeg', 0.92) };
 };
-window.world = world; window.ready = true;
+window.game = { world, hero, input, follow, step, draw, put, map, quality, data, PLACES }; window.ready = true;

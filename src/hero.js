@@ -1,4 +1,4 @@
-// The Currawong: the player's body, how it moves, and how it is animated.
+// The player's body, how it moves, and how it is animated.
 // Movement is velocity based and keeps full momentum in the air, so a swing can be added as another mode.
 import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
@@ -25,14 +25,14 @@ const ease = (a, b, rate, dt) => a + (b - a) * (1 - Math.exp(-rate * dt));
 const mix = (a, b, t) => a + (b - a) * t;
 
 export async function loadHero(renderer, reflect) {
-  const gltf = await new GLTFLoader().loadAsync('./assets/hero/currawong.glb'), pmrem = new THREE.PMREMGenerator(renderer);
+  const gltf = await new GLTFLoader().loadAsync('./assets/hero/hero.glb'), pmrem = new THREE.PMREMGenerator(renderer);
   reflect.mapping = THREE.EquirectangularReflectionMapping;
   const envMap = pmrem.fromEquirectangular(reflect).texture;
   gltf.scene.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = o.receiveShadow = true; o.frustumCulled = false;
     const m = o.material;
-    m.envMap = envMap; m.envMapIntensity = { suit: 0.55, cloth: 0.55, metal: 1.4, lens: 1.6, skin: 0.45, hair: 0.8 }[m.name] ?? 0.4;
+    m.envMap = envMap; m.envMapIntensity = { skin: 0.45, hair: 0.8, eyes: 1.2 }[m.name] ?? 0.4;
     lit(m, 'hero-' + m.name, m.name !== 'skin' ? null : ((s) => { // light bleeding softly through skin
       s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n{ float rim = pow(1. - abs(dot(normalize(vViewPosition), normalize(vNormal))), 3.); totalEmissiveRadiance += diffuseColor.rgb * vec3(.4, .17, .11) * (.1 + rim * .3) * (1. - uNight * .8); }');
     }));
@@ -49,7 +49,6 @@ export class Hero {
     const drop = this.rest.forearmL; // how far the modelling pose holds the arms out
     this.armOut = Math.atan2(drop.x, -drop.y);
     this.elbow = [1, -1].map((s) => new THREE.Vector3(-Math.cos(this.armOut), -Math.sin(this.armOut) * s, 0));
-    this.cloth = Object.keys(this.bones).filter((n) => /_0$/.test(n)).map((n, i) => ({ name: n.slice(0, -1), coat: n.startsWith('coat'), side: n[4] === 'R' ? -1 : 1, place: +n[5] || 0, back: Array(4).fill(0), out: Array(4).fill(0), vb: Array(4).fill(0), vo: Array(4).fill(0), seed: i * 1.7 }));
     this.pos = new THREE.Vector3(); this.vel = new THREE.Vector3();
     this.heading = 0; this.phase = 0; this.air = 0; this.sinceJump = 9; this.crouch = 0; this.sway = 0; this.time = 0; this.aloft = 0;
     this.safe = new THREE.Vector3();
@@ -124,7 +123,6 @@ export class Hero {
       const toe = gait('ankle', ph);
       b['foot' + s].rotation.set(-mix(toe + this.crouch * 30, leap.ankle, air) * RAD, 0, 0);
       b['toe' + s].rotation.x = -Math.max(0, -toe - 6) * RAD * 1.1 * (1 - air);
-      this['hip' + s] = hip;
       const back = swing * side, reach = mix(back * mix(20, 34, run) * move + run * 14, mix(-10, -46, rising * 0.5 + 0.5), air) * RAD; // arms oppose the legs
       const wide = mix(0.1 + run * 0.06, mix(1.15, 0.5, rising * 0.5 + 0.5), air);
       b['arm' + s].rotation.set(reach, 0, side * -(this.armOut - wide));
@@ -139,23 +137,5 @@ export class Hero {
     b.chest.rotation.set(run * 0.06 + breathe * 0.01, swing * 0.16 * move, -this.sway * 0.1);
     b.neck.rotation.set(-run * 0.12, -swing * 0.07 * move, 0);
     b.head.rotation.set(-run * 0.12 - air * rising * 0.18, -swing * 0.05 * move, this.sway * 0.2);
-    this.drape(dt, speed, air);
-  }
-
-  /** Coat panels and scarf ends: damped springs that lag behind the body. */
-  drape(dt, speed, air) {
-    const lean = this.bones.hips.rotation.x, step = Math.min(dt, 1 / 40);
-    for (const c of this.cloth) {
-      const wind = Math.min(1, speed / 11), gust = (l, k) => Math.sin(this.time * (4 + wind * 8) - l * 1.1 + c.seed * k);
-      const leg = c.coat ? Math.max(0, (c.side > 0 ? this.hipL : this.hipR) * RAD) * [0.2, 0, 0][c.place] : 0; // knees push the front panels
-      for (let l = 0; l < 4; l++) {
-        const flow = c.coat ? [0.75, 0.95, 1][c.place] * wind * [0.62, 0.3, 0.22, 0.16][l] : wind * [1.05, 0.3, 0.14, 0.05][l];
-        const fall = Math.max(0, -this.vel.y) * 0.02 * air, wave = gust(l, 1) * (0.015 + wind * (c.coat ? 0.06 : 0.12)) * (0.5 + l * 0.3);
-        const tb = flow + fall + wave - (l === 0 ? leg * 0.9 + lean * (c.coat ? 0.6 : 1) : -leg * 0.12), to = gust(l, 2) * (0.01 + wind * 0.05) + (c.coat && l === 0 ? c.side * [0.02, 0.03, -0.02][c.place] * (wind + air) : 0);
-        c.vb[l] += ((tb - c.back[l]) * 90 - c.vb[l] * 13) * step; c.back[l] += c.vb[l] * step;
-        c.vo[l] += ((to - c.out[l]) * 90 - c.vo[l] * 13) * step; c.out[l] += c.vo[l] * step;
-        this.bones[c.name + l].rotation.set(c.back[l], 0, c.out[l]);
-      }
-    }
   }
 }

@@ -1,0 +1,65 @@
+// The street map: a small one that turns with the player, a full one for travelling, and street names.
+export const PLACES = [
+  ['Martin Place', 0, 0], ['Castlereagh Street', 56, 90], ['Circular Quay', 148, -676], ['Opera House', 519, -1012], ['The Rocks', -70, -900], ['Observatory Hill', -422, -875],
+  ['Barangaroo Reserve', -739, -1189], ['Royal Botanic Garden', 422, -318], ['Queen Victoria Building', -235, 480], ['Town Hall', -304, 690], ['Archibald Fountain', 230, 384],
+  ['St Mary’s Cathedral', 357, 375], ['Pyrmont Bridge', -723, 359], ['Harbour Bridge', -12, -1437, 55],
+];
+const SCALE = 0.8, SMALL = 1.05;
+
+export class CityMap {
+  constructor(data, small, big, travel) {
+    this.small = small; this.big = big;
+    const [x0, z0, x1, z1] = data.bounds.map((v) => v / 10), c = (this.sheet = document.createElement('canvas')), g = c.getContext('2d');
+    this.x0 = x0; this.z0 = z0; c.width = (x1 - x0) * SCALE; c.height = (z1 - z0) * SCALE;
+    g.fillStyle = '#17384d'; g.fillRect(0, 0, c.width, c.height);
+    const trace = (l) => { for (let i = 0; i < l.length; i += 2) g[i ? 'lineTo' : 'moveTo']((l[i] / 10 - x0) * SCALE, (l[i + 1] / 10 - z0) * SCALE); };
+    const fill = (shapes, colour) => { g.fillStyle = colour; for (const rings of shapes) { g.beginPath(); for (const r of rings) { trace(r); g.closePath(); } g.fill('evenodd'); } };
+    fill(data.land, '#39444c'); fill(data.grass, '#3f6148'); fill(data.road, '#8b949a');
+    fill(data.buildings.map((b) => (Array.isArray(b.r[0]) ? b.r : [b.r])), '#596670');
+    g.strokeStyle = '#8b949a'; g.lineCap = 'round';
+    for (const d of data.decks) { g.lineWidth = Math.max(1.5, (d.w / 10) * 2 * SCALE); g.beginPath(); const flat = []; for (let i = 0; i < d.p.length; i += 3) flat.push(d.p[i], d.p[i + 1]); trace(flat); g.stroke(); }
+    this.segs = [];
+    for (const [name, lines] of Object.entries(data.streets)) for (const l of lines) for (let i = 0; i + 3 < l.length; i += 2) this.segs.push([name, l[i] / 10, l[i + 1] / 10, l[i + 2] / 10, l[i + 3] / 10]);
+    this.spots = big.querySelector('.places');
+    for (const p of PLACES) {
+      const b = document.createElement('button');
+      b.textContent = p[0]; b.addEventListener('click', () => travel(p)); this.spots.append(b);
+    }
+    this.plan = big.querySelector('canvas');
+    this.plan.addEventListener('click', (e) => { const r = this.plan.getBoundingClientRect(); travel([null, x0 + ((e.clientX - r.left) / r.width) * (x1 - x0), z0 + ((e.clientY - r.top) / r.height) * (z1 - z0)]); });
+  }
+
+  street(x, z) {
+    let best = 26, name = '';
+    for (const [n, ax, az, bx, bz] of this.segs) {
+      const dx = bx - ax, dz = bz - az, t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))), d = Math.hypot(x - ax - dx * t, z - az - dz * t);
+      if (d < best) { best = d; name = n; }
+    }
+    if (name) return name;
+    const [near, d] = PLACES.reduce((a, p) => { const q = Math.hypot(x - p[1], z - p[2]); return q < a[1] ? [p[0], q] : a; }, ['', 160]);
+    return d < 160 ? near : 'Sydney';
+  }
+
+  #arrow(g, x, y, turn, size) {
+    g.save(); g.translate(x, y); g.rotate(turn); g.beginPath(); g.moveTo(0, -size); g.lineTo(size * 0.7, size * 0.8); g.lineTo(0, size * 0.4); g.lineTo(-size * 0.7, size * 0.8); g.closePath();
+    g.fillStyle = '#ffc266'; g.strokeStyle = '#10202c'; g.lineWidth = size * 0.25; g.stroke(); g.fill(); g.restore();
+  }
+
+  draw(pos, heading, yaw) {
+    const c = this.small, g = c.getContext('2d'), h = c.width / 2, k = (SMALL * c.width) / 160 / SCALE;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#17384d'; g.fillRect(0, 0, c.width, c.width);
+    g.translate(h, h); g.rotate(yaw - Math.PI); g.scale(k, k);
+    g.drawImage(this.sheet, -(pos.x - this.x0) * SCALE, -(pos.z - this.z0) * SCALE);
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    this.#arrow(g, h, h, yaw - heading, c.width * 0.05);
+  }
+
+  drawBig(pos, heading) {
+    const c = this.plan, g = c.getContext('2d'), s = this.sheet;
+    c.width = s.width; c.height = s.height; g.drawImage(s, 0, 0);
+    const k = c.height / (c.clientHeight || c.height); // canvas pixels per screen pixel
+    g.font = `600 ${12 * k}px system-ui, sans-serif`; g.textAlign = 'center'; g.lineWidth = 3 * k; g.strokeStyle = '#10202ccc';
+    for (const [n, x, z] of PLACES) { const u = Math.min(c.width - 60 * k, Math.max(60 * k, (x - this.x0) * SCALE)), v = (z - this.z0) * SCALE; g.strokeText(n, u, v - 7 * k); g.fillStyle = '#fff'; g.fillText(n, u, v - 7 * k); g.beginPath(); g.arc((x - this.x0) * SCALE, v, 3 * k, 0, 7); g.fill(); }
+    this.#arrow(g, (pos.x - this.x0) * SCALE, (pos.z - this.z0) * SCALE, Math.PI - heading, 9 * k);
+  }
+}

@@ -1,7 +1,7 @@
-"""Build assets/hero/currawong.glb: an original character made from MakeHuman's CC0 body, suit and hair,
-plus a tailed coat, scarf and goggles modelled here.
+"""Build assets/hero/hero.glb: an everyday guy in a plain hoodie and jeans.
+The body, jeans, shoes and hair are MakeHuman's CC0 assets; the hoodie is modelled here.
 
-Usage: python tools/build_hero.py <makehuman_repo>/makehuman/data <makehuman_assets>/data assets/hero/currawong.glb
+Usage: python tools/build_hero.py <makehuman_repo>/makehuman/data <makehuman_assets>/data assets/hero/hero.glb
 Needs: numpy pillow
 """
 import io
@@ -50,8 +50,8 @@ class Body:
         self.v, self.vt, self.faces = read_obj(f"{root}/3dobjs/base.obj")
         t = f"{root}/targets/macrodetails/"
         mix = {"caucasian-male-young": 0.5, "asian-male-young": 0.5,
-               "universal-male-young-averagemuscle-averageweight": 0.45, "universal-male-young-maxmuscle-averageweight": 0.35,
-               "universal-male-young-averagemuscle-minweight": 0.2, "proportions/male-young-averagemuscle-averageweight-idealproportions": 0.8}
+               "universal-male-young-averagemuscle-averageweight": 0.85, "universal-male-young-averagemuscle-minweight": 0.15, "proportions/male-young-averagemuscle-averageweight-idealproportions": 0.45,
+               "../chin/chin-width-decr": 0.25, "../chin/chin-prominent-decr": 0.3, "../nose/nose-point-width-incr": 0.35, "../cheek/l-cheek-volume-incr": 0.35, "../cheek/r-cheek-volume-incr": 0.35}
         for name, w in mix.items():
             for line in open(f"{t}{name}.target"):
                 p = line.split()
@@ -150,7 +150,7 @@ def from_faces(faces, pos, vt, weights):
     return m
 
 
-def fit(body, folder, name):
+def fit(body, folder, name, wanted=None):
     """Fit a MakeHuman clothing or hair mesh to the shaped body. Returns (mesh, hidden body vertices)."""
     _, vt, faces = read_obj(f"{folder}/{name}.obj")
     scale, refs, hidden, mode = np.ones(3), [], set(), None
@@ -183,7 +183,169 @@ def fit(body, folder, name):
             for b, bw in body.weights(i).items():
                 mix[b] += max(w, 0) * bw
         ws.append(mix)
-    return from_faces([f for _, f in faces], np.array(pos), vt, lambda i: ws[i]), hidden
+    keep = [f for _, f in faces if not wanted or all(wanted(vt[t]) for _, t in f)]
+    return from_faces(keep, np.array(pos), vt, lambda i: ws[i]), hidden
+
+
+def hoodie(body, to_m, joints):
+    """A loose sweatshirt grown from MakeHuman's close-fitting 'tights' layer, with cuffs, pocket and a lowered hood."""
+    waist, neck = joints["thighL"][1] - 0.035, joints["neck"]
+
+    def arm(v):
+        w = body.weights(v)
+        return sum(k for b, k in w.items() if b.startswith(("arm", "forearm", "hand"))) / sum(w.values())
+
+    faces = []
+    for g, f in body.faces:
+        ids = [v for v, _ in f]
+        if g == "helper-tights":
+            y = [to_m(body.v[v])[1] for v in ids]
+            if (max(y) > waist or min(map(arm, ids)) > 0.5) and min(y) < neck[1] - 0.03:
+                faces.append(ids)
+    index = {v: i for i, v in enumerate(dict.fromkeys(v for f in faces for v in f))}
+    pos = [to_m(body.v[v]) for v in index]
+    wts = [dict(body.weights(v)) for v in index]
+    arms = [arm(v) for v in index]
+    for i, q in enumerate(pos):
+        if arms[i] < 0.5:
+            q[1] = max(q[1], waist)
+    quads = [[index[v] for v in f] for f in faces]
+    for _ in range(1):  # split each face in four for smoother folds
+        mids, new = {}, []
+
+        def midpoint(ids):
+            key = tuple(sorted(ids))
+            if key not in mids:
+                mids[key] = len(pos)
+                pos.append(np.mean([pos[i] for i in ids], axis=0))
+                arms.append(np.mean([arms[i] for i in ids]))
+                w = defaultdict(float)
+                for i in ids:
+                    for b, k in wts[i].items():
+                        w[b] += k / len(ids)
+                wts.append(w)
+            return mids[key]
+        for q in quads:
+            c = midpoint(q)
+            e = [midpoint((q[i], q[(i + 1) % len(q)])) for i in range(len(q))]
+            new += [[q[i], e[i], c, e[i - 1]] for i in range(len(q))]
+        quads = new
+    P, arms = np.array(pos), np.array(arms)
+    links = np.array([(q[i], q[(i + 1) % 4]) for q in quads for i in range(4)])
+    links = np.vstack([links, links[:, ::-1]])
+    count = np.maximum(np.bincount(links[:, 0], minlength=len(P)), 1)[:, None]
+
+    def relax(a, times, k=0.5):
+        for _ in range(times):
+            t = np.zeros_like(a)
+            np.add.at(t, links[:, 0], a[links[:, 1]])
+            a = a * (1 - k) + t / count * k
+        return a
+
+    def normals(a):
+        n = np.zeros_like(a)
+        for q in np.array(quads)[:, [[0, 1, 2], [0, 2, 3]]].reshape(-1, 3)[None]:
+            f = np.cross(a[q[:, 1]] - a[q[:, 0]], a[q[:, 2]] - a[q[:, 0]])
+            for k in range(3):
+                np.add.at(n, q[:, k], f)
+        return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+
+    N = relax(normals(P), 4)
+    N /= np.linalg.norm(N, axis=1, keepdims=True)
+    wrist = {s: joints["hand" + s] for s in "LR"}
+    elbow = {s: joints["forearm" + s] for s in "LR"}
+    side = np.where(P[:, 0] > 0, "L", "R")
+    along = {s: (elbow[s] - wrist[s]) / np.linalg.norm(elbow[s] - wrist[s]) for s in "LR"}
+    to_cuff = np.array([(p - wrist[s]) @ along[s] for p, s in zip(P, side)])
+    to_cuff -= to_cuff[arms > 0.5].min()
+    to_elbow = np.array([np.linalg.norm(p - elbow[s]) for p, s in zip(P, side)])
+    edge = np.where(arms > 0.5, to_cuff, P[:, 1] - waist)  # distance up from the cuff or hem
+    edge = np.maximum(edge, 0)
+    ramp = np.clip((edge - 0.045) / 0.035, 0, 1)
+    ramp = ramp * ramp * (3 - 2 * ramp)
+    loose = np.where(arms > 0.5, 0.017, 0.024 + 0.014 * np.clip((1.25 - P[:, 1]) / 0.25, 0, 1)) + 0.012 * np.exp(-((edge - 0.1) / 0.05) ** 2)
+    collar = np.clip((neck[1] - 0.0 - P[:, 1]) / 0.1, 0.25, 1)
+    out = P + N * ((0.009 + (loose - 0.009) * ramp) * collar)[:, None]
+    out = relax(out, 7)
+    out = np.where((arms > 0.5)[:, None], P + N * 0.006 + (out - P - N * 0.006) * ramp[:, None], out)  # snug cuffs
+    gap = np.sum((out - P) * N, axis=1)
+    out += N * np.maximum(0.006 - gap, 0)[:, None]
+    x, y, z = P.T
+    creases = 0.0045 * np.sin(y * 95 + 9 * np.sin(x * 14 + z * 9)) * np.exp(-((edge - 0.11) / 0.07) ** 2)
+    creases += np.where(arms > 0.5, 0.005 * np.sin(to_elbow * 120 + 5 * np.sin(z * 40)) * np.exp(-((to_elbow - 0.03) / 0.07) ** 2), 0)
+    creases += 0.003 * np.sin(x * 38 + y * 22 + 3 * np.sin(y * 17)) * (arms < 0.5)
+    out += N * (creases * ramp)[:, None]
+    if True:
+        hem = (arms < 0.5) & (P[:, 1] < waist + 0.004)
+        out[hem, 1] = waist
+
+    mesh = Mesh()
+    for i in range(len(out)):
+        rib = 0.86 if edge[i] < 0.05 else 1.0
+        mesh.add(out[i], ((out[i][0] + 0.7 * out[i][2]) * 5, out[i][1] * 5), wts[i], (rib, rib, rib))
+    for q in quads:
+        mesh.tri += [(q[0], q[1], q[2]), (q[0], q[2], q[3])]
+
+    front = out[(arms < 0.4) & (N[:, 2] > 0.2)]
+
+    def surface(px, py, spread=0.02):
+        d = np.hypot(front[:, 0] - px, front[:, 1] - py)
+        w = np.exp(-((d / spread) ** 2)) + 1e-12
+        return float((front[:, 2] * w).sum() / w.sum())
+
+    # kangaroo pocket
+    rows, base = [], waist + 0.06
+    for j in range(15):
+        t = j / 14
+        half = 0.15 - 0.055 * smooth(0.25, 1, t)
+        row = []
+        for i in range(29):
+            u = i / 28 * 2 - 1
+            px, py = u * half, base + 0.19 * t
+            rim = min(1, min(1 - abs(u), 1 - t, t + 0.3) / 0.06)
+            seam = 0.72 if 0.02 < min(1 - abs(u), 1 - t) < 0.09 else 1.0
+            row.append(mesh.add(np.array([px, py, surface(px, py) + 0.001 + 0.009 * rim ** 0.5]), ((px + 0.3) * 5, py * 5), {"hips": 0.5 * (1 - t), "spine": 0.5 + 0.5 * t}, (seam,) * 3))
+        rows.append(row)
+    mesh.grid(rows)
+
+    # hood, folded down behind the neck
+    rows, cz = [], neck[2] + 0.012
+    for i in range(97):
+        a = 2 * math.pi * i / 96
+        back = (1 - math.cos(a)) / 2
+        b2, wob = back ** 1.6, math.sin(a * 5 + 1) * 0.004 + math.sin(a * 9) * 0.003 * back
+        r = 0.066 + 0.008 * back
+        profile = [(r, -0.03), (r + 0.002, 0.02 + 0.02 * back), (r + 0.012, 0.042 + 0.03 * back), (r + 0.026 + 0.012 * b2, 0.047 + 0.033 * back), (r + 0.04 + 0.03 * b2, 0.036 + 0.022 * back),
+                   (r + 0.05 + 0.05 * b2, 0.012 - 0.012 * b2), (r + 0.052 + 0.058 * b2, -0.02 - 0.06 * b2), (r + 0.045 + 0.046 * b2, -0.048 - 0.105 * b2), (r + 0.03 + 0.02 * b2, -0.06 - 0.125 * b2), (r + 0.01, -0.06 - 0.11 * b2)]
+        ahead = (1 - back) ** 1.5
+        profile = [(r + (o - r) * (1 - 0.5 * ahead) + 0.004 * ahead, h * (1 - 0.45 * ahead)) for o, h in profile]
+        dense = []
+        for k in range(28):
+            f = k / 27 * (len(profile) - 1)
+            j = min(int(f), len(profile) - 2)
+            p0, p1, p2, p3 = (np.array(profile[min(max(j + o, 0), len(profile) - 1)]) for o in (-1, 0, 1, 2))
+            t = f - j
+            dense.append(0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t ** 3))
+        row = []
+        for k, (o, h) in enumerate(dense):
+            fold = 1 + 0.06 * math.sin(k * 0.75 + a * 3) * back
+            q = np.array([math.sin(a) * (o * fold + wob) * 1.08, neck[1] + h - 0.062 * ahead - 0.02 * math.exp(-((math.sin(a) / 0.22) ** 2)) * (math.cos(a) > 0) + wob, cz + math.cos(a) * (o * fold + wob)])
+            row.append(mesh.add(q, (a * 1.2, k / 27), {"neck": 0.25, "chest": 0.75}, (0.78,) * 3 if k < 5 else (1,) * 3))
+        rows.append(row)
+    mesh.grid(rows)
+
+    # drawstrings
+    cord = Mesh()
+    for sgn, length in ((1, 0.17), (-1, 0.15)):
+        rows = []
+        for j in range(16):
+            t = j / 15
+            px, py = sgn * (0.034 + 0.008 * math.sin(t * 4)), neck[1] - 0.075 - length * t
+            c = np.array([px, py, max(surface(px, py, 0.015) + 0.007, cz + 0.115 * (1 - t) ** 3)])
+            rad = 0.0036 if j < 14 else 0.005
+            rows.append([cord.add(c + [math.cos(k) * rad, 0, math.sin(k) * rad], (0, t), {"chest": 1.0}, (0.72, 0.7, 0.66)) for k in np.linspace(0, 2 * math.pi, 7)])
+        cord.grid(rows)
+    return mesh, cord
 
 
 def smooth(a, b, x):
@@ -193,177 +355,33 @@ def smooth(a, b, x):
 
 def main(mh, assets, out):
     body = Body(mh)
-    suit, hidden = fit(body, f"{assets}/clothes/male_elegantsuit01", "male_elegantsuit01")
-    hair, _ = fit(body, f"{assets}/hair/short04", "short04")
+    jeans, _ = fit(body, f"{assets}/clothes/male_casualsuit04", "male_casualsuit04", lambda uv: uv[1] < 0.6)
+    shoes, _ = fit(body, f"{assets}/clothes/shoes02", "shoes02")
+    hair, _ = fit(body, f"{assets}/hair/short01", "short01")
     brows, _ = fit(body, f"{assets}/eyebrows/eyebrow001", "eyebrow001")
+    lashes, _ = fit(body, f"{assets}/eyelashes/eyelashes01", "eyelashes01")
     eyes, _ = fit(body, f"{assets}/eyes/low-poly", "low-poly")
-    shoes, inside = fit(body, f"{assets}/clothes/shoes02", "shoes02")
-    hidden |= inside
-    skin = from_faces([f for g, f in body.faces if g == "body" and not all(v in hidden for v, _ in f)], body.v, body.vt, body.weights)
 
     floor = min(p[1] for p in shoes.p)
     size = 1.8 / (max(p[1] for p in hair.p) - floor)
-    to_m = lambda p: (np.array(p) - [0, floor, 0]) * size
-    for m in (suit, shoes, hair, brows, eyes, skin):
-        m.p = [to_m(p) for p in m.p]
+
+    def to_m(p):
+        return (np.array(p) - [0, floor, 0]) * size
+
     joints = {KEEP[b]: to_m(body.head(b)) for b in KEEP}
-    parent = {"hips": None}
-    for b in KEEP:
-        if b != "root":
-            parent[KEEP[b]] = body.kept(body.bones[b]["parent"])
+    parent = {KEEP[b]: None if b == "root" else body.kept(body.bones[b]["parent"]) for b in KEEP}
 
-    suitp, headp = np.array(suit.p), np.array([p for p in hair.p] + [p for p in skin.p if p[1] > joints["head"][1]])
+    def shown(face):  # only skin that the clothes leave bare
+        ids = [v for v, _ in face]
+        c = np.mean([to_m(body.v[v]) for v in ids], axis=0)
+        hand = np.mean([body.weights(v).get("handL", 0) + body.weights(v).get("handR", 0) for v in ids])
+        cuff = min(np.linalg.norm(c - joints["handL"]), np.linalg.norm(c - joints["handR"])) < 0.045
+        return hand > 0.4 or cuff or (c[1] > joints["neck"][1] - 0.13 and abs(c[0]) < 0.1)
 
-    def radius(points, centre, y, a, band=0.025, window=0.35):
-        """How far a set of points reaches from a vertical axis in direction a (0 is forward, +x is the left hand)."""
-        q = points[abs(points[:, 1] - y) < band] - [centre[0], 0, centre[1]]
-        ang = np.arctan2(q[:, 0], q[:, 2])
-        near = abs(np.angle(np.exp(1j * (ang - a)))) < window
-        return np.max(np.hypot(q[near, 0], q[near, 2])) if near.any() else 0.0
-
-    # --- coat tails: a skirt from the waist, split at the back, ending in white-tipped feathers
-    torso = suitp[np.array([sum(v for b, v in w.items() if b.startswith(("arm", "forearm", "hand"))) < 0.3 for w in suit.w])]
-    cloth, leather, scarf, metal, lens = Mesh(), Mesh(), Mesh(), Mesh(), Mesh()
-    waist, centre = joints["spine"][1] + 0.035, (0.0, float(np.median(torso[abs(torso[:, 1] - joints["spine"][1]) < 0.05][:, 2])))
-    LINKS, LENGTH = 4, 0.84
-    chains = {}
-    base = {}
-    for k in range(73):
-        a = 2 * math.pi * k / 72
-        reach, rows = 0, []
-        for j in range(17):
-            y = waist - 0.4 * j / 16
-            reach = max(reach, radius(torso, centre, y, a))
-            rows.append(reach)
-        base[k] = rows
-    base = {k: np.mean([base[(k + d) % 72] for d in range(-3, 4)], axis=0) for k in base}
-
-    def skirt(a, t):
-        """Point on the coat at angle a, t from 0 (waist) to 1 (longest hem)."""
-        k = a / (2 * math.pi) * 72
-        lo, f = int(k) % 72, k % 1
-        row = min(15.999, t * LENGTH / 0.4 * 16)
-        r = sum(w * (base[c][int(row)] * (1 - row % 1) + base[c][int(row) + 1] * (row % 1)) for c, w in ((lo, 1 - f), ((lo + 1) % 72, f)))
-        fold = 0.011 * t * math.sin(a * 7 + 0.6) + 0.006 * t * math.sin(a * 17 + 1)
-        r += 0.01 + 0.03 * t ** 1.5 + fold
-        return np.array([centre[0] + math.sin(a) * r, waist - LENGTH * t, centre[1] + math.cos(a) * r])
-
-    for side, sgn in (("L", 1), ("R", -1)):
-        centres = [math.radians(d) for d in (92, 130, 164)]
-        for c, a in enumerate(centres):
-            for l in range(LINKS):
-                name = f"coat{side}{c}_{l}"
-                joints[name] = skirt(sgn * a % (2 * math.pi), l / LINKS)
-                parent[name] = "hips" if l == 0 else f"coat{side}{c}_{l - 1}"
-        N, M, rows = 75, 30, []
-        for j in range(M + 1):
-            row = []
-            for i in range(N + 1):
-                a = math.radians(78 + 14 * (j / M) ** 1.5 + (184 - 78 - 14 * (j / M) ** 1.5) * i / N)
-                feather = abs(((i / N * 5) % 1) - 0.5) * 2
-                hem = 0.62 + 0.38 * smooth(85, 165, math.degrees(a)) - 0.075 * feather ** 1.6
-                t = j / M * hem
-                p = skirt(sgn * a % (2 * math.pi), t)
-                w = defaultdict(float)
-                ci = np.interp(a, centres, [0, 1, 2]); li = min(LINKS - 1e-6, t * LINKS)
-                for c, cw in ((int(min(1, ci)), 1 - (ci - int(min(1, ci)))), (int(min(1, ci)) + 1, ci - int(min(1, ci)))):
-                    b, f = int(li), smooth(0.25, 1, li % 1) * 0
-                    w[f"coat{side}{c}_{b}"] += cw
-                    prev = smooth(0.5, 0, li % 1) * 0.5
-                    if prev:
-                        up = f"coat{side}{c}_{b - 1}" if b else "hips"
-                        w[f"coat{side}{c}_{b}"] -= cw * prev; w[up] += cw * prev
-                tip = smooth(0.93, 1.02, j / M - 0.09 * feather ** 1.4 + 0.012 * math.sin(i * 2.4))
-                shade = 0.8 + 0.2 * (1 - feather)
-                col = np.array([0.022, 0.026, 0.038]) * shade * (1 - tip) + np.array([0.8, 0.78, 0.72]) * tip * shade
-                row.append(cloth.add(p, (a * 2.4, t * 5), w, tuple(col)))
-            rows.append(row)
-        cloth.grid(rows)
-
-    def band(mesh, points, a0, a1, n, y, h, gap, centre, w, col, tilt=0.0, bulge=0.004):
-        rows = []
-        prof = [(-0.5, 0), (-0.42, 1), (0.42, 1), (0.5, 0)]
-        for v, b in prof:
-            row = []
-            for i in range(n + 1):
-                a = a0 + (a1 - a0) * i / n
-                yy = y + tilt * math.cos(a)
-                r = np.mean([radius(points, centre, yy, a + d, 0.03, 0.3) for d in (-0.15, 0, 0.15)]) + gap + b * bulge
-                row.append(mesh.add(np.array([centre[0] + math.sin(a) * r, yy + v * h, centre[1] + math.cos(a) * r]), (a * 3, v), w, col))
-            rows.append(row)
-        mesh.grid(rows)
-
-    band(leather, torso, 0, 2 * math.pi, 60, waist + 0.0, 0.034, 0.008, centre, {"hips": 0.5, "spine": 0.5}, (0.035, 0.022, 0.016))
-    bx = radius(torso, centre, waist, 0) + centre[1] + 0.022
-    for w, h, z in ((0.032, 0.026, bx),):
-        ids = [metal.add(np.array([x * w, waist + y * h, z]), (0, 0), {"hips": 0.5, "spine": 0.5}, (0.5, 0.38, 0.22)) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-        metal.tri += [(ids[0], ids[1], ids[2]), (ids[0], ids[2], ids[3])]
-
-    # --- scarf: two loose wraps and two trailing ends
-    neck = joints["neck"]
-    nc = (0.0, neck[2] + 0.012)
-    TEAL = np.array([0.006, 0.12, 0.115])
-    nbody = np.array(skin.p)
-    for wrap, (dy, r0, size, lean) in enumerate(((0.0, 0.088, 0.027, 0.04), (0.036, 0.079, 0.024, 0.026))):
-        rows = []
-        for i in range(73):
-            a = 2 * math.pi * i / 72
-            fold = 0.006 * math.sin(a * 5 + wrap * 2) + 0.004 * math.sin(a * 11 + 1)
-            c = np.array([nc[0] + math.sin(a) * (r0 + fold), neck[1] + dy - lean * math.cos(a) + fold, nc[1] + math.cos(a) * (r0 + fold) * 1.02])
-            row = []
-            for k in range(29):
-                b = 2 * math.pi * k / 28
-                crease = 1 + 0.16 * math.sin(b * 5 + a * 2 + wrap) + 0.09 * math.sin(b * 9 - a * 4)
-                o, u = math.cos(b) * size * 0.8 * crease, math.sin(b) * size * 1.12 * crease
-                row.append(scarf.add(c + np.array([math.sin(a) * o, u, math.cos(a) * o]), (a * 1.6, k / 28 * 1.2), {"neck": 0.35, "chest": 0.65}, tuple(TEAL * (0.8 + 0.2 * crease))))
-            rows.append(row)
-        scarf.grid(rows)
-    for n, (x, length, lead) in enumerate(((-0.055, 0.6, 0.0), (0.0, 0.46, 0.012))):
-        top = np.array([x, neck[1] + 0.02, nc[1] - 0.1 - lead])
-        drop = [min(top[2], centre[1] - radius(torso, centre, top[1] - length * j / 20, math.pi) - 0.02 - lead) for j in range(21)]
-        drop = [min(drop[: j + 1]) for j in range(21)]
-        for l in range(4):
-            joints[f"scarf{n}_{l}"] = np.array([x, top[1] - length * l / 4, drop[l * 5]])
-            parent[f"scarf{n}_{l}"] = "chest" if l == 0 else f"scarf{n}_{l - 1}"
-        rows = []
-        for j in range(21):
-            t = j / 20
-            row = []
-            for i in range(9):
-                u = i / 8 * 2 - 1
-                width = 0.038 + 0.03 * smooth(0, 0.6, t)
-                p = np.array([x + u * width, top[1] - length * t, drop[j] + 0.008 * math.sin(u * 5 + t * 4) * (0.4 + t)])
-                li = min(3.999, t * 4)
-                back = 0.5 * smooth(0.5, 0, li % 1)
-                w = {f"scarf{n}_{int(li)}": 1 - back}
-                w[f"scarf{n}_{int(li) - 1}" if int(li) else "chest"] = back
-                stripe = 0.86 < t < 0.93
-                row.append(scarf.add(p, (u * 0.45, t * 4), w, (0.75, 0.4, 0.05) if stripe else tuple(TEAL * (0.85 + 0.15 * math.cos(u * 5 + t * 4)))))
-            rows.append(row)
-        scarf.grid(rows)
-
-    # --- goggles over the eyes
-    eyep = np.array(eyes.p)
-    head_w = {"head": 1.0}
-    for sgn in (1, -1):
-        e = eyep[eyep[:, 0] * sgn > 0]
-        c = np.array([e[:, 0].mean(), e[:, 1].mean() + 0.001, e[:, 2].max() + 0.004])
-        facing = np.array([0.3 * sgn, 0.0, 1.0]); facing /= np.linalg.norm(facing)
-        right = np.cross([0, 1, 0], facing); up = np.cross(facing, right)
-
-        def disc(mesh, profile, col, n=28):
-            rows = []
-            for r, d in profile:
-                rows.append([mesh.add(c + right * math.cos(q) * r * 1.08 + up * math.sin(q) * r * 0.94 + facing * d, (q, d), head_w, col) for q in np.linspace(0, 2 * math.pi, n + 1)])
-            mesh.grid(rows)
-        disc(leather, [(0.0265, -0.024), (0.0275, -0.006), (0.026, 0.003)], (0.06, 0.035, 0.025))
-        disc(metal, [(0.026, 0.001), (0.0268, 0.005), (0.025, 0.0082), (0.0228, 0.0076), (0.022, 0.005)], (0.5, 0.36, 0.2))
-        disc(lens, [(0.0226, 0.006), (0.017, 0.0078), (0.009, 0.0092), (0.0001, 0.0096)], (0.9, 0.36, 0.03))
-    ey, ez = eyep[:, 1].mean(), eyep[:, 2].max()
-    hc = (0.0, float(np.mean([headp[:, 2].min(), headp[:, 2].max()])))
-    band(leather, headp, 0.62, 2 * math.pi - 0.62, 60, ey + 0.004, 0.02, 0.003, hc, head_w, (0.03, 0.02, 0.016))
-    ids = [metal.add(np.array([x, ey + y, ez + 0.012 - abs(x) * 0.1]), (0, 0), head_w, (0.5, 0.36, 0.2)) for y in (-0.004, 0.004) for x in (-0.009, 0, 0.009)]
-    metal.grid([ids[3:], ids[:3]])
+    skin = from_faces([f for g, f in body.faces if g == "body" and shown(f)], body.v, body.vt, body.weights)
+    for m in (jeans, shoes, hair, brows, lashes, eyes, skin):
+        m.p = [to_m(p) for p in m.p]
+    top, cord = hoodie(body, to_m, joints)
 
     def texture(path, size, fmt="JPEG", edit=None):
         im = Image.open(path)
@@ -374,36 +392,47 @@ def main(mh, assets, out):
         im.save(b, fmt, quality=88)
         return b.getvalue(), "image/" + fmt.lower()
 
-    def recolour(im):
-        """Turn the brown suit, white shirt and tie into one blue-black outfit."""
-        a = np.asarray(im).astype(np.float32) / 255
-        lum = a.mean(axis=2, keepdims=True)
-        lum = np.where(lum > 0.2, 0.085 + 0.03 * (lum - 0.2), lum)
-        return Image.fromarray((np.clip(lum * [1.0, 1.06, 1.24] * 1.15, 0, 1) * 255).astype(np.uint8))
-
-    def weave(kind, n=256):
-        """Tiling normal map for woven or knitted cloth."""
-        y, x = np.mgrid[0:n, 0:n] / n * 2 * math.pi
-        rng = np.random.default_rng(4).normal(size=(n, n)) * 0.15
-        h = np.sin(x * 32 + y * 32) * 0.6 + np.sin(x * 32 - y * 16) * 0.2 if kind == "twill" else np.abs(np.sin(x * 12 + 0.9 * np.sin(y * 24))) * 1.6
-        h = h + rng
-        dx, dy = np.roll(h, -1, 1) - np.roll(h, 1, 1), np.roll(h, -1, 0) - np.roll(h, 1, 0)
-        v = np.dstack([-dx, dy, np.full_like(h, 1.6)])
-        v = v / np.linalg.norm(v, axis=2, keepdims=True)
+    def fleece(n=256):
+        """Tiling normal map for brushed cotton: fine vertical knit under soft fuzz."""
+        rng = np.random.default_rng(4)
+        f = np.fft.fftfreq(n) * n
+        r = np.hypot(*np.meshgrid(f, f))
+        fuzz = np.fft.ifft2(np.fft.fft2(rng.normal(size=(n, n))) * np.exp(-((r / 45) ** 2))).real
+        x = np.arange(n) / n * 2 * math.pi
+        h = fuzz / fuzz.std() * 0.35 + 0.22 * np.sin(x * 48)
+        v = np.dstack([np.roll(h, 1, 1) - np.roll(h, -1, 1), np.roll(h, -1, 0) - np.roll(h, 1, 0), np.full_like(h, 1.7)])
+        v /= np.linalg.norm(v, axis=2, keepdims=True)
         b = io.BytesIO()
         Image.fromarray(((v * 0.5 + 0.5) * 255).astype(np.uint8)).save(b, "PNG")
         return b.getvalue(), "image/png"
 
-    c, h, e = f"{assets}/clothes/male_elegantsuit01/male_elegantsuit01", f"{assets}/hair/short04/short04", f"{assets}/eyebrows/eyebrow001/eyebrow001"
+    def marl(n=512):
+        """Heather-grey cotton: flecks of light and dark yarn."""
+        rng = np.random.default_rng(9)
+        flecks = Image.fromarray(rng.integers(0, 255, (n // 4, n), np.uint8)).resize((n, n), Image.BICUBIC)
+        a = 0.36 + (np.asarray(flecks) / 255 - 0.5) * 0.13
+        b = io.BytesIO()
+        Image.fromarray((np.dstack([a, a * 1.015, a * 1.05]) * 255).astype(np.uint8)).save(b, "JPEG", quality=85)
+        return b.getvalue(), "image/jpeg"
+
+    def tone(gain, tint, contrast=1.0, colour=0.0):
+        def edit(im):
+            a = np.asarray(im).astype(np.float32) / 255
+            rgb, lum = a[..., :3], a[..., :3].mean(axis=2, keepdims=True)
+            rgb = (0.4 + (lum - 0.4) * contrast) * np.array(tint) * (1 - colour) + (0.4 + (rgb - 0.4) * contrast) * colour
+            return Image.fromarray((np.clip(np.dstack([rgb * gain, a[..., 3:]]), 0, 1) * 255).astype(np.uint8))
+        return edit
+
+    c, h, e = f"{assets}/clothes/male_casualsuit04/male_casualsuit04", f"{assets}/hair/short01/short01", f"{assets}/eyebrows/eyebrow001/eyebrow001"
     materials = [
         ("skin", skin, dict(map=texture(f"{assets}/skins/young_asian_male/young_lightskinned_male_diffuse3.png", 2048), rough=0.55)),
-        ("suit", suit, dict(map=texture(c + "_diffuse.png", 1024, edit=recolour), rough=0.85)),
-        ("shoes", shoes, dict(map=texture(f"{assets}/clothes/shoes02/shoes02_diffuse.png", 512), rough=0.5)),
-        ("hair", hair, dict(map=texture(h + "_diffuse.png", 1024, "PNG"), rough=0.5, cut=0.35, double=True)),
-        ("brows", brows, dict(map=texture(e + ".png", 256, "PNG"), rough=0.8, cut=0.3)),
-        ("eyes", eyes, dict(map=texture(f"{assets}/eyes/materials/brown_eye.png", 256), rough=0.1)),
-        ("cloth", cloth, dict(normal=weave("twill"), rough=0.85, double=True)), ("scarf", scarf, dict(normal=weave("knit"), rough=0.95, double=True)),
-        ("leather", leather, dict(rough=0.5, double=True)), ("metal", metal, dict(rough=0.3, metal=1.0, double=True)), ("lens", lens, dict(rough=0.05, double=True)),
+        ("hoodie", top, dict(map=marl(), normal=fleece(), rough=0.95, double=True)), ("cord", cord, dict(rough=0.9)),
+        ("jeans", jeans, dict(map=texture(c + "_diffuse.png", 1024, edit=tone(0.72, (1, 1, 1), 0.7, 1.0)), normal=texture(c + "_normal.png", 1024), rough=0.9, double=True)),
+        ("shoes", shoes, dict(map=texture(f"{assets}/clothes/shoes02/shoes02_diffuse.png", 512, edit=tone(1.35, (1, 0.98, 0.94), 0.7)), rough=0.7)),
+        ("hair", hair, dict(map=texture(h + "_diffuse.png", 1024, "PNG", edit=tone(1.5, (1.0, 0.72, 0.52), 1.0)), rough=0.6, cut=0.35, double=True)),
+        ("brows", brows, dict(map=texture(e + ".png", 256, "PNG", edit=tone(1, (0.2, 0.13, 0.09), 0.2)), rough=0.8, cut=0.3)),
+        ("lashes", lashes, dict(map=texture(f"{assets}/eyelashes/eyelashes01/eyelashes01.png", 256, "PNG"), rough=0.8, cut=0.3, double=True)),
+        ("eyes", eyes, dict(map=texture(f"{assets}/eyes/materials/brown_eye.png", 256, edit=tone(1.15, (1, 0.86, 0.72), 1.0, 0.25)), rough=0.15)),
     ]
     write_glb(out, joints, parent, materials)
     print("height", max(p[1] for p in hair.p), "triangles", sum(len(m.tri) for _, m, _ in materials), "bones", len(joints))
@@ -465,8 +494,8 @@ def write_glb(path, joints, parent, materials):
             n["children"] = kids
         nodes.append(n)
     inv = np.array([np.array([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [*(-joints[b]), 1]]).ravel() for b in order], np.float32)
-    doc = {"asset": {"version": "2.0", "copyright": "Body, suit and hair: MakeHuman, CC0"}, "scene": 0, "scenes": [{"nodes": [0, len(nodes)]}],
-           "nodes": nodes + [{"name": "Currawong", "mesh": 0, "skin": 0}], "meshes": [{"primitives": prims}],
+    doc = {"asset": {"version": "2.0", "copyright": "Body, jeans, shoes and hair: MakeHuman, CC0"}, "scene": 0, "scenes": [{"nodes": [0, len(nodes)]}],
+           "nodes": nodes + [{"name": "Hero", "mesh": 0, "skin": 0}], "meshes": [{"primitives": prims}],
            "skins": [{"joints": list(range(len(order))), "inverseBindMatrices": accessor(inv, "MAT4", 5126), "skeleton": 0}],
            "materials": mats, "textures": textures, "images": images, "accessors": accessors, "bufferViews": views}
     while len(blob) % 4:

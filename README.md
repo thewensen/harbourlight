@@ -1,16 +1,18 @@
 # Harbourlight
 
-A browser game set in a real-world Sydney CBD, starring an original hero, the Currawong. Work in progress: the page renders the city, but there are no player controls yet.
+A browser game set in a real-world Sydney CBD, where you walk, run and jump around as an ordinary guy in a hoodie. Work in progress.
+
+Controls: WASD or arrows to move, Shift to run, Space to jump, mouse to look, M for the map and travel, T for the time of day, R if stuck. Touch and gamepads work too.
 
 Run it with any static server, for example `python3 -m http.server`, then open the page. There is no build step.
 
 ## Rebuilding the data
 - `tools/fetch_map.py <cache>` then `tools/build_city.py <cache> data/city.json`: map geometry and baked sky light.
-- `tools/build_hero.py <makehuman/makehuman/data> <makehuman assets>/data assets/hero/currawong.glb`: the hero model.
+- `tools/build_hero.py <makehuman/makehuman/data> <makehuman assets>/data assets/hero/hero.glb`: the hero model.
 
 ## Credits
 - Map data © OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright), via Overture Maps Foundation. Some heights are estimated.
-- Hero body, suit, shoes and hair: MakeHuman, CC0. Coat tails, scarf and goggles are original.
+- Hero body, jeans, shoes and hair: MakeHuman, CC0. The hoodie is original.
 - Textures: Poly Haven (granite, sandstone, concrete, reflection photo) and ambientCG (asphalt), all CC0.
 - Three.js, MIT.
 - Shop names are invented.

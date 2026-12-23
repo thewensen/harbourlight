@@ -3,9 +3,75 @@
 <head>
 <meta charset="utf-8">
 <title>Harbourlight</title>
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Walk, run and jump around a real-world Sydney CBD in your browser.">
+<meta name="claude:search" content="Harbourlight: a walkable 3D Sydney CBD browser game">
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
-<style>html,body{margin:0;height:100%;background:#16304a;overflow:hidden}canvas{display:block}</style>
+<style>
+:root { color-scheme: dark; --ink: #f4f1ea; --dim: #f4f1eab8; --glass: #0d1b26b3; --lamp: #ffc266; font: 16px/1.45 system-ui, sans-serif; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; background: #16304a; color: var(--ink); overflow: hidden; }
+canvas { display: block; }
+#view { width: 100vw; height: 100vh; height: 100dvh; touch-action: none; outline: none; }
+button { font: inherit; color: inherit; border: 0; cursor: pointer; touch-action: manipulation; }
+button:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
+#title { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: 16px; padding: clamp(20px, 5vw, 64px); background: linear-gradient(to top, #0b1721f2, #0b172180 45%, #0b172100 75%); }
+#title h1 { margin: 0; font-size: clamp(40px, 8vw, 88px); line-height: 1; letter-spacing: -.03em; font-weight: 750; }
+#title p { margin: 0; max-width: 34em; color: var(--dim); }
+#play { background: var(--lamp); color: #1d1307; font-weight: 700; font-size: 18px; padding: 12px 34px; border-radius: 8px; }
+#play:hover { background: #ffd08a; }
+#stage { min-height: 51px; display: flex; align-items: center; color: var(--ink); }
+.keys { display: flex; flex-wrap: wrap; gap: 6px 20px; color: var(--dim); font-size: 14px; }
+.keys b { color: var(--ink); }
+#credit { font-size: 12px; color: var(--dim); }
+#credit a { color: inherit; }
+.hud { display: none; }
+.playing .hud { display: block; }
+.playing #title { display: none; }
+#corner { position: fixed; right: max(16px, env(safe-area-inset-right)); top: max(16px, env(safe-area-inset-top)); text-align: right; text-shadow: 0 1px 3px #000b; }
+#minimap { width: 150px; height: 150px; border-radius: 50%; border: 2px solid #f4f1ea66; margin-left: auto; cursor: pointer; }
+#street { font-weight: 650; margin-top: 8px; }
+#fps { font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; }
+#time { background: var(--glass); border-radius: 6px; padding: 6px 12px; font-size: 14px; margin-top: 8px; }
+#stick, #jump { display: none; }
+#map { position: fixed; inset: 0; display: flex; gap: 20px; padding: 20px; background: #0b1721f5; align-items: stretch; }
+#map .sheet { flex: 1; min-width: 0; display: flex; justify-content: center; }
+#map canvas { max-width: 100%; max-height: 100%; object-fit: contain; cursor: crosshair; margin: auto; height: auto; width: auto; }
+#map nav { width: 230px; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
+#map h2 { margin: 0; font-size: 20px; }
+.places { display: flex; flex-direction: column; gap: 4px; }
+#map button { background: #f4f1ea14; text-align: left; padding: 9px 12px; border-radius: 6px; }
+#map button:hover { background: #f4f1ea2b; }
+@media (pointer: coarse) {
+  .keys.mouse { display: none; }
+  .playing #stick { display: block; position: fixed; left: 92px; top: calc(100% - 104px); width: 112px; height: 112px; margin: -56px; border-radius: 50%; border: 2px solid #f4f1ea59; background: #0d1b2640; pointer-events: none; opacity: .7; }
+  #stick.held { opacity: 1; }
+  #knob { width: 48px; height: 48px; margin: 30px; border-radius: 50%; background: #f4f1eaa6; }
+  .playing #jump { display: block; position: fixed; right: max(28px, env(safe-area-inset-right)); bottom: 64px; width: 84px; height: 84px; border-radius: 50%; background: var(--glass); border: 2px solid #f4f1ea59; font-weight: 650; user-select: none; -webkit-user-select: none; touch-action: none; }
+  #minimap { width: 104px; height: 104px; }
+  #time { position: absolute; right: 116px; top: 0; margin: 0; padding: 10px 14px; }
+}
+@media (pointer: fine) { .keys.touch { display: none; } }
+@media (max-width: 700px) { #map { flex-direction: column; padding: 12px; } #map nav { width: auto; max-height: 40%; } .places { display: grid; grid-template-columns: 1fr 1fr; } }
+</style>
 </head>
-<body><canvas id="view"></canvas><script type="module" src="./src/main.js"></script></body>
+<body>
+<canvas id="view" tabindex="-1"></canvas>
+<div class="hud">
+  <div id="corner"><canvas id="minimap" width="300" height="300" title="Open the map"></canvas><div id="street"></div><div id="fps"></div><button id="time" title="Change the time of day">Sunset</button></div>
+  <div id="stick"><div id="knob"></div></div><button id="jump">Jump</button>
+</div>
+<div id="map" hidden><div class="sheet"><canvas></canvas></div><nav><button id="close">Back to the game</button><h2>Go to</h2><div class="places"></div></nav></div>
+<main id="title">
+  <h1>Harbourlight</h1>
+  <p>Walk, run and jump around the Sydney CBD, built from the real street map.</p>
+  <div class="keys mouse"><span><b>WASD</b> move</span><span><b>Shift</b> run</span><span><b>Space</b> jump</span><span><b>Mouse</b> look</span><span><b>M</b> map</span><span><b>T</b> time of day</span><span><b>R</b> unstick</span></div>
+  <div class="keys touch"><span><b>Left thumb</b> move, push further to run</span><span><b>Right thumb</b> look</span></div>
+  <div id="stage" role="status">Loading</div>
+  <button id="play" hidden>Play</button>
+  <div id="credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></div>
+</main>
+<script type="module" src="./src/main.js"></script>
+</body>
 </html>

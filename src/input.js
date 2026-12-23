@@ -1,0 +1,75 @@
+// Keyboard, mouse, touch and gamepad, merged into one state the game reads each frame.
+const MOVE = { KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
+
+export class Input {
+  constructor(view, { stick, knob, jump }) {
+    this.keys = new Set(); this.look = { x: 0, y: 0 }; this.touch = { x: 0, y: 0, jump: false }; this.presses = new Set();
+    this.view = view; this.enabled = false;
+    addEventListener('keydown', (e) => {
+      if (!this.enabled || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.code in MOVE || e.code === 'Space') e.preventDefault();
+      if (!e.repeat) this.presses.add(e.code);
+      this.keys.add(e.code);
+    });
+    addEventListener('keyup', (e) => this.keys.delete(e.code));
+    addEventListener('blur', () => this.release());
+    document.addEventListener('visibilitychange', () => this.release());
+
+    const drags = new Map(); // pointer id -> what it is doing
+    view.addEventListener('pointerdown', (e) => {
+      if (!this.enabled) return;
+      if (e.pointerType === 'mouse') this.capture();
+      const steer = e.pointerType !== 'mouse' && e.clientX < innerWidth * 0.45 && ![...drags.values()].some((d) => d.steer);
+      drags.set(e.pointerId, { steer, x: e.clientX, y: e.clientY });
+      try { view.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
+      if (steer) { stick.style.left = e.clientX + 'px'; stick.style.top = e.clientY + 'px'; stick.classList.add('held'); }
+    });
+    view.addEventListener('pointermove', (e) => {
+      const d = drags.get(e.pointerId);
+      if (document.pointerLockElement === view) { this.look.x += e.movementX; this.look.y += e.movementY; return; }
+      if (!d) return;
+      const dx = e.clientX - d.x, dy = e.clientY - d.y;
+      if (!d.steer) { const k = e.pointerType === 'mouse' ? 1.4 : 2; this.look.x += dx * k; this.look.y += dy * k; d.x = e.clientX; d.y = e.clientY; return; }
+      const r = Math.hypot(dx, dy), k = Math.min(1, 56 / (r || 1));
+      this.touch.x = (dx * k) / 56; this.touch.y = (-dy * k) / 56;
+      knob.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
+    });
+    const end = (e) => {
+      if (drags.get(e.pointerId)?.steer) { this.touch.x = this.touch.y = 0; knob.style.transform = ''; stick.classList.remove('held'); stick.style.left = stick.style.top = ''; }
+      drags.delete(e.pointerId);
+    };
+    view.addEventListener('pointerup', end); view.addEventListener('pointercancel', end);
+    jump.addEventListener('pointerdown', (e) => { e.preventDefault(); this.touch.jump = true; this.presses.add('Space'); });
+    for (const n of ['pointerup', 'pointercancel', 'pointerleave']) jump.addEventListener(n, () => { this.touch.jump = false; });
+  }
+
+  /** Hide the cursor and use it to look around. Must be called from a click; dragging still works if it is refused. */
+  capture() {
+    if (document.pointerLockElement === this.view) return;
+    try { this.view.requestPointerLock?.()?.catch?.(() => {}); } catch { /* not allowed here */ }
+  }
+
+  release() { this.keys.clear(); this.touch.jump = false; }
+
+  /** Everything since the last call: move (length 0..1), look in radians, and buttons. */
+  read(dt) {
+    let x = this.touch.x, y = this.touch.y, run = Math.hypot(x, y) > 0.75, jump = this.keys.has('Space') || this.touch.jump;
+    for (const k of this.keys) if (MOVE[k]) { x += MOVE[k][0]; y += MOVE[k][1]; }
+    run ||= this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    let lx = this.look.x * 0.0024, ly = this.look.y * 0.0024;
+    const pad = navigator.getGamepads?.()[0];
+    if (pad?.connected) {
+      const dead = (v) => (Math.abs(v ?? 0) < 0.16 ? 0 : v);
+      const px = dead(pad.axes[0]), py = dead(pad.axes[1]);
+      x += px; y -= py; run ||= Math.hypot(px, py) > 0.85 || !!pad.buttons[7]?.pressed;
+      lx += dead(pad.axes[2]) * dt * 2.8; ly += dead(pad.axes[3]) * dt * 2;
+      const a = !!pad.buttons[0]?.pressed;
+      if (a && !this.padJump) this.presses.add('Space');
+      this.padJump = a; jump ||= a;
+    }
+    const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
+    const out = { x, y, run, jump, look: { x: lx, y: ly }, presses: this.presses };
+    this.look.x = this.look.y = 0; this.presses = new Set();
+    return out;
+  }
+}
