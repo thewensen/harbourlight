@@ -6,7 +6,8 @@ import { GRAIN, FACADE } from './surface.js';
 import { dressStreets } from './street.js';
 import { Forest } from './trees.js';
 import { ringArea, insideRings } from './world.js';
-import { height, slope, drape, frontages } from './ground.js';
+import { height, slope, drape, frontages, steep } from './ground.js';
+import { Stone, buildBreaks, onStairs } from './cliffs.js';
 
 const GRID = 250, KERB = 0.14;
 const m = (r) => r.map((v) => v / 10);
@@ -105,6 +106,8 @@ export function mesh(shape, material, scene, { order = 0, cast = false, receive 
 }
 
 function addGround(data, world, scene) {
+  const stone = new Stone(), cliff = (q) => { const at = (k) => (q[0][k] + q[1][k] + q[2][k]) / 3; if (!world.isSolid(at(0), at(2), at(1) + 0.01, false)) stone.ground(q); }; // no need to draw what a wall hides
+  buildBreaks(stone, world);
   const layers = [ // they tile the land without overlapping, so they can share the hills
     ['road', 'road', '#ffffff'], ['pave', 'pave', '#ffffff'], ['grass', 'grass', '#5f7a35'], ['plaza', 'plaza', '#ffffff'], ['kerb', 'kerb', '#74726e'], ['granite', 'granite', '#ffffff'], ['bed', 'bed', '#ffffff'], ['martin', 'martin', '#ffffff'], ['mall', 'mall', '#ffffff'],
   ];
@@ -116,11 +119,12 @@ function addGround(data, world, scene) {
       tiles.get(id).flat(r, key === 'road' ? -KERB : 0);
       if (key === 'road') world.addHollow(r, KERB);
     }
-    for (const t of tiles.values()) mesh(drape(t), mat, scene, { order: -6 });
+    for (const t of tiles.values()) mesh(drape(t, { cliff }), mat, scene, { order: -6 });
   }
+  stone.build(scene);
   const under = new Shape().color('#55544f'); // shows through hairline gaps
-  for (const rings of data.land) under.flat(metres(rings), -0.4);
-  mesh(drape(under, { tol: 0.15 }), lit(new THREE.MeshLambertMaterial({ vertexColors: true })), scene, { order: -5.8 });
+  for (const rings of data.land) under.flat(metres(rings), -0.5);
+  mesh(drape(under, { tol: 0.35, least: 3, cliff: () => {} }), lit(new THREE.MeshLambertMaterial({ vertexColors: true })), scene, { order: -5.8 });
   const quay = new Shape().color('#6b5e4c');
   for (const rings of data.land) { const r = metres(rings); world.addLand(r); quay.walls(r, -5, 0, ringArea); }
   for (const rings of data.pontoons) quay.color('#5c6468').walls(metres(rings), -5, 0.02, ringArea); // floating wharves
@@ -288,6 +292,7 @@ export function scatter(scene, geometry, material, spots, { reach = 420, cast = 
 
 export function buildCity(data, world, scene) {
   world.bounds = m(data.bounds);
+  for (const k of ['trees', 'lamps', 'benches', 'bins', 'signals']) data[k] = data[k].filter(([x, z]) => !steep(x / 10, z / 10, 1, 1) && !onStairs(x / 10, z / 10)); // nothing hangs off a cliff or blocks a staircase
   addGround(data, world, scene);
   addBuildings(data, world, scene);
   addDecks(data, world, scene);

@@ -85,6 +85,7 @@ export class People {
   free(x, z, r = 0.45) {
     const w = this.world;
     for (const [a, b] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) if (w.isSolid(x + a, z + b) || w.kind(x + a, z + b) !== 'path') return false;
+    if (w.steep(x, z, 0.6, 0.45)) return false; // they keep off cliffs and stairs
     return true;
   }
 

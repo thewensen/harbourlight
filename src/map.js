@@ -1,6 +1,6 @@
 // The street map: a small one that turns with the player, a full one for travelling, and street names.
 export const PLACES = [
-  ['Martin Place', 0, 0], ['Castlereagh Street', 56, 90], ['Circular Quay', 148, -676], ['Opera House', 519, -1012], ['The Rocks', -70, -900], ['Observatory Hill', -422, -875],
+  ['Martin Place', 0, 0], ['Castlereagh Street', 56, 90], ['Circular Quay', 148, -676], ['Opera House', 519, -1012], ['The Rocks', -150, -938, 0, -1.72], ['Observatory Hill', -422, -875],
   ['Barangaroo Reserve', -739, -1189], ['Royal Botanic Garden', 422, -318], ['Queen Victoria Building', -235, 480], ['Town Hall', -304, 690], ['Archibald Fountain', 230, 384],
   ['St Mary’s Cathedral', 357, 375], ['Pyrmont Bridge', -723, 359], ['Harbour Bridge', -12, -1437, 55], ['Sydney Tower deck', -21.5, 335, 288],
 ];

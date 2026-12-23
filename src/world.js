@@ -32,8 +32,9 @@ function boundsOf(rings) {
 
 export class World {
   /** height(x, z) gives the ground level; the default is a flat world. */
-  constructor(height = () => 0) {
+  constructor(height = () => 0, steep = () => false) {
     this.height = height;
+    this.steep = steep; // steep(x, z, r, rise): does the ground jump by more than rise within r metres?
     this.cells = new Map();
     this.land = [];
     this.bounds = [-Infinity, -Infinity, Infinity, Infinity];
@@ -133,9 +134,10 @@ export class World {
     return this.land.some(({ rings, box }) => x >= box[0] && x <= box[2] && z >= box[1] && z <= box[3] && insideRings(rings, x, z));
   }
 
-  isSolid(x, z, y = this.height(x, z) + 1) {
-    const c = this.#cell(Math.floor(x / CELL), Math.floor(z / CELL));
-    return !!c && (c.prisms.some((p) => p.base <= y && p.top > y && insideRings(p.rings, x, z)) || c.reliefs.some((r) => { const q = this.#relief(r, x, z); return q && q[0] <= y && q[1] > y; }));
+  /** Whether a point is inside something. Counts the rock behind a cliff face, unless ground is false. */
+  isSolid(x, z, y = this.height(x, z) + 1, ground = true) {
+    const c = this.#cell(Math.floor(x / CELL), Math.floor(z / CELL)), g = this.height(x, z);
+    return (ground && y < g && y > g - 25 && this.steep(x, z, 0.6, 1) && this.isLand(x, z)) || !!c && (c.prisms.some((p) => p.base <= y && p.top > y && insideRings(p.rings, x, z)) || c.reliefs.some((r) => { const q = this.#relief(r, x, z); return q && q[0] <= y && q[1] > y; }));
   }
 
   /** Height of the highest surface under feet at height y, or -Infinity over water. */
@@ -189,6 +191,11 @@ export class World {
         const q = this.#relief(r, pos.x, pos.z); if (!q || q[1] <= pos.y + STEP || q[0] >= pos.y + height) continue;
         const n = this.#fall(r, pos.x, pos.z); pos.x += n.x * 0.3; pos.z += n.z * 0.3; hit = { x: n.x, z: n.z }; moved = true;
       }
+      if (this.steep(pos.x, pos.z, radius, STEP)) { // a bare rock face: too steep to walk up
+        let nx = 0, nz = 0, over = 0;
+        for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2, ux = Math.cos(a), uz = Math.sin(a), up = this.height(pos.x + ux * radius * 0.8, pos.z + uz * radius * 0.8) - pos.y; if (up > STEP) { nx -= ux; nz -= uz; over++; } }
+        const l = Math.hypot(nx, nz); if (over && l > 0.01 && this.height(pos.x, pos.z) > pos.y - 1 && this.isLand(pos.x, pos.z)) { pos.x += (nx / l) * 0.12; pos.z += (nz / l) * 0.12; hit = { x: nx / l, z: nz / l }; moved = true; }
+      }
       if (!moved) break;
     }
     return hit;
@@ -205,7 +212,9 @@ export class World {
       const above = (q) => o.y + dir.y * q - this.height(o.x + dir.x * q, o.z + dir.z * q);
       if (above(t) >= 0 || !this.isLand(o.x + dir.x * t, o.z + dir.z * t)) continue;
       let lo = last, hi = t; for (let k = 0; k < 6; k++) { const m = (lo + hi) / 2; if (above(m) < 0) hi = m; else lo = m; }
-      take(lo, 0, 1, 0); break;
+      const x = o.x + dir.x * hi, z = o.z + dir.z * hi; let nx = 0, nz = 0;
+      if (this.steep(x, z, 0.6, 1)) { nx = this.height(x - 0.6, z) - this.height(x + 0.6, z); nz = this.height(x, z - 0.6) - this.height(x, z + 0.6); }
+      const l = Math.hypot(nx, nz); if (l > 1) take(lo, nx / l, 0, nz / l); else take(lo, 0, 1, 0); break; // a cliff face takes the claw like a wall
     }
     let i = Math.floor(o.x / CELL), j = Math.floor(o.z / CELL), t = 0;
     const si = Math.sign(dir.x), sj = Math.sign(dir.z);

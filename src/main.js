@@ -7,7 +7,7 @@ import { buildPlaces } from './places.js';
 import { buildRails } from './rails.js';
 import { tile } from './shape.js';
 import { Sky, env } from './sky.js';
-import { height } from './ground.js';
+import { height, steep } from './ground.js';
 import { loadGround, loadSurfaces } from './surface.js';
 import { Hero, loadHero } from './hero.js';
 import { Input } from './input.js';
@@ -23,7 +23,7 @@ const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('view
 renderer.toneMapping = THREE.CustomToneMapping;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
-const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.25, 7000), world = new World(height);
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.25, 7000), world = new World(height, steep);
 const $ = (id) => document.getElementById(id), stage = (t) => { $('stage').textContent = t; };
 stage('Loading the map');
 const data = await (await fetch('./data/city.json')).json();
@@ -67,7 +67,7 @@ function put(x, z, y = 0, heading = 3.03) {
   const p = y ? { x, y, z } : world.openSpot(x, z);
   hero.place(p.x, y ? world.floorAt(x, z, y) : world.floorAt(p.x, p.z, p.y + 0.3), p.z, heading); follow.snap(hero); traffic.fresh = people.fresh = true;
 }
-function travel([, x, z, y]) { jobs.drop(); put(x, z, y); showMap(false); if (matchMedia('(pointer: fine)').matches) input.capture(); }
+function travel([, x, z, y, heading]) { jobs.drop(); put(x, z, y, heading); showMap(false); if (matchMedia('(pointer: fine)').matches) input.capture(); }
 function showMap(open) {
   $('map').hidden = !open; sound.pause(open); input.enabled = playing && !open; input.release();
   if (open) { document.exitPointerLock?.(); map.drawBig(hero.pos, hero.heading, jobs); }

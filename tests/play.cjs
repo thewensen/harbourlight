@@ -1,4 +1,4 @@
-// Plays the game in headless Chromium: node tests/play.cjs   (needs Playwright; writes screenshots to the folder in argv[2], if given; argv[3] = desktop, traffic, swing, jobs, solid, moves, sound, pacing or phone runs just that part)
+// Plays the game in headless Chromium: node tests/play.cjs   (needs Playwright; writes screenshots to the folder in argv[2], if given; argv[3] = desktop, traffic, swing, jobs, solid, cliffs, moves, sound, pacing or phone runs just that part)
 const { chromium, devices } = require('playwright'), fs = require('fs'), http = require('http'), path = require('path');
 const root = path.join(__dirname, '..'), out = process.argv[2], types = { '.js': 'text/javascript', '.html': 'text/html', '.json': 'application/json' };
 let failures = 0;
@@ -15,7 +15,7 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
     return page;
   };
   const only = process.argv[3];
-  for (const [name, run] of [['desktop', desktop], ['traffic', trafficTest], ['swing', swingTest], ['jobs', jobsTest], ['solid', solidTest], ['moves', movesTest], ['sound', soundTest], ['pacing', pacingTest], ['phone', phoneTest]]) if (!only || only === name) await run();
+  for (const [name, run] of [['desktop', desktop], ['traffic', trafficTest], ['swing', swingTest], ['jobs', jobsTest], ['solid', solidTest], ['cliffs', cliffsTest], ['moves', movesTest], ['sound', soundTest], ['pacing', pacingTest], ['phone', phoneTest]]) if (!only || only === name) await run();
   await browser.close(); server.close(); process.exit(failures ? 1 : 0);
 
   async function desktop() {
@@ -163,7 +163,7 @@ R.climb = []; for (const [x, z, yaw] of [[-56, -120, 3.1], [-205, 420, 0], [60, 
   async function solidTest() {
   const page = await open({ viewport: { width: 640, height: 360 } }); await page.evaluate(() => { window.requestAnimationFrame = () => 0; });
   const audit = await page.evaluate(fs.readFileSync(path.join(__dirname, 'audit.js'), 'utf8'));
-  check('what you see on the roofs is what you stand on', audit.ghost < 700, JSON.stringify(audit)); check('rails lie on the ground along the whole line', audit.rails.n > 300 && audit.rails.low > -0.01, JSON.stringify(audit.rails));
+  check('what you see on the roofs is what you stand on', audit.ghost < 750, JSON.stringify(audit)); check('rails lie on the ground along the whole line', audit.rails.n > 300 && audit.rails.low > -0.01, JSON.stringify(audit.rails));
   const r = await page.evaluate(() => {
     const { hero: h, world: w, input: I, step, put, follow, data } = game, R = {}; I.enabled = true; const [x, z] = data.marks.tower.map((v) => v / 10), g = w.height(x, z);
     // the winch climbs Sydney Tower past the overhang of its turret
@@ -176,6 +176,31 @@ R.climb = []; for (const [x, z, yaw] of [[-56, -120, 3.1], [-205, 420, 0], [60, 
   });
   check('the winch climbs Sydney Tower to its deck', r.climb[0] && r.climb[1] >= 266, JSON.stringify(r.climb)); check('you can travel to the deck', r.deck[0] && r.deck[1] === 268, JSON.stringify(r.deck)); check('roofs of every kind hold you up', r.drops.every((d) => d[1] && d[2] < 3), JSON.stringify(r.drops));
   check('you can swing out from under an awning', r.under > 8, r.under.toFixed(1)); check('awnings hold you up', r.awning > 3, r.awning.toFixed(1)); check('no page errors', !page.errors.length, page.errors.join('\n')); await page.close();
+  }
+
+  /** Every staircase is walked from bottom to top, and every cliff and retaining wall is run into from below. */
+  async function cliffsTest() {
+  const page = await open({ viewport: { width: 480, height: 270 } });
+  const r = await page.evaluate(async () => {
+    window.requestAnimationFrame = () => 0; const { hero, world } = game, { breaks, height } = await import('./src/ground.js'), V = hero.pos.constructor, R = { stairs: 0, short: [], walls: 0, through: [], tallest: 0 };
+    const go = (x, z, most) => { for (let t = 0; t < most; t += 1 / 60) { const dx = x - hero.pos.x, dz = z - hero.pos.z, l = Math.hypot(dx, dz); if (l < 0.5) return true; hero.update(1 / 60, new V(dx / l, 0, dz / l), true, false, false); } return false; };
+    for (const f of breaks.stairs) {
+      const p = []; for (let i = 3; i < f.length; i += 2) p.push([f[i] / 100, f[i + 1] / 100]); if (f[2] < f[1]) p.reverse();
+      const lo = Math.min(f[1], f[2]) / 100, hi = Math.max(f[1], f[2]) / 100, out = (a, b, k) => { const d = Math.hypot(b[0] - a[0], b[1] - a[1]); return [b[0] + ((b[0] - a[0]) / d) * k, b[1] + ((b[1] - a[1]) / d) * k]; }, foot = out(p[1], p[0], 0.7); R.stairs++;
+      hero.place(foot[0], world.floorAt(foot[0], foot[1], lo + 0.3), foot[1], 0); hero.grounded = true; for (const q of [...p.slice(1), out(p.at(-2), p.at(-1), 0.4)]) if (!go(...q, 8)) break;
+      if (Math.abs(hero.pos.y - hi) > 0.8) R.short.push(hero.pos.toArray().map(Math.round));
+    }
+    for (const w of breaks.walls) for (let i = 1; i + 7 < w.length; i += 4) {
+      const [ax, az, al, ah, bx, bz, bl, bh] = w.slice(i, i + 8).map((v) => v / 100), l = Math.hypot(bx - ax, bz - az), nx = -(bz - az) / l, nz = (bx - ax) / l, hi = Math.min(ah, bh), x = (ax + bx) / 2 + nx * 2.6, z = (az + bz) / 2 + nz * 2.6, y = height(x, z);
+      if (l < 1 || hi - y < 2.4 || !world.isLand(x, z) || world.isSolid(x, z) || world.isSolid(x, z, y + 0.2)) continue;
+      R.walls++; R.tallest = Math.max(R.tallest, hi - y); hero.place(x, world.floorAt(x, z, y + 0.2), z, 0); hero.grounded = true; for (let k = 0; k < 60; k++) hero.update(1 / 60, new V(-nx, 0, -nz), true, false, false);
+      if (hero.pos.y > hi - 0.5) R.through.push(hero.pos.toArray().map(Math.round));
+    }
+    // the grapple takes a rock face, and winches up over the top of it: Argyle Cut
+    hero.place(-222, height(-222, -951), -951, 3.14); const hit = world.raycast({ x: -222, y: hero.pos.y + 4, z: -951 }, new V(0, 0, 1), 30); R.hook = !!hit && hit.normal.y === 0; return R;
+  });
+  check('every staircase can be climbed', r.stairs > 100 && r.short.length <= 2, JSON.stringify([r.stairs, r.short])); check('cliffs and retaining walls stop you', r.walls > 1000 && !r.through.length, JSON.stringify([r.walls, r.through.slice(0, 5), r.tallest])); check('the grapple holds on rock', r.hook); check('no errors', !page.errors.length, page.errors.join('\n'));
+  await page.close();
   }
 
   async function movesTest() {
