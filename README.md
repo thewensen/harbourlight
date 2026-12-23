@@ -8,6 +8,7 @@ Run it with any static server, for example `python3 -m http.server`, then open t
 
 ## Rebuilding the data
 - `tools/fetch_map.py <cache>` then `tools/build_city.py <cache> data/city.json`: map geometry and baked sky light.
+- `tools/fetch_ground.py <ga5m.npz>` then `tools/build_ground.py <cache> <ga5m.npz> data/ground.json`: the hills. Run these before `build_city.py`, because the baked light uses them.
 - `tools/build_hero.py <makehuman/makehuman/data> <makehuman assets>/data assets/hero/hero.glb`: the hero model.
 - `tools/build_people.py <same two folders> assets/people.json`: the passers-by.
 
@@ -16,6 +17,8 @@ Run it with any static server, for example `python3 -m http.server`, then open t
 
 ## Credits
 - Map data © OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright), via Overture Maps Foundation. Some heights are estimated.
+- Hills: Geoscience Australia 2015, Digital Elevation Model (DEM) of Australia derived from LiDAR 5 Metre Grid, [doi 10.4225/25/5652419862E23](https://doi.org/10.4225/25/5652419862E23), © Commonwealth of Australia (Geoscience Australia), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Resampled and smoothed.
+- George Street facts (materials, tree type, stop layout, building sizes) come from written sources: City of Sydney George Street concept design, Grimshaw's notes on the light-rail stops, the NSW heritage register and Wikipedia. No photos or street-level imagery were copied or traced.
 - Hero body, jeans, shoes and hair: MakeHuman, CC0. The hoodie is original. Passers-by: MakeHuman, CC0. Vehicles are original.
 - Textures: Poly Haven (granite, sandstone, concrete, reflection photo) and ambientCG (asphalt), all CC0.
 - Three.js, MIT.

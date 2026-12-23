@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { Shape } from './shape.js';
 import { lit } from './sky.js';
 import { ringArea } from './world.js';
+import { height } from './ground.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -130,7 +131,7 @@ function sydneyTower(data, scene) {
     s.color('#8c8778').quad(P, [P[0] + w, P[1], P[2] + w], [Q[0] + w, Q[1], Q[2] + w], Q);
   }
   const o = new THREE.Mesh(s.geometry(), lit(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })));
-  o.castShadow = true;
+  o.position.y = height(x, z); o.castShadow = true;
   scene.add(o);
 }
 

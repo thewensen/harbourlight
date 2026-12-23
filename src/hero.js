@@ -79,7 +79,7 @@ export class Hero {
     const steps = Math.ceil((Math.hypot(vel.x, vel.z) * dt) / 0.25) || 1, wasFalling = vel.y, [x0, z0, x1, z1] = world.bounds;
     for (let i = 0; i < steps; i++) {
       pos.x += (vel.x * dt) / steps; pos.z += (vel.z * dt) / steps;
-      if (pos.y < 30) { pos.x = Math.min(x1 - 3, Math.max(x0 + 3, pos.x)); pos.z = Math.min(z1 - 3, Math.max(z0 + 3, pos.z)); }
+      if (pos.y < 49) { pos.x = Math.min(x1 - 3, Math.max(x0 + 3, pos.x)); pos.z = Math.min(z1 - 3, Math.max(z0 + 3, pos.z)); }
       const wall = world.pushOut(pos, BODY.radius, BODY.height);
       if (wall) { const into = vel.x * wall.x + vel.z * wall.z; if (into < 0) { vel.x -= wall.x * into; vel.z -= wall.z * into; } }
     }
@@ -89,7 +89,7 @@ export class Hero {
     if (pos.y <= floor || stick) {
       if (!this.grounded) this.crouch = Math.min(1, -wasFalling / 24);
       pos.y = floor; vel.y = 0; this.grounded = true; this.air = 0;
-      if (world.isLand(pos.x, pos.z) || floor > 1) this.safe.copy(pos);
+      if (world.isLand(pos.x, pos.z) || floor > 40) this.safe.copy(pos);
     } else { this.grounded = false; this.air += dt; }
     if (pos.y < -1.7) this.splashed = true;
 

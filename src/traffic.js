@@ -117,7 +117,7 @@ function ferryShape() {
 
 /** Turn each road's centre line into a loop that runs up one side and back down the other. */
 function loops(data, world) {
-  const out = [], onRoad = (x, z) => world.floorAt(x, z, 0.2) < 0 && !world.isSolid(x, z);
+  const out = [], onRoad = (x, z) => world.kind(x, z) === 'road' && !world.isSolid(x, z);
   for (const r of data.routes) {
     const mid = new Path(Array.from({ length: r.length / 2 }, (_, i) => [r[i * 2] / 10, r[i * 2 + 1] / 10])), n = Math.floor(mid.length / 4);
     let run = [];
@@ -156,8 +156,13 @@ export class Traffic {
     let [a, b] = data.trams.slice().sort((p, q) => q.length - p.length).map((l) => Array.from({ length: l.length / 2 }, (_, i) => [l[i * 2] / 10, l[i * 2 + 1] / 10])).map((p) => new Path(p)).sort((p, q) => q.length - p.length);
     { const s = a.length / 2, p = a.point(s), q = a.point(s + 5), o = b.p.reduce((m, v) => (Math.hypot(v[0] - p[0], v[1] - p[1]) < Math.hypot(m[0] - p[0], m[1] - p[1]) ? v : m)); // keep left here too
       if ((o[0] - p[0]) * (q[1] - p[1]) - (o[1] - p[1]) * (q[0] - p[0]) > 0) [a, b] = [new Path(a.p.slice().reverse()), new Path(b.p.slice().reverse())]; }
-    this.trams = [a, a, b, b].map((path, i) => ({ path, s: path.length * (0.12 + 0.5 * (i % 2)) + i * 60, v: 0, wait: 0, next: 0 }));
-    const [cab, middle] = tramShapes(); this.tramMeshes = [inst(cab, paint, 8), inst(middle, paint, 12)];
+    const stopsOn = (path) => { // where the front of a tram halts: half a platform past the middle of each stop
+      const at = data.stops.map(({ s: [x, z] }) => { let best = 1e9, where = 0; for (let k = 0; k < path.length; k += 3) { const p = path.point(k), d = Math.hypot(p[0] - x / 10, p[1] - z / 10); if (d < best) { best = d; where = k; } } return best < 7 ? where + 33 : null; }).filter((v) => v !== null && v < path.length - 40).sort((p, q) => p - q);
+      return at.filter((v, i) => !i || v - at[i - 1] > 60);
+    };
+    const halts = new Map([a, b].map((p) => [p, stopsOn(p)]));
+    this.trams = [a, a, b, b].map((path, i) => ({ path, stops: halts.get(path), s: path.length * (0.12 + 0.5 * (i % 2)) + i * 60, v: 0, wait: 0, next: 0 }));
+    const [cab, middle] = tramShapes(); this.tramMeshes = [inst(cab, paint, 16), inst(middle, paint, 24)];
 
     // ferries between Circular Quay and the harbour
     const route = [[150, -850], [156, -920], [170, -1050], [225, -1230], [330, -1420], [560, -1560], [900, -1640], [1300, -1660], [1330, -1720], [900, -1720], [520, -1660], [270, -1500], [170, -1290], [118, -1080], [112, -930], [116, -860], [132, -832], [150, -850]];
@@ -185,6 +190,7 @@ export class Traffic {
 
   update(dt, hero, view) {
     this.time += dt;
+    const up = hero.y - this.world.height(hero.x, hero.z); // how far the player is off the ground
     const { cars } = this;
     for (const c of cars) {
       if (!c.path || Math.hypot(c.x - hero.x, c.z - hero.z) > REACH) { if (this.loops.length && (this.fresh || Math.random() < dt * 2)) this.#spawn(c, hero, view); if (!c.path) continue; }
@@ -192,7 +198,7 @@ export class Traffic {
       let room = 40, by = null;
       const look = (x, z, half2, wide, who) => { const dx = x - c.x, dz = z - c.z, ahead = dx * fx + dz * fz; if (ahead > 0 && ahead < 40 && Math.abs(dx * fz - dz * fx) < wide) { const gap = ahead - half - half2; if (gap < room) { room = gap; by = who; } } };
       if (c.pass <= 0) for (const o of cars) if (o !== c && o.path && !(o.by === c && o.id > c.id)) look(o.x, o.z, Math.abs(Math.cos(o.heading - c.heading)) > 0.7 ? this.models[o.model].length / 2 : 1.2, 1.9, o);
-      if (hero.y < 2.5) look(hero.x, hero.z, 0.4, 1.7, null);
+      if (up < 2.5) look(hero.x, hero.z, 0.4, 1.7, null);
       c.by = by; c.pass -= dt;
       const a = c.path.point(c.s + 9), b = c.path.point(c.s + 15), bend = Math.abs(Math.atan2(Math.sin(Math.atan2(b[0] - a[0], b[1] - a[1]) - c.heading), Math.cos(Math.atan2(b[0] - a[0], b[1] - a[1]) - c.heading)));
       const want = Math.min(c.top, Math.max(0, (room - 2) * 0.9), bend > 0.5 ? 3 : 99);
@@ -203,19 +209,19 @@ export class Traffic {
     this.fresh = false;
     for (const t of this.trams) {
       if ((t.wait -= dt) > 0) continue;
-      const stop = Math.ceil((t.s + 0.5) / 390) * 390, end = t.path.length - 1, left = Math.min(stop, end) - t.s;
-      let clear = 99; for (let k = 2; k < 22; k += 2) { const [x, z] = t.path.point(t.s + k); if (Math.hypot(x - hero.x, z - hero.z) < 1.9 && hero.y < 3) { clear = k - 3; break; } }
+      const stop = t.stops.find((v) => v > t.s + 0.5) ?? 1e9, end = t.path.length - 1, left = Math.min(stop, end) - t.s;
+      let clear = 99; for (let k = 2; k < 22; k += 2) { const [x, z] = t.path.point(t.s + k); if (Math.hypot(x - hero.x, z - hero.z) < 1.9 && up < 3) { clear = k - 3; break; } }
       const want = Math.min(9, 0.6 + left * 0.35, Math.max(0, clear)); t.v += Math.max(-4 * dt, Math.min(1.2 * dt, want - t.v)); t.s += Math.max(0, t.v) * dt;
       if (left < 0.6) { t.v = 0; t.wait = 7; if (stop >= end) t.s = 0; else t.s = stop + 0.01; }
     }
     for (const f of this.ferries) { f.s += f.v * dt; const u = f.s % this.ferryPath.length, near = Math.min(u, this.ferryPath.length - u); f.v = Math.min(7, 1.2 + near * 0.05); }
-    this.#bump(hero);
+    this.#bump(hero, up);
   }
 
   /** Vehicles are solid to the player. */
-  #bump(hero) {
+  #bump(hero, up) {
     const box = (x, z, heading, l, w, h) => {
-      const dx = hero.x - x, dz = hero.z - z; if (Math.abs(dx) + Math.abs(dz) > l + 3 || hero.y > h) return;
+      const dx = hero.x - x, dz = hero.z - z; if (Math.abs(dx) + Math.abs(dz) > l + 3 || up > h) return;
       const s = Math.sin(heading), c = Math.cos(heading), f = dx * s + dz * c, r = dx * c - dz * s, pf = l / 2 + 0.4 - Math.abs(f), pr = w / 2 + 0.4 - Math.abs(r);
       if (pf <= 0 || pr <= 0) return;
       if (pr < pf) { const k = Math.sign(r || 1) * pr; hero.x += c * k; hero.z -= s * k; } else { const k = Math.sign(f || 1) * pf; hero.x += s * k; hero.z += c * k; }
@@ -225,19 +231,20 @@ export class Traffic {
   }
 
   *tramParts() {
-    for (const t of this.trams) for (let k = 0; k < 5; k++) {
+    for (const t of this.trams) for (let k = 0; k < 10; k++) { // two five-part trams coupled together, 67 m in all
       const mid = t.s - 3.4 - k * 6.7, a = t.path.point(mid + 2.6), b = t.path.point(mid - 2.6);
       if (mid < 3) continue; // still beyond the end of the line
-      yield { x: (a[0] + b[0]) / 2, z: (a[1] + b[1]) / 2, heading: Math.atan2(a[0] - b[0], a[1] - b[1]) + (k === 4 ? Math.PI : 0), cab: k === 0 || k === 4 };
+      yield { x: (a[0] + b[0]) / 2, z: (a[1] + b[1]) / 2, heading: Math.atan2(a[0] - b[0], a[1] - b[1]) + (k % 5 === 4 ? Math.PI : 0), cab: k % 5 === 0 || k % 5 === 4 };
     }
   }
 
   draw(eye) {
-    const { o } = this, put = (m, x, y, z, h) => { o.position.set(x, y, z); o.rotation.y = h; o.updateMatrix(); m.setMatrixAt(m.count++, o.matrix); };
+    const { o } = this, put = (m, x, y, z, h, pitch = 0) => { o.position.set(x, y, z); o.rotation.set(pitch, h, 0, 'YXZ'); o.updateMatrix(); m.setMatrixAt(m.count++, o.matrix); };
     const all = [...this.models.flatMap((m) => m.meshes), ...this.tramMeshes, this.ferryMesh, this.wake];
+    const lie = (x, z, h, half) => { const s = Math.sin(h) * half, c = Math.cos(h) * half, f = this.world.height(x + s, z + c), r = this.world.height(x - s, z - c); return [(f + r) / 2, Math.atan2(r - f, half * 2)]; }; // height and pitch on the slope
     for (const m of all) m.count = 0;
-    for (const c of this.cars) if (c.path && Math.hypot(c.x - eye.x, c.z - eye.z) < REACH + 40) { const { meshes } = this.models[c.model]; meshes[0].setColorAt(meshes[0].count, c.paint); for (const m of meshes) put(m, c.x, -0.13, c.z, c.heading); }
-    for (const p of this.tramParts()) if (Math.hypot(p.x - eye.x, p.z - eye.z) < 500) put(this.tramMeshes[p.cab ? 0 : 1], p.x, 0.02, p.z, p.heading);
+    for (const c of this.cars) if (c.path && Math.hypot(c.x - eye.x, c.z - eye.z) < REACH + 40) { const { meshes } = this.models[c.model]; meshes[0].setColorAt(meshes[0].count, c.paint); const [y, tip] = lie(c.x, c.z, c.heading, this.models[c.model].length * 0.3); for (const m of meshes) put(m, c.x, y - 0.13, c.z, c.heading, tip); }
+    for (const p of this.tramParts()) if (Math.hypot(p.x - eye.x, p.z - eye.z) < 500) { const [y, tip] = lie(p.x, p.z, p.heading, 2.6); put(this.tramMeshes[p.cab ? 0 : 1], p.x, y + 0.02, p.z, p.heading, tip); }
     for (const f of this.ferries) { const a = this.ferryPath.point(f.s + 9), b = this.ferryPath.point(f.s - 9), h = Math.atan2(a[0] - b[0], a[1] - b[1]), x = (a[0] + b[0]) / 2, z = (a[1] + b[1]) / 2; put(this.ferryMesh, x, -1.5 + Math.sin(this.time * 0.7 + f.s * 0.01) * 0.08, z, h); if (f.v > 3) put(this.wake, x, -1.42, z, h); }
     this.wake.material.uniforms.uTime.value = this.time;
     for (const m of all) { m.visible = m.count > 0; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }

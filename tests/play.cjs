@@ -22,7 +22,8 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
   const page = await open({ viewport: { width: 960, height: 540 } });
   await page.click('#play');
   await page.keyboard.down('w'); 
-  check('W walks in the real loop', await page.waitForFunction(() => Math.hypot(game.hero.pos.x - 56, game.hero.pos.z + 28) > 0.5, null, { timeout: 20000 }).then(() => true, () => false)); // software rendering can be very slow await page.keyboard.up('w');
+  check('W walks in the real loop', await page.waitForFunction(() => Math.hypot(game.hero.pos.x - 56, game.hero.pos.z + 28) > 0.5, null, { timeout: 20000 }).then(() => true, () => false)); // software rendering can be very slow
+  await page.keyboard.up('w');
   await page.evaluate(() => { window.requestAnimationFrame = () => 0; }); // from here the test drives the clock
   await page.waitForTimeout(500);
 
@@ -41,7 +42,7 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
         hold('KeyW', 'ShiftLeft', ...(rnd() < 0.3 ? ['KeyD'] : [])); follow.yaw += (rnd() - 0.5) * 2.4; if (rnd() < 0.5) input.presses.add('Space');
         for (let i = 0; i < 60; i++) {
           step(1 / 30); R.frames++; reach = Math.max(reach, hero.pos.distanceTo(a));
-          if (!hero.pos.toArray().every(Number.isFinite) || hero.pos.y < -3) R.inside.push([p[0], 'fell', ...hero.pos.toArray()]);
+          if (!hero.pos.toArray().every(Number.isFinite) || hero.pos.y < world.height(hero.pos.x, hero.pos.z) - 1 && world.isLand(hero.pos.x, hero.pos.z)) R.inside.push([p[0], 'fell', ...hero.pos.toArray()]);
           if (world.isSolid(hero.pos.x, hero.pos.z, hero.pos.y + 0.9)) R.inside.push([p[0], ...hero.pos.toArray().map((v) => +v.toFixed(1))]);
           const c = follow.camera.position; if (world.isSolid(c.x, c.z, c.y)) R.camera++;
         }
@@ -49,6 +50,9 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
       R.stuck.push([p[0], Math.round(reach), a.toArray().map((v) => Math.round(v))]);
     }
     hold(); let wx = 519; while (world.isLand(wx, -1012)) wx -= 2; wx -= 8; put(519, -1012); run(0.2); hero.pos.set(wx, 3, -1012); hero.grounded = false; run(3); R.water = [world.isLand(wx, -1012), hero.pos.y, world.isLand(hero.pos.x, hero.pos.z)];
+    // hills: known high and low spots, and feet that follow the slope the whole way
+    R.hills = Object.fromEntries(Object.entries({ quay: [60, -640], observatory: [-425, -910], wynyard: [-330, -170], hydePark: [155, 420], georgeKing: [-225, 130], macquarie: [290, -250] }).map(([k, [x, z]]) => [k, +(world.height(x, z) + 1.6).toFixed(1)]));
+    put(-35, -189); run(0.5); R.lift = 0; R.climb = [hero.pos.y, hero.pos.y]; hold('KeyW'); for (let i = 0; i < 1500; i++) { follow.yaw = 1.137; step(1 / 30); const p = hero.pos; if (hero.grounded) R.lift = Math.max(R.lift, Math.abs(p.y - world.floorAt(p.x, p.z, p.y + 0.3))); R.climb = [Math.min(R.climb[0], p.y), Math.max(R.climb[1], p.y)]; }
     const t = performance.now(); put(56, -28); hold('KeyW', 'ShiftLeft'); for (let i = 0; i < 600; i++) step(dt); R.cost = (performance.now() - t) / 600; hold();
     return R;
   });
@@ -57,12 +61,14 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
   check('never inside a building', r.inside.length === 0, `${r.inside.length} of ${r.frames} ${JSON.stringify(r.inside.slice(0, 4))}`);
   check('camera stays out of walls', r.camera < r.frames * 0.005, `${r.camera} of ${r.frames}`);
   check('can leave every place', r.stuck.every((s) => s[1] > 20), JSON.stringify(r.stuck)); check('falling in the harbour returns you to land', !r.water[0] && r.water[1] > -2 && r.water[2], JSON.stringify(r.water));
+  check('hills are where they should be', r.hills.quay < 5 && r.hills.observatory > 32 && r.hills.macquarie > r.hills.quay + 12, JSON.stringify(r.hills)); check('feet follow the slope', r.lift < 0.35 && r.climb[1] - r.climb[0] > 4, JSON.stringify([r.lift, r.climb]));
   console.log('     movement cost', r.cost.toFixed(3), 'ms a step');
 
   await page.evaluate(() => { game.input.presses.add('KeyM'); game.step(0.016); });
   check('map opens', await page.isVisible('#map')); if (out) await page.screenshot({ path: `${out}/map.jpg` });
-  await page.click('text=Town Hall'); check('travel works', await page.evaluate(() => Math.hypot(game.hero.pos.x + 304, game.hero.pos.z - 690) < 60) && !(await page.isVisible('#map')));
-  await page.evaluate(() => { for (let i = 0; i < 30; i++) game.step(0.016); for (let i = 0; i < 30; i++) game.draw(); }); if (out) await page.screenshot({ path: `${out}/townhall.jpg` });
+  await page.dispatchEvent('text=Town Hall', 'click'); // a real click can wait forever for a frame, because the loop is stopped
+  check('travel works', await page.evaluate(() => Math.hypot(game.hero.pos.x + 304, game.hero.pos.z - 690) < 60) && !(await page.isVisible('#map')));
+  await page.evaluate(() => { for (let i = 0; i < 30; i++) game.step(0.016); for (let i = 0; i < 3; i++) game.draw(); }); if (out) await page.screenshot({ path: `${out}/townhall.jpg` });
   check('no page errors', !page.errors.length, page.errors.join('\n')); await page.close();
 
   }
@@ -70,7 +76,7 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
   async function trafficTest() {
   const page = await open({ viewport: { width: 480, height: 270 } });
   const c = await page.evaluate(() => {
-    const { traffic: T, people: P, world, step, put, PLACES, hero } = game, R = { cars: 0, people: 0, off: 0, wall: 0, road: 0, crash: 0, still: 0, n: 0, m: 0, ferry: [], through: 0 }; let ms = 0, steps = 0;
+    const { traffic: T, people: P, world, step, put, PLACES, hero } = game, R = { cars: 0, people: 0, off: 0, wall: 0, road: 0, crash: 0, still: 0, tram: 0, float: 0, n: 0, m: 0, ferry: [], through: 0 }; let ms = 0, steps = 0;
     for (let s = 0; s < T.ferryPath.length; s += 5) { const [x, z] = T.ferryPath.point(s), [a, b] = T.ferryPath.point(s + 5), h = Math.atan2(a - x, b - z); for (const [f, r] of [[20, 0], [-20, 0], [10, 5], [-10, 5], [10, -5], [-10, -5]]) { const X = x + Math.sin(h) * f + Math.cos(h) * r, Z = z + Math.cos(h) * f - Math.sin(h) * r; if (world.isLand(X, Z) || world.isSolid(X, Z, 0)) { R.ferry.push([Math.round(x), Math.round(z)]); break; } } }
     for (const p of [PLACES[1], PLACES[9], PLACES[2]]) {
       put(p[1], p[2]);
@@ -79,14 +85,16 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
         if (k % 60 || k < 300) continue;
         const cars = T.cars.filter((c) => c.path && Math.hypot(c.x - hero.pos.x, c.z - hero.pos.z) < 260), people = P.list.filter((q) => q.x < 1e5);
         R.cars = Math.max(R.cars, cars.length); R.people = Math.max(R.people, people.length); R.n += cars.length; R.m += people.length;
+        for (const t of T.tramParts()) if (world.isSolid(t.x, t.z) || world.kind(t.x, t.z) === 'water') R.tram++;
         for (const c of cars) { if (world.isSolid(c.x, c.z)) R.off++; if (c.v < 0.2) R.still++; for (const o of cars) if (o.id > c.id && Math.hypot(o.x - c.x, o.z - c.z) < 1.7) R.crash++; if (Math.hypot(c.x - hero.pos.x, c.z - hero.pos.z) < 1) R.through++; }
-        for (const q of people) { if (world.isSolid(q.x, q.z)) R.wall++; if (world.floorAt(q.x, q.z, 0.2) < 0) R.road++; }
+        for (const q of people) { if (world.isSolid(q.x, q.z)) R.wall++; if (world.kind(q.x, q.z) !== 'path') R.road++; }
       }
     }
+    for (const l of T.trams) for (let s = 0; s < l.path.length; s += 2) { const [x, z] = l.path.point(s); if (world.isSolid(x, z)) R.tram++; } R.halts = T.trams.map((l) => l.stops.length);
     R.cost = ms / steps; return R;
   });
   check('traffic and people appear', c.cars > 15 && c.people > 30, `${c.cars} vehicles, ${c.people} people`); check('people stay on the footpath', c.wall + c.road === 0, JSON.stringify([c.wall, c.road, c.m]));
-  check('vehicles stay on the road and apart', c.off === 0 && c.crash < c.n * 0.01 && c.still < c.n * 0.35 && !c.through, JSON.stringify(c)); check('ferries stay in the water', !c.ferry.length, JSON.stringify(c.ferry)); console.log('     full step cost', c.cost.toFixed(2), 'ms');
+  check('vehicles stay on the road and apart', c.off === 0 && c.crash < c.n * 0.01 && c.still < c.n * 0.35 && !c.through, JSON.stringify(c)); check('nothing stands on the tram line', c.tram === 0 && c.halts.every((h) => h > 2), JSON.stringify([c.tram, c.halts])); check('ferries stay in the water', !c.ferry.length, JSON.stringify(c.ferry)); console.log('     full step cost', c.cost.toFixed(2), 'ms');
 
   check('no page errors', !page.errors.length, page.errors.join('\n')); await page.close();
   }

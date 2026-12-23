@@ -31,7 +31,9 @@ function boundsOf(rings) {
 }
 
 export class World {
-  constructor() {
+  /** height(x, z) gives the ground level; the default is a flat world. */
+  constructor(height = () => 0) {
+    this.height = height;
     this.cells = new Map();
     this.land = [];
     this.bounds = [-Infinity, -Infinity, Infinity, Infinity];
@@ -53,7 +55,7 @@ export class World {
     this.land.push({ rings, box: boundsOf(rings) });
   }
 
-  /** An area of land that sits lower, such as a road between kerbs. */
+  /** An area of land that sits lower, such as a road between kerbs, or higher if depth is negative. */
   addHollow(rings, depth) {
     this.#spread(...boundsOf(rings), (c) => c.hollows.push({ rings, depth }));
   }
@@ -75,7 +77,7 @@ export class World {
   }
 
   /** A trunk or pole. It blocks the player but not rays, so the camera isn't knocked about. */
-  addPost(x, z, r, top) { this.addPrism([[x - r, z, x, z - r, x + r, z, x, z + r]], 0, top, true); }
+  addPost(x, z, r, top) { const h = this.height(x, z); this.addPrism([[x - r, z, x, z - r, x + r, z, x, z + r]], h - 1, h + top, true); }
 
   /** A sloping walkable strip between two points, such as one length of a flyover. */
   addDeck(ax, ay, az, bx, by, bz, width) {
@@ -87,17 +89,18 @@ export class World {
     return this.land.some(({ rings, box }) => x >= box[0] && x <= box[2] && z >= box[1] && z <= box[3] && insideRings(rings, x, z));
   }
 
-  isSolid(x, z, y = 1) {
+  isSolid(x, z, y = this.height(x, z) + 1) {
     const c = this.#cell(Math.floor(x / CELL), Math.floor(z / CELL));
     return !!c && c.prisms.some((p) => p.base <= y && p.top > y && insideRings(p.rings, x, z));
   }
 
   /** Height of the highest surface under feet at height y, or -Infinity over water. */
   floorAt(x, z, y) {
-    let best = y > -STEP && this.isLand(x, z) ? 0 : -Infinity;
+    const g = this.height(x, z);
+    let best = y > g - 3 && this.isLand(x, z) ? g : -Infinity;
     const c = this.#cell(Math.floor(x / CELL), Math.floor(z / CELL));
     if (!c) return best;
-    if (best === 0) for (const h of c.hollows) if (insideRings(h.rings, x, z)) { best = -h.depth; break; }
+    if (best === g) for (const h of c.hollows) if (insideRings(h.rings, x, z)) { best = g - h.depth; break; }
     for (const p of c.prisms) if (p.top <= y + STEP && p.top > best && insideRings(p.rings, x, z)) best = p.top;
     for (const d of c.decks) {
       const dx = d.bx - d.ax, dz = d.bz - d.az, l2 = dx * dx + dz * dz;
@@ -107,6 +110,12 @@ export class World {
       if (h <= y + 1.1 && h > best) best = h;
     }
     return best;
+  }
+
+  /** What the ground is at a point: 'water', 'road' or 'path'. */
+  kind(x, z) {
+    if (!this.isLand(x, z)) return 'water';
+    return this.#cell(Math.floor(x / CELL), Math.floor(z / CELL))?.hollows.some((h) => h.depth > 0 && insideRings(h.rings, x, z)) ? 'road' : 'path';
   }
 
   /** Push an upright capsule out of walls. Mutates pos {x,y,z}; returns the last wall normal hit, or null. */
@@ -143,9 +152,11 @@ export class World {
   raycast(o, dir, maxDist) {
     let best = null;
     const take = (t, nx, ny, nz) => { if (t >= 0 && t <= maxDist && (!best || t < best.distance)) best = { distance: t, normal: { x: nx, y: ny, z: nz } }; };
-    if (dir.y < 0 && o.y >= 0) {
-      const t = -o.y / dir.y;
-      if (t <= maxDist && this.isLand(o.x + dir.x * t, o.z + dir.z * t)) take(t, 0, 1, 0);
+    for (let t = 0, last = 0; t <= maxDist; last = t, t += 2) { // march down to the hills
+      const above = (q) => o.y + dir.y * q - this.height(o.x + dir.x * q, o.z + dir.z * q);
+      if (above(t) >= 0 || !this.isLand(o.x + dir.x * t, o.z + dir.z * t)) continue;
+      let lo = last, hi = t; for (let k = 0; k < 6; k++) { const m = (lo + hi) / 2; if (above(m) < 0) hi = m; else lo = m; }
+      take(lo, 0, 1, 0); break;
     }
     let i = Math.floor(o.x / CELL), j = Math.floor(o.z / CELL), t = 0;
     const si = Math.sign(dir.x), sj = Math.sign(dir.z);
@@ -180,10 +191,10 @@ export class World {
   openSpot(x, z, clearance = 1.5) {
     for (let r = 0; r < 120; r += 2)
       for (let k = 0; k < Math.max(1, r * 2); k++) {
-        const a = (k / Math.max(1, r * 2)) * Math.PI * 2, p = { x: x + Math.cos(a) * r, y: 0, z: z + Math.sin(a) * r };
+        const a = (k / Math.max(1, r * 2)) * Math.PI * 2, p = { x: x + Math.cos(a) * r, z: z + Math.sin(a) * r }; p.y = this.height(p.x, p.z);
         if (!this.isLand(p.x, p.z) || this.isSolid(p.x, p.z)) continue;
         if (!this.pushOut({ ...p }, clearance, 2)) return p;
       }
-    return { x, y: 0, z };
+    return { x, y: this.height(x, z), z };
   }
 }

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { Shape } from './shape.js';
 import { lit } from './sky.js';
 import { mesh, scatter, rand } from './city.js';
+import { height, frontages } from './ground.js';
 
 const SHOPS = [ // invented names
   ['Barrine Coffee', '#f3ead8', '#2c2119'], ['Waratah Books', '#f7f3e8', '#7c1f1c'], ['Mortlake & Sons', '#d9c08a', '#14181d'], ['Harbour Optical', '#1b2a33', '#e8e6df'],
@@ -45,9 +46,9 @@ function awnings(list, mats, scene) {
       for (const i of [0, 1, 2, 0, 2, 3]) { signs.p.push(...P(...q[i])); signs.n.push(n[0] * side, 0, n[2] * side); signs.uv.push((q[i][0] + 1) / 2, 1 - (row + (1 - q[i][1]) / 2) / SHOPS.length); }
     }
   };
-  for (const a of list) {
-    const [ax, az, bx, bz, ox, oz] = a.map((v) => v / 10);
-    const l = Math.hypot(ox, oz), n = [ox / l, 0, oz / l], d = Math.hypot(bx - ax, bz - az), t = [(bx - ax) / d, 0, (bz - az) / d], y = 3.72;
+  const pieces = list.flatMap((a) => { const [ax, az, bx, bz, ox, oz] = a.map((v) => v / 10); return frontages(ax, az, bx, bz).map(([s0, s1, level]) => [ax + (bx - ax) * s0, az + (bz - az) * s0, ax + (bx - ax) * s1, az + (bz - az) * s1, ox, oz, level]); });
+  for (const [ax, az, bx, bz, ox, oz, level] of pieces) {
+    const l = Math.hypot(ox, oz), n = [ox / l, 0, oz / l], d = Math.hypot(bx - ax, bz - az), t = [(bx - ax) / d, 0, (bz - az) / d], y = level + 3.72;
     const right = n[2] * t[0] - n[0] * t[2] > 0 ? t : t.map((v) => -v); // reading direction seen from the street
     const at = (u, out, h) => [ax + t[0] * u + n[0] * out, h, az + t[2] * u + n[2] * out];
     plain.color('#2b2e31').quad(at(0, 0, y + 0.5), at(d, 0, y + 0.5), at(d, l, y + 0.42), at(0, l, y + 0.42), [0, 1, 0]).quad(at(0, l, y - 0.12), at(d, l, y - 0.12), at(d, l, y + 0.45), at(0, l, y + 0.45), n);
@@ -69,7 +70,8 @@ function awnings(list, mats, scene) {
     }
     for (let u = 0.12; u < d; u += 4.6) { // columns between shopfronts stand proud of the glass
       const p = at(u, 0.08, 0), turn = Math.atan2(n[0], n[2]);
-      s.color('#3d4043').box(p[0], 0, p[2], 0.42, y - 0.1, 0.2, turn).color('#1f2123').box(p[0], 0, p[2], 0.48, 0.32, 0.26, turn);
+      const g = Math.min(level, height(p[0], p[2])) - 0.1;
+      s.color('#3d4043').box(p[0], g, p[2], 0.42, y - 0.1 - g, 0.2, turn).color('#1f2123').box(p[0], g, p[2], 0.48, level + 0.32 - g, 0.26, turn);
     }
   }
   const g = new THREE.BufferGeometry();
@@ -91,7 +93,7 @@ export function dressStreets(data, scene, trees) {
 
   const grate = new Shape().color('#2a2622').flat([[-0.75, -0.75, 0.75, -0.75, 0.75, 0.75, -0.75, 0.75]], 0.012).color('#4a4b4d');
   for (let i = -4; i <= 4; i++) grate.flat([[i * 0.165 - 0.05, -0.72, i * 0.165 + 0.05, -0.72, i * 0.165 + 0.05, 0.72, i * 0.165 - 0.05, 0.72]], 0.02);
-  out.push(...scatter(scene, grate.geometry(), mat, trees.filter((t) => !t.park).map((t) => ({ x: t.x, z: t.z, turn: 0.108 })), { reach: 90, cast: false }));
+  out.push(...scatter(scene, grate.geometry(), mat, trees.filter((t) => !t.park).map((t) => ({ x: t.x, z: t.z, turn: 0.108 })), { reach: 90, cast: false, tilt: true }));
 
   // lamp posts in the City of Sydney's slim style, with fabric banners
   const post = new Shape();
@@ -121,7 +123,7 @@ export function dressStreets(data, scene, trees) {
     const [ax, az, bx, bz] = l.slice(i, i + 4).map((v) => v / 10), d = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / d, uz = (bz - az) / d;
     for (let s = 9; s < d; s += 31) covers.push({ x: ax + ux * s - uz * 2.1, z: az + uz * s + ux * 2.1, y: -0.128, turn: s });
   }
-  out.push(...scatter(scene, cover.geometry(), mat, covers, { reach: 80, cast: false }));
+  out.push(...scatter(scene, cover.geometry(), mat, covers, { reach: 80, cast: false, tilt: true }));
   const spots = (l) => l.map(([x, z]) => ({ x: x / 10, z: z / 10, turn: Math.round(rand(x, z) * 4) * 1.571 + 0.12 }));
   const bench = new Shape(); // timber slats on a steel frame
   for (let i = 0; i < 4; i++) bench.color(i % 2 ? '#7a5a40' : '#86654a').box(0, 0.44, -0.17 + i * 0.125, 1.75, 0.035, 0.1).box(0, 0.54 + i * 0.105, -0.245 - i * 0.02, 1.75, 0.085, 0.03);
@@ -136,7 +138,7 @@ export function dressStreets(data, scene, trees) {
     vertexShader: 'varying vec2 vU; void main() { vU = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.); }',
     fragmentShader: 'varying vec2 vU; void main() { float d = max(0., 1. - length(vU)); gl_FragColor = vec4(vec3(1., .62, .3) * d * d * .55, 1.); }',
   });
-  const glow = scatter(scene, pool, poolMat, lamps.map((l) => ({ x: l.x + Math.sin(l.turn) * 1.4, z: l.z + Math.cos(l.turn) * 1.4, y: 0.04 })), { reach: 420, cast: false });
+  const glow = scatter(scene, pool, poolMat, lamps.map((l) => ({ x: l.x + Math.sin(l.turn) * 1.4, z: l.z + Math.cos(l.turn) * 1.4, y: 0.04 })), { reach: 420, cast: false, tilt: true });
   return {
     culled: [...out, ...glow], glow,
     shops(eye) { for (const t of shops) { const near = Math.hypot(t.at.center.x - eye.x, t.at.center.z - eye.z) < DETAIL; for (const o of t.detail) o.visible = near; t.plain.visible = !near; } },

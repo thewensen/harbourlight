@@ -1,10 +1,12 @@
 """Turn the raw Overture/OpenStreetMap extract into data/city.json for the game.
 
-Usage: python tools/build_city.py <cache_dir> data/city.json   (needs: pyarrow shapely)
+Usage: python tools/build_city.py <cache_dir> data/city.json   (needs: pyarrow shapely numpy Pillow)
+Run tools/build_ground.py first: the baked sky light uses the hills in data/ground.json.
 
 Output coordinates are integer decimetres, x east and z south of ORIGIN.
 Polygons are lists of flat rings [x0,z0,x1,z1,...]: the outline, then any holes.
 """
+import base64
 import heapq
 import json
 import math
@@ -24,6 +26,10 @@ WIDTH = {"motorway": 9, "trunk": 9, "primary": 13, "secondary": 13, "tertiary": 
          "unclassified": 8.5, "living_street": 6, "service": 4.5, "pedestrian": 10}
 DRIVE = set(WIDTH) - {"pedestrian"}
 STOREY = 3.7
+OPEN_AIR = ("roof", "carport", "shelter")  # a cover on posts, not a building
+SMALL = ("service", "shed", "garage", "hut", "kiosk", "toilets", "guardhouse", "greenhouse")
+# wall heights in metres; their roofs and towers are modelled in src/heritage.js
+MODELLED = {"Queen Victoria Building": 22, "Sydney Town Hall": 17, "Sydney General Post Office": 23, "St Andrews Cathedral": 10}
 STONE_NAMES = ("Queen Victoria Building", "Sydney Town Hall", "General Post Office", "Museum", "Cathedral",
                "Church", "Mint", "Customs House", "State Library", "Lands", "Treasury")
 
@@ -73,6 +79,16 @@ def cells(g, size=250):
     return out
 
 
+def slab(g):
+    """Describe a long thin shape as [centre x, centre z, length, width, direction in degrees]."""
+    c = list(g.minimum_rotated_rectangle.exterior.coords)
+    (ax, az), (bx, bz), (cx, cz) = c[:3]
+    l, w = math.dist(c[0], c[1]), math.dist(c[1], c[2])
+    a = math.degrees(math.atan2(bx - ax, bz - az)) if l > w else math.degrees(math.atan2(cx - bx, cz - bz))
+    m = g.minimum_rotated_rectangle.centroid
+    return [dm(m.x), dm(m.y), dm(max(l, w)), dm(min(l, w)), round(a % 180, 1)]
+
+
 def is_area(r):
     return "Polygon" in r["g"].geom_type
 
@@ -94,8 +110,8 @@ def height_of(r, fallback=None):
 
 
 def facade(material, top, r):
-    """0 glass curtain wall, 1 concrete grid, 2 sandstone, 3 brick."""
-    known = {"sandstone": 2, "stone": 2, "brick": 3, "glass": 0, "concrete": 1}
+    """0 glass curtain wall, 1 concrete grid, 2 sandstone, 3 brick, 4 arched sandstone."""
+    known = {"sandstone": 2, "stone": 2, "brick": 3, "glass": 0, "concrete": 1, "arched": 4}
     if material in known:
         return known[material]
     if top > 45:
@@ -108,7 +124,7 @@ def buildings(cache):
     for p in load(cache, "part"):
         if not p["is_underground"]:
             parts[p["building_id"]].append(p)
-    out, marks = [], {}
+    out, marks, covers = [], {}, []
 
     def emit(g, base, top, name=None, material=None):
         for p in polys(g.buffer(0).simplify(0.25)):
@@ -126,12 +142,20 @@ def buildings(cache):
         if name in ("Sydney Opera House", "Sydney Harbour Bridge - South Pylons"):
             marks[name] = g
             continue
-        if b["class"] in ("roof", "carport") or (b["min_height"] or 0) > 2.5:
+        if b["class"] in OPEN_AIR or (b["min_height"] or 0) > 2.5:
+            if b["class"] in OPEN_AIR and 4 < g.area < 500 and not b["level"]:
+                covers.append(g)
             continue  # canopies would block footpaths as solid boxes
+        if name in MODELLED and g.area > 1500:
+            marks[name] = g
+            emit(g, 0, MODELLED[name], name, "arched")
+            continue
         material = b["facade_material"]
-        if name and any(k in name for k in STONE_NAMES):
+        if name == "Strand Arcade":
+            material = "arched"
+        elif name and any(k in name for k in STONE_NAMES):
             material = "sandstone"
-        guess = 3.2 if g.area < 40 else 7 + seeded(g) * (9 if g.area < 900 else 16)
+        guess = 3.2 if g.area < 40 else 3.8 if b["class"] in SMALL or g.area < 80 else 7 + seeded(g) * (9 if g.area < 900 else 16)
         top = height_of(b, guess)
         known = [(p, h) for p in parts.get(b["id"], []) if (h := height_of(p))]
         if not known:
@@ -148,7 +172,7 @@ def buildings(cache):
                 continue  # modelled by hand in the game
             base = p["min_height"] or (p["min_floor"] or 0) * STOREY
             emit(p["g"], base if base < h else 0, h, name if whole else None, p["facade_material"] or material)
-    return out, marks
+    return out, marks, covers
 
 
 def spans(seg):
@@ -257,7 +281,7 @@ def shop_awnings(blds, solid, road, plaza):
     out = []
     for b in blds:
         shape = Polygon(zip(b["r"][0][::2], b["r"][0][1::2]))
-        if b["b"] > 0 or b["t"] < 9 or seeded(shape, 3) < 0.35:
+        if b["b"] > 0 or b["t"] < 9 or (b["s"] == 4 and b["n"] not in ("Queen Victoria Building", "Strand Arcade")) or seeded(shape, 3) < 0.35:
             continue
         pts = [(x / 10, z / 10) for x, z in shape.exterior.coords]
         sign = 1 if shape.exterior.is_ccw else -1
@@ -287,10 +311,11 @@ def skyline(cache):
     return out
 
 
-def sky_visibility(blds, out, cell=2.0):
+def sky_visibility(blds, ground, out, cell=2.0):
     """Bake how much open sky each spot sees, at 1, 25 and 80 m up (red, green, blue)."""
     import numpy as np
     from PIL import Image, ImageDraw, ImageFilter
+    from scipy.ndimage import map_coordinates
 
     w, h = round((x1 - x0) / cell), round((z1 - z0) / cell)
     img = Image.new("F", (w, h), 0)
@@ -298,9 +323,13 @@ def sky_visibility(blds, out, cell=2.0):
     for b in sorted(blds, key=lambda b: b["t"]):
         if b["b"] < 6:
             draw.polygon([((x / 10 - x0) / cell, (z / 10 - z0) / cell) for x, z in zip(b["r"][0][::2], b["r"][0][1::2])], fill=b["t"])
+    g = json.load(open(ground))["core"]
+    hills = np.frombuffer(base64.b64decode(g["d"]), "<i2").reshape(g["h"], g["w"]).astype(np.float32) / 100
+    X, Z = np.meshgrid((x0 + (np.arange(w) + 0.5) * cell - g["x"]) / g["step"], (z0 + (np.arange(h) + 0.5) * cell - g["z"]) / g["step"])
+    hills = map_coordinates(hills, [Z, X], order=1, mode="nearest")
     top = np.asarray(img)
     pad = 90
-    big = np.pad(top, pad, mode="edge")
+    big = np.pad(top + hills, pad, mode="edge")
     layers = []
     for eye in (1, 25, 80):
         seen = np.zeros_like(top)
@@ -310,7 +339,7 @@ def sky_visibility(blds, out, cell=2.0):
             d = 2.0
             while d < pad * cell - 4:
                 i, j = round(math.sin(a) * d / cell), round(math.cos(a) * d / cell)
-                slope = np.maximum(slope, (big[pad + i:pad + i + h, pad + j:pad + j + w] - eye) / d)
+                slope = np.maximum(slope, (big[pad + i:pad + i + h, pad + j:pad + j + w] - hills - eye) / d)
                 d *= 1.16
             seen += 1 / (1 + slope ** 2) / 20
         inside = top > eye  # spread street values under the walls so that facades can sample them
@@ -324,10 +353,15 @@ def sky_visibility(blds, out, cell=2.0):
 
 
 def main(cache, out):
-    blds, marks = buildings(cache)
+    blds, marks, covers = buildings(cache)
     opera, pylons = marks["Sydney Opera House"], marks["Sydney Harbour Bridge - South Pylons"]
     ground, decks = roads(cache, (pylons.centroid.x, pylons.centroid.y))
     segs, uses, nature, infra = (load(cache, n) for n in ("seg", "landuse", "land", "infra"))
+
+    # George Street's light-rail blocks are paved from wall to wall
+    mall = box(-420, -425, 40, 985)
+    ground = [(l, "pedestrian" if n == "George Street" and c == "service" and mall.contains(l) else c, n) for l, c, n in ground]
+    george = unary_union([l for l, _, n in ground if n == "George Street"]).intersection(mall)
 
     near = AREA.buffer(60)
     coast = unary_union([r["g"].buffer(0) for r in load(cache, "farland") if r["subtype"] == "land" and is_area(r)]).intersection(FAR.buffer(100))
@@ -339,7 +373,6 @@ def main(cache, out):
 
     road = unary_union([l.buffer(WIDTH[c] / 2) for l, c, _ in ground if c in DRIVE])
     road = road.buffer(1.5).buffer(-1.5).intersection(land).difference(solid.buffer(1)).simplify(0.2)
-    pave = land.difference(road)
     kerb = road.buffer(0.3).difference(road).intersection(land)
     plaza = unary_union([l.buffer(WIDTH[c] / 2, cap_style="flat") for l, c, _ in ground if c == "pedestrian"]
                         + [r["g"].buffer(0) for r in uses if r["subtype"] == "pedestrian" and is_area(r)])
@@ -347,7 +380,25 @@ def main(cache, out):
     green = [r["g"].buffer(0) for r in uses if r["class"] in ("park", "grass", "garden", "flowerbed", "pitch") and is_area(r)]
     green += [r["g"].buffer(0) for r in nature if r["class"] in ("grass", "grassland", "wood", "forest", "scrub") and is_area(r)]
     paths = unary_union([s["g"].buffer(1.6) for s in segs if s["class"] in ("footway", "path", "steps", "cycleway") and not s["level_rules"]])
-    grass = unary_union(green).intersection(land).difference(unary_union([road.buffer(2.5), plaza, paths])).simplify(0.4)
+    # stops: raised platforms, with the shelters that stand on them
+    rail = unary_union([s["g"] for s in segs if s["class"] == "light_rail"]).intersection(near)
+    platforms = [r for r in infra if r["class"] == "platform" and is_area(r) and dict(r["source_tags"] or []).get("light_rail") == "yes"]
+    stops = [{"n": (r["name"] or "").replace(" Light Rail", ""), "p": rings(r["g"])[0], "s": slab(r["g"])} for r in platforms]
+    apron = unary_union([r["g"] for r in platforms])
+    for s in stops:  # platforms tagged only with a number take the name of the nearest stop
+        if s["n"].isdigit() or not s["n"]:
+            s["n"] = min((o for o in stops if o["n"] and not o["n"].isdigit()), key=lambda o: math.dist(o["s"][:2], s["s"][:2]))["n"]
+    bronze = [slab(g) for g in covers if g.distance(rail) < 7]
+    for s in sorted(stops, key=lambda s: -s["s"][3]):  # every stop has the same canopy, mapped or not
+        if all(math.dist(s["s"][:2], b[:2]) > 60 for b in bronze):
+            bronze.append([*s["s"][:2], 240, min(s["s"][3], 40), s["s"][4]])
+    shelters = [slab(g) for g in covers if g.distance(rail) >= 7 and g.distance(solid) > 0.5 and AREA.contains(g)]
+    bed = rail.buffer(1.45, cap_style="flat").intersection(land).difference(unary_union([road, apron]))
+    granite = unary_union([george, rail.intersection(mall)]).buffer(17, cap_style="flat").intersection(land).difference(unary_union([road.buffer(0.3), bed, apron]))
+    grass = unary_union(green).intersection(land).difference(unary_union([road.buffer(2.5), plaza, paths, granite, bed, apron])).simplify(0.4)
+    # one surface per spot, so that nothing overlaps on the slopes
+    plaza = plaza.difference(unary_union([granite, bed, apron]))
+    pave = land.difference(unary_union([road, kerb, plaza, grass, granite, bed, apron]))
     farpark = unary_union([r["g"].buffer(0) for r in load(cache, "farpark") if r["class"] == "park" and is_area(r)])
 
     streets, lanes, by_name = defaultdict(list), [], defaultdict(list)
@@ -377,6 +428,28 @@ def main(cache, out):
         return [flat([(r["g"].x, r["g"].y)]) for r in rows
                 if r["class"] == cls and r["g"].geom_type == "Point" and (AREA.contains(r["g"]) if anywhere else free(r["g"]))]
 
+    trees = points(nature, "tree")
+    # Zelkova serrata 'Green Vase' at regular intervals (City of Sydney, George Street concept design)
+    zelkovas, taken = [], [Point(x / 10, z / 10) for x, z in trees]
+    clear = unary_union([solid.buffer(3.4), apron.buffer(2.8), bed.buffer(1.8), road.buffer(1)])
+    shapely.prepare(clear)
+    spine = linemerge([l for l in rail.geoms if l.length > 5]) if rail.geom_type != "LineString" else rail
+    for line in getattr(spine, "geoms", [spine]):
+        for k in range(int(line.length // 13)):
+            a, b = line.interpolate(k * 13), line.interpolate(k * 13 + 1)
+            for off in (5.6, -5.6, 7.4, -7.4):
+                p = Point(a.x - (b.y - a.y) * off, a.y + (b.x - a.x) * off)
+                if granite.contains(p) and not clear.contains(p) and all(p.distance(t) > 9 for t in taken[-60:] + taken[:len(trees)]):
+                    taken.append(p)
+                    zelkovas.append([dm(p.x), dm(p.y)])
+
+    parts = [p for p in load(cache, "part")]
+    hall, minster = marks["Queen Victoria Building"], marks["St Andrews Cathedral"]
+    spot = lambda p: [dm(p["g"].centroid.x), dm(p["g"].centroid.y)]
+    cupolas = [spot(p) for p in parts if p["roof_shape"] == "dome" and 25 < p["g"].area < 50 and hall.buffer(2).contains(p["g"].centroid)]
+    spires = [spot(p) for p in parts if 29 < (p["height"] or 0) < 31 and minster.buffer(2).contains(p["g"].centroid)]
+    clock = next(spot(p) for p in parts if p["roof_shape"] == "dome" and marks["Sydney Town Hall"].contains(p["g"].centroid))
+
     tower = marks["Sydney Tower"].centroid
     data = {
         "credit": "Map data (c) OpenStreetMap contributors (ODbL), via Overture Maps Foundation",
@@ -385,14 +458,16 @@ def main(cache, out):
         "land": [rings(p) for p in polys(land)], "pave": cells(pave), "kerbLines": [flat(l.coords) for l in getattr(road.boundary, "geoms", [road.boundary])],
         "road": cells(road), "kerb": cells(kerb), "plaza": cells(plaza), "grass": cells(grass),
         "lanes": lanes, "streets": streets, "routes": [r for ls in by_name.values() for r in joined(ls, 140)],
-        "trams": joined(rails, 60), "trees": points(nature, "tree"), "lamps": street_lamps(ground, free),
+        "trams": joined(rails, 60), "trees": trees, "zelkovas": zelkovas, "stops": stops, "bronze": bronze, "shelters": shelters, "granite": cells(granite), "bed": cells(bed), "lamps": street_lamps(ground, free),
         "benches": points(infra, "bench"), "bins": points(infra, "waste_basket"), "signals": points(infra, "traffic_signals", True),
         "awnings": shop_awnings(blds, solid, road, plaza), "far": skyline(cache),
         "farLand": [rings(p) for p in polys(farland)], "farPark": [rings(p) for p in polys(farpark.intersection(farland).simplify(5))],
         "marks": {"opera": [rings(p)[0] for p in polys(opera)], "tower": [dm(tower.x), dm(tower.y)],
                   "pylons": [[dm(p.centroid.x), dm(p.centroid.y)] for p in polys(pylons)]},
     }
-    sky_visibility(blds, out.replace("data/city.json", "assets/tex/skyvis.png"))
+    data["marks"] |= {"cupolas": cupolas, "spires": spires, "clockTower": clock}
+    data["marks"]["halls"] = {n: slab(marks[n]) for n in MODELLED if n in marks}
+    sky_visibility(blds, out.replace("city.json", "ground.json"), out.replace("data/city.json", "assets/tex/skyvis.png"))
     with open(out, "w") as f:
         json.dump(data, f, separators=(",", ":"))
     for k, v in data.items():

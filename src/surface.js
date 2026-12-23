@@ -1,6 +1,7 @@
 // Photo textures, baked sky light and the shader code shared by walls and ground.
 import * as THREE from 'three';
 import { env } from './sky.js';
+import { setGround } from './ground.js';
 
 const LAYERS = ['asphalt', 'granite', 'sandstone', 'concrete'];
 const load = (file) => new THREE.TextureLoader().loadAsync('./assets/tex/' + file);
@@ -26,6 +27,13 @@ export async function loadSurfaces(bounds) {
   env.uColorMaps.value = color; env.uNormalMaps.value = normal; env.uSkyVis.value = sky; env.uReflect.value = reflect;
   env.uSkyBox.value.set(x0, z0, x1 - x0, z1 - z0);
   return { reflect };
+}
+
+/** Load the hills, for the game and for the shaders. */
+export async function loadGround() {
+  const g = setGround(await (await fetch('./data/ground.json')).json()), t = new THREE.DataTexture(Uint16Array.from(g.d, THREE.DataUtils.toHalfFloat), g.w, g.h, THREE.RedFormat, THREE.HalfFloatType);
+  t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true;
+  env.uGround.value = t; env.uGroundBox.value.set(g.x - g.step / 2, g.z - g.step / 2, g.w * g.step, g.h * g.step);
 }
 
 export const GRAIN = /* glsl */ `
@@ -79,12 +87,14 @@ vec3 mirror(vec3 d, float turn, float blur) {
 }
 
 void facade(inout vec3 col, vec3 n, vec3 view, float vis) {
-  float style = vKind.x, seed = vKind.y, dist = length(vRay);
+  float style = floor(vKind.x + .01), seed = vKind.y, dist = length(vRay);
   vec2 p = vWall, fw = fwidth(vWall);
   if (style > 8.5) { col *= .55 + .7 * texel(p / 4., 3.).g; return; }
-  bool curtain = style < .5, shop = p.y < 4.5;
+  bool arched = style > 3.5; if (arched) style = 2.;
+  bool curtain = style < .5, shop = p.y < 4.5 && fract(vKind.x + .01) < .1; // walls marked .25 have no shopfront
   vec2 cell = curtain ? vec2(1.5, 3.7) : style < 1.5 ? vec2(2.4 + floor(seed * 3.) * .8, 3.7) : style < 2.5 ? vec2(3.1, 4.1) : vec2(2.8, 3.5);
   vec2 frac = curtain ? vec2(.955, .74) : style < 1.5 ? vec2(.8, .58) : style < 2.5 ? vec2(.42, .62) : vec2(.44, .52);
+  if (arched) { cell = vec2(4.2, 6.2); frac = vec2(.6, .8); }
   float recess = curtain ? .07 : style < 1.5 ? .38 : .3;
   vec2 lift = vec2(0.);
   if (shop) { cell = vec2(4.6, 4.5); frac = vec2(.93, .72); recess = .3; lift.y = .42; }
@@ -109,9 +119,16 @@ void facade(inout vec3 col, vec3 n, vec3 view, float vis) {
   // follow the view ray into the window opening, so frames have real thickness
   vec3 T = vec3(-n.z, 0., n.x), v = vec3(dot(view, T), view.y, max(-dot(view, n), .02));
   vec2 at = fract(q) * cell, open = frac * cell;
-  float inside = cover(q.x, frac.x, w.x) * cover(q.y, frac.y, w.y);
+  float inside = cover(q.x, frac.x, w.x) * cover(q.y, frac.y, w.y) * (shop ? step(0., p.y) : 1.); // solid plinth below a shop floor
   vec2 g = at + v.xy / v.z * recess;
   vec2 over = max(-g, g - open);
+  if (arched && !shop) { // semicircular heads with a raised stone ring
+    float R = open.x * .5; vec2 c = vec2(R, open.y - R), a = at - c, b = g - c;
+    float ring = length(a) - R, soft = max(fw.x, .02);
+    if (a.y > 0.) inside *= 1. - smoothstep(-soft, soft, ring);
+    if (b.y > 0. && length(b) > R) over = vec2(length(b) - R, 0.);
+    wall *= 1. + .2 * (smoothstep(.02, .06, ring) - smoothstep(.34, .4, ring)) * step(0., a.y);
+  }
   float reveal = step(0., max(over.x, over.y)) * (1. - far);
   vec3 side = wall * (over.y > over.x ? (g.y < 0. ? .95 : .3) : .55);
 

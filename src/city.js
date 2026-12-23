@@ -6,6 +6,7 @@ import { GRAIN, FACADE } from './surface.js';
 import { dressStreets } from './street.js';
 import { Forest } from './trees.js';
 import { ringArea } from './world.js';
+import { height, slope, drape, frontages } from './ground.js';
 
 const GRID = 250, KERB = 0.14;
 const m = (r) => r.map((v) => v / 10);
@@ -49,6 +50,10 @@ const STREET_TURN = 'mat2(.9942, .1078, -.1078, .9942)'; // the CBD grid leans a
 const GROUND = {
   pave: `vec2 u = ${STREET_TURN} * p / 3.1; col = texel(u, 1.) * 1.5 * (.8 + .45 * noise(p * .22)); float spot = smoothstep(.74, .8, noise(p * 2.6)); col *= 1. - .22 * spot; bump = texelNormal(u, 1., .9); gloss = .55 - .3 * noise(p * .7);`,
   plaza: `vec2 u = ${STREET_TURN} * p / 3.6; col = mix(vec3(dot(texel(u, 1.), vec3(.4))), texel(u, 1.), .4) * vec3(2.5, 2.3, 2.05) * (.8 + .4 * noise(p * .2)); bump = texelNormal(u, 1., .7); gloss = .5;`,
+  granite: `vec2 u = ${STREET_TURN} * p; vec3 t = texel(u / 3., 1.); vec2 g = u / vec2(1.2, .6); g.x += .5 * floor(g.y); vec2 id = floor(g), fw = fwidth(u) / vec2(1.2, .6); // Austral Black granite slabs
+    float slab = cover(g.x, .992, fw.x) * cover(g.y, .985, fw.y); col = (vec3(dot(t, vec3(.33))) * .3 + .045) * vec3(1.02, 1., .99) * (.82 + .36 * hash(id)) * mix(.55, 1., slab) * (.88 + .24 * noise(p * .25)); bump = texelNormal(u / 3., 1., .5); gloss = .7;`,
+  bed: `vec2 u = ${STREET_TURN} * p, g = u / vec2(.3, .15); g.x += .5 * floor(g.y); vec2 fw = fwidth(u) / vec2(.3, .15); // small granite setts between the rails
+    float sett = cover(g.x, .95, fw.x) * cover(g.y, .9, fw.y); col = vec3(.115, .115, .122) * (.75 + .5 * hash(floor(g))) * mix(.6, 1., sett) * (.85 + .3 * noise(p * .3)); gloss = .5;`,
   road: 'vec2 u = p / 5.; vec3 a = texel(u, 0.), b = texel(u * .37 + .3, 0.); col = mix(a, b, .4) * (.95 + .6 * noise(p * .16)); col *= 1. - .28 * smoothstep(.62, .7, noise(p * .09 + 40.)); bump = texelNormal(u * 1.7, 0., 1.6); gloss = .3;',
   grass: 'float n = noise(p * .12), f = noise(p * 5.) * .35 + noise(p * 17.) * .35 + noise(p * 43.) * .3; col *= (.3 + .3 * n + .4 * f) * mix(vec3(1.), vec3(1.25, 1.05, .9), smoothstep(.55, .8, noise(p * .35))); col.r *= 1. + .25 * noise(p * .05);',
   kerb: 'float joint = cover(dot(p, vec2(.107, .994)) / 1.2, .985, fwidth(p.y) / 1.2); col *= (.7 + .3 * joint) * (.65 + .5 * noise(p * 1.1) + .15 * noise(p * 9.)); gloss = .3;',
@@ -56,7 +61,6 @@ const GROUND = {
 
 function groundMaterial(kind, color) {
   const mat = new THREE.MeshLambertMaterial({ color });
-  if (kind === 'grass' || kind === 'plaza' || kind === 'kerb') { mat.depthTest = false; mat.depthWrite = false; }
   return lit(mat, 'ground-' + kind, (s) => {
     s.fragmentShader = s.fragmentShader.replace('void main() {', `${GRAIN}\nfloat gloss = 0.;\nvoid main() {`)
       .replace('#include <color_fragment>', `{ vec2 p = vRay.xz + cameraPosition.xz; vec3 col = diffuseColor.rgb; ${GROUND[kind]} diffuseColor.rgb = col; bump = mix(bump, vec3(0., 0., 1.), smoothstep(15., 90., length(vRay))); }`)
@@ -95,11 +99,10 @@ export function mesh(shape, material, scene, { order = 0, cast = false, receive 
 }
 
 function addGround(data, world, scene) {
-  const layers = [
-    ['road', 'road', '#ffffff', -7], ['pave', 'pave', '#ffffff', -6], ['grass', 'grass', '#5f7a35', -5], ['plaza', 'plaza', '#ffffff', -4],
-    ['kerb', 'kerb', '#74726e', -2],
+  const layers = [ // they tile the land without overlapping, so they can share the hills
+    ['road', 'road', '#ffffff'], ['pave', 'pave', '#ffffff'], ['grass', 'grass', '#5f7a35'], ['plaza', 'plaza', '#ffffff'], ['kerb', 'kerb', '#74726e'], ['granite', 'granite', '#ffffff'], ['bed', 'bed', '#ffffff'],
   ];
-  for (const [key, kind, color, order] of layers) {
+  for (const [key, kind, color] of layers) {
     const mat = groundMaterial(kind, color), tiles = new Map();
     for (const rings of data[key]) {
       const r = metres(rings), id = Math.floor(r[0][0] / GRID / 2) + ',' + Math.floor(r[0][1] / GRID / 2);
@@ -107,21 +110,24 @@ function addGround(data, world, scene) {
       tiles.get(id).flat(r, key === 'road' ? -KERB : 0);
       if (key === 'road') world.addHollow(r, KERB);
     }
-    for (const t of tiles.values()) mesh(t, mat, scene, { order });
+    for (const t of tiles.values()) mesh(drape(t), mat, scene, { order: -6 });
   }
+  const under = new Shape().color('#55544f'); // shows through hairline gaps
+  for (const rings of data.land) under.flat(metres(rings), -0.4);
+  mesh(drape(under, { tol: 0.15 }), lit(new THREE.MeshLambertMaterial({ vertexColors: true })), scene, { order: -5.8 });
   const quay = new Shape().color('#8f7a5e');
   for (const rings of data.land) { const r = metres(rings); world.addLand(r); quay.walls(r, -5, 0, ringArea); }
-  mesh(quay, lit(new THREE.MeshLambertMaterial({ vertexColors: true })), scene, { order: -6 });
+  mesh(drape(quay), lit(new THREE.MeshLambertMaterial({ vertexColors: true })), scene, { order: -6 });
 
   const kerbs = new Shape().color('#6e6c68');
   for (const line of data.kerbLines) for (let i = 0; i + 3 < line.length; i += 2) {
     const [ax, az, bx, bz] = line.slice(i, i + 4).map((v) => v / 10);
     if (Math.hypot(bx - ax, bz - az) > 0.02) kerbs.quad([ax, -KERB, az], [bx, -KERB, bz], [bx, 0, bz], [ax, 0, az]);
   }
-  mesh(kerbs, lit(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })), scene, { order: -5.5 });
+  mesh(drape(kerbs), lit(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })), scene, { order: -5.5 });
 
   // broken centre lines
-  const paint = new Shape(), road = 0.01 - KERB;
+  const paint = new Shape(), road = 0.03 - KERB;
   for (const l of data.lanes) {
     let carry = 0;
     for (let i = 0; i + 3 < l.length; i += 2) {
@@ -136,10 +142,10 @@ function addGround(data, world, scene) {
   }
   for (const l of data.trams) for (let i = 0; i + 3 < l.length; i += 2) { // light-rail tracks
     const ax = l[i] / 10, az = l[i + 1] / 10, bx = l[i + 2] / 10, bz = l[i + 3] / 10, d = Math.hypot(bx - ax, bz - az), nx = -(bz - az) / d, nz = (bx - ax) / d;
-    paint.color('#5a5a5e');
-    for (const o of [-0.72, 0.72]) paint.quad([ax + nx * (o - 0.06), 0, az + nz * (o - 0.06)], [ax + nx * (o + 0.06), 0, az + nz * (o + 0.06)], [bx + nx * (o + 0.06), 0, bz + nz * (o + 0.06)], [bx + nx * (o - 0.06), 0, bz + nz * (o - 0.06)], [0, 1, 0]);
+    paint.color('#83868a');
+    for (const o of [-0.72, 0.72]) paint.quad([ax + nx * (o - 0.06), 0.03, az + nz * (o - 0.06)], [ax + nx * (o + 0.06), 0.03, az + nz * (o + 0.06)], [bx + nx * (o + 0.06), 0.03, bz + nz * (o + 0.06)], [bx + nx * (o - 0.06), 0.03, bz + nz * (o - 0.06)], [0, 1, 0]);
   }
-  mesh(paint, lit(new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 })), scene, { order: -1 });
+  mesh(drape(paint, { tol: 0.015 }), lit(new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -20 })), scene, { order: -1 });
 
   const water = new THREE.Mesh(new THREE.PlaneGeometry(14000, 14000).rotateX(-Math.PI / 2), waterMaterial());
   water.position.y = -1.6; water.renderOrder = -8;
@@ -148,26 +154,40 @@ function addGround(data, world, scene) {
 
 function addBuildings(data, world, scene) {
   const chunks = new Map(), material = facadeMaterial();
+  world.roofs = {};
   for (const b of data.buildings) {
-    const rings = metres(b.r), [x, z] = rings[0], seed = rand(x, z), tints = TINTS[b.s];
-    world.addPrism(rings, b.b, b.t);
+    const rings = metres(b.r), [x, z] = rings[0], seed = rand(x, z), tints = TINTS[b.s === 4 ? 2 : b.s], outer = rings[0];
+    let lo = Infinity, hi = -Infinity, mean = 0;
+    for (let i = 0; i < outer.length; i += 2) for (const t of [0, 0.5]) { const h = height(outer[i] + (outer[(i + 2) % outer.length] - outer[i]) * t, outer[i + 1] + (outer[(i + 3) % outer.length] - outer[i + 1]) * t); lo = Math.min(lo, h); hi = Math.max(hi, h); mean += h / outer.length; }
+    const raised = b.b > 0, top = Math.max(mean + b.t, hi + Math.min(b.t, 4)), base = raised ? mean + b.b : lo - 1.5, small = b.t < 6;
+    world.addPrism(rings, base, top);
     const id = Math.floor(x / GRID) + ',' + Math.floor(z / GRID);
     if (!chunks.has(id)) chunks.set(id, new Shape(4));
-    const s = chunks.get(id).color(tints[Math.floor(seed * tints.length)], 0.88 + rand(x, z, 2) * 0.24);
+    const s = chunks.get(id).color(tints[Math.floor(seed * tints.length)], 0.88 + rand(x, z, 2) * 0.24), above = hi + 4.5;
     rings.forEach((ring, k) => {
-      const r = wound(ring, k > 0), sign = 1;
+      const r = wound(ring, k > 0);
       let run = 0;
       for (let i = 0; i < r.length; i += 2) {
         const ax = r[i], az = r[i + 1], bx = r[(i + 2) % r.length], bz = r[(i + 3) % r.length], d = Math.hypot(bx - ax, bz - az);
         if (d < 0.05) continue;
-        const info = (u, v) => [u, v, b.s, seed];
-        s.quad([ax, b.b, az], [bx, b.b, bz], [bx, b.t, bz], [ax, b.t, az], [((bz - az) / d) * sign, 0, (-(bx - ax) / d) * sign],
-          [info(run, b.b), info(run + d, b.b), info(run + d, b.t), info(run, b.t)]);
+        const n = [(bz - az) / d, 0, -(bx - ax) / d], wall = (t0, t1, y0, y1, zero, plain) => { // zero: where this stretch counts its storeys from
+          if (y1 - y0 < 0.02) return;
+          const P = (t, y) => [ax + (bx - ax) * t, y, az + (bz - az) * t], I = (t, y) => [run + d * t, y - zero, b.s + (plain ? 0.25 : 0), seed];
+          s.quad(P(t0, y0), P(t1, y0), P(t1, y1), P(t0, y1), n, [I(t0, y0), I(t1, y0), I(t1, y1), I(t0, y1)]);
+        };
+        if (raised) wall(0, 1, base, top, mean, true);
+        else if (b.s === 4 && b.n !== 'Queen Victoria Building' && b.n !== 'Strand Arcade') { wall(0, 1, base, hi, hi - 20, true); wall(0, 1, hi, top, hi - 6.2, true); } // no shops
+        else if (small) wall(0, 1, base, top, mean - 4.5, true);
+        else {
+          for (const [t0, t1, level] of frontages(ax, az, bx, bz)) { wall(t0, t1, base, Math.min(top, level + 4.5), level); wall(t0, t1, level + 4.5, Math.min(top, above), hi, true); }
+          wall(0, 1, above, top, hi, true);
+        }
         run += d;
       }
     });
+    if (b.n in data.marks.halls && b.s === 4) { world.roofs[b.n] = top; continue; } // roofed by hand
     s.color(b.s === 3 ? '#8a5f4c' : '#8b8a86', 0.8 + seed * 0.35);
-    s.flat(rings, b.t, [x, z, 9, seed]);
+    s.flat(rings, top, [x, z, 9, seed]);
     const area = Math.abs(ringArea(rings[0]));
     if (b.t > 22 && area > 250 && rings.length === 1) { // plant room, inset from the edge
       let cx = 0, cz = 0; const r = rings[0], n = r.length / 2;
@@ -175,9 +195,9 @@ function addBuildings(data, world, scene) {
       const inner = [r.map((v, i) => (i % 2 ? cz : cx) + (v - (i % 2 ? cz : cx)) * 0.5)], h = 3 + seed * 4;
       const before = s.p.length / 3;
       s.color('#77787a', 0.8 + seed * 0.4);
-      const save = s.infoSize; s.infoSize = 0; s.walls(inner, b.t, b.t + h, ringArea); s.infoSize = save;
+      const save = s.infoSize; s.infoSize = 0; s.walls(inner, top, top + h, ringArea); s.infoSize = save;
       for (let i = before; i < s.p.length / 3; i++) s.info.push(s.p[i * 3] + s.p[i * 3 + 2], s.p[i * 3 + 1], 9, seed);
-      s.flat(inner, b.t + h, [x, z, 9, seed]);
+      s.flat(inner, top + h, [x, z, 9, seed]);
     }
   }
   for (const s of chunks.values()) mesh(s, material, scene, { cast: true });
@@ -186,22 +206,28 @@ function addBuildings(data, world, scene) {
   for (const b of data.far) {
     const r = wound(m(b.r), false), seed = rand(r[0], r[1]), style = b.t > 45 ? (seed < 0.5 ? 0 : 1) : seed < 0.5 ? 3 : 1;
     far.color(TINTS[style][Math.floor(seed * 5)]);
-    const sign = 1;
+    const sign = 1, g = height(r[0], r[1]);
     for (let i = 0; i < 8; i += 2) {
       const ax = r[i], az = r[i + 1], bx = r[(i + 2) % 8], bz = r[(i + 3) % 8], d = Math.hypot(bx - ax, bz - az);
-      far.quad([ax, 0, az], [bx, 0, bz], [bx, b.t, bz], [ax, b.t, az], [((bz - az) / d) * sign, 0, (-(bx - ax) / d) * sign],
-        [[0, 5, style, seed], [d, 5, style, seed], [d, 5 + b.t, style, seed], [0, 5 + b.t, style, seed]]);
+      far.quad([ax, g - 8, az], [bx, g - 8, bz], [bx, g + b.t, bz], [ax, g + b.t, az], [((bz - az) / d) * sign, 0, (-(bx - ax) / d) * sign],
+        [[0, -3, style + 0.25, seed], [d, -3, style + 0.25, seed], [d, 5 + b.t, style + 0.25, seed], [0, 5 + b.t, style + 0.25, seed]]);
     }
-    far.color(seed < 0.6 ? '#9a5a42' : '#8b8a86').flat([r], b.t, [0, 0, 9, seed]);
+    far.color(seed < 0.6 ? '#9a5a42' : '#8b8a86').flat([r], g + b.t, [0, 0, 9, seed]);
   }
   mesh(far, material, scene, { receive: false });
   const shore = new Shape();
   shore.color('#8d8a7c'); for (const r of data.farLand) shore.flat(metres(r), -0.02);
   shore.color('#6b5c48'); for (const r of data.farLand) shore.walls(metres(r), -4, 0, ringArea);
-  mesh(shore, lit(new THREE.MeshLambertMaterial({ vertexColors: true })), scene, { order: -7, receive: false });
+  mesh(drape(shore, { tol: 1.2, longest: 400 }), lit(new THREE.MeshLambertMaterial({ vertexColors: true })), scene, { order: -7, receive: false });
   const parks = new Shape().color('#4e6b36');
-  for (const r of data.farPark) parks.flat(metres(r), -0.02);
-  mesh(parks, lit(new THREE.MeshLambertMaterial({ vertexColors: true, depthTest: false, depthWrite: false })), scene, { order: -6.5, receive: false });
+  for (const r of data.farPark) parks.flat(metres(r), 0.6);
+  mesh(drape(parks, { tol: 0.6, longest: 400 }), lit(new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -40 })), scene, { order: -6.5, receive: false });
+}
+
+/** Raised roads start from the ground; by bridge height they no longer follow it. */
+function deckHeight(x, z, up) {
+  const g = height(x, z), k = Math.min(1, Math.max(0, (up - 10) / 42)), y = up + g * (1 - k * k * (3 - 2 * k));
+  return up > 0.3 ? Math.max(y, g + Math.min(up, 1)) : y;
 }
 
 function addDecks(data, world, scene) {
@@ -211,7 +237,7 @@ function addDecks(data, world, scene) {
     for (let i = 0; i + 5 < p.length; i += 3) {
       const [ax, az, ay, bx, bz, by] = p.slice(i, i + 6).map((v) => v / 10), d = Math.hypot(bx - ax, bz - az);
       if (d < 0.1) continue;
-      const nx = (-(bz - az) / d) * (w / 2), nz = ((bx - ax) / d) * (w / 2), y0 = ay + 0.05, y1 = by + 0.05;
+      const nx = (-(bz - az) / d) * (w / 2), nz = ((bx - ax) / d) * (w / 2), y0 = deckHeight(ax, az, ay) + 0.05, y1 = deckHeight(bx, bz, by) + 0.05;
       world.addDeck(ax, y0, az, bx, y1, bz, w);
       const L0 = [ax + nx, az + nz], R0 = [ax - nx, az - nz], L1 = [bx + nx, bz + nz], R1 = [bx - nx, bz - nz], v = (q, y) => [q[0], y, q[1]];
       s.color('#54555a').quad(v(L0, y0), v(R0, y0), v(R1, y1), v(L1, y1), [0, 1, 0]);
@@ -220,24 +246,27 @@ function addDecks(data, world, scene) {
       s.quad(v(L0, y0 - 1.1), v(L1, y1 - 1.1), v(L1, y1 + 0.15), v(L0, y0 + 0.15), o);
       s.quad(v(R0, y0 - 1.1), v(R1, y1 - 1.1), v(R1, y1 + 0.15), v(R0, y0 + 0.15), q);
       since += d;
-      if (ay > 4.5 && since > 28) { posts.push([ax, ay, az, Math.atan2(nx, nz)]); since = 0; }
+      if (ay > 4.5 && since > 28) { posts.push([ax, y0, az, Math.atan2(nx, nz), height(ax, az) - 1]); since = 0; }
     }
   }
-  for (const [x, y, z, a] of posts) s.color('#a8a296').box(x, 0, z, 1.4, y - 1, 2.6, a);
+  for (const [x, y, z, a, g] of posts) s.color('#a8a296').box(x, g, z, 1.4, y - 1 - g, 2.6, a);
   mesh(s, lit(new THREE.MeshLambertMaterial({ vertexColors: true })), scene, { cast: true });
 }
 
 // ---------- instanced street furniture ----------
 
-/** Instances in 125 m tiles. With `track`, each source item learns its [mesh, index] so it can be changed later. */
-export function scatter(scene, geometry, material, spots, { reach = 420, cast = true, track, source } = {}) {
+/** Instances in 125 m tiles, standing on the ground. With `track`, each source item learns its [mesh, index] so it can be changed later. */
+export function scatter(scene, geometry, material, spots, { reach = 420, cast = true, track, source, tilt = false } = {}) {
+  const up = new THREE.Vector3(0, 1, 0), turn = new THREE.Quaternion();
   const tiles = new Map(), o = new THREE.Object3D(), tint = new THREE.Color();
   spots.forEach((s, n) => { const id = Math.floor(s.x / 125) + ',' + Math.floor(s.z / 125); (tiles.get(id) ?? tiles.set(id, []).get(id)).push([s, n]); });
   const out = [];
   for (const list of tiles.values()) {
     const im = new THREE.InstancedMesh(geometry, material, list.length);
     list.forEach(([s, n], i) => {
-      o.position.set(s.x, s.y ?? 0, s.z); o.rotation.y = s.turn ?? 0; o.scale.setScalar(s.size ?? 1); if (s.wide) { o.scale.x *= s.wide; o.scale.z *= s.wide; } o.updateMatrix();
+      o.position.set(s.x, (s.y ?? 0) + height(s.x, s.z), s.z); o.rotation.set(0, s.turn ?? 0, 0);
+      if (tilt) o.quaternion.premultiply(turn.setFromUnitVectors(up, new THREE.Vector3(...slope(s.x, s.z)))); // lie flat on the hill
+      o.scale.setScalar(s.size ?? 1); if (s.wide) { o.scale.x *= s.wide; o.scale.z *= s.wide; } o.updateMatrix();
       if (track) source[n][track] = [im, i];
       im.setMatrixAt(i, o.matrix);
       if (s.tint) im.setColorAt(i, tint.set(s.tint));

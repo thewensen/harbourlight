@@ -74,7 +74,7 @@ export class People {
   /** Somewhere a pedestrian would walk: land, clear of walls, and not on the road. */
   free(x, z, r = 0.45) {
     const w = this.world;
-    for (const [a, b] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) if (w.isSolid(x + a, z + b) || w.floorAt(x + a, z + b, 0.2) !== 0) return false;
+    for (const [a, b] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) if (w.isSolid(x + a, z + b) || w.kind(x + a, z + b) !== 'path') return false;
     return true;
   }
 
@@ -103,7 +103,7 @@ export class People {
       const diff = Math.atan2(Math.sin(p.turn - p.heading), Math.cos(p.turn - p.heading)); p.heading += diff * Math.min(1, dt * 3.5);
       const nx = p.x + Math.sin(p.heading) * p.v * dt, nz = p.z + Math.cos(p.heading) * p.v * dt;
       if (this.free(nx, nz, 0.25)) { p.x = nx; p.z = nz; p.stuck = 0; } else { p.stuck += dt; p.v *= 0.8; if (p.stuck > 0.4) { p.turn = p.heading + 2 + Math.random() * 2; p.stuck = 0; } }
-      if (d < 0.75 && Math.abs(hero.y) < 1.6) { const k = (0.75 - d) / (d || 1), x = p.x + dx * k, z = p.z + dz * k; if (this.free(x, z, 0.2)) { p.x = x; p.z = z; } } // make room for the player
+      if (d < 0.75 && Math.abs(hero.y - this.world.height(hero.x, hero.z)) < 1.6) { const k = (0.75 - d) / (d || 1), x = p.x + dx * k, z = p.z + dz * k; if (this.free(x, z, 0.2)) { p.x = x; p.z = z; } } // make room for the player
       p.phase += p.v * dt * 4.35 / p.size;
     });
     this.fresh = false;
@@ -136,7 +136,7 @@ export class People {
       const d = Math.hypot(p.x - eye.x, p.z - eye.z);
       if (d > REACH * 1.2) continue;
       const pair = this.kinds[p.kind], m = d < CLOSE && pair[0].count < pair[0].max ? pair[0] : pair[1], i = m.count++, g = m.geometry.attributes;
-      o.position.set(p.x, 0, p.z); o.rotation.y = p.heading; o.scale.setScalar(p.size); o.updateMatrix(); m.setMatrixAt(i, o.matrix);
+      o.position.set(p.x, this.world.height(p.x, p.z), p.z); o.rotation.y = p.heading; o.scale.setScalar(p.size); o.updateMatrix(); m.setMatrixAt(i, o.matrix);
       g.stride.setXY(i, p.phase, Math.min(1, p.v / 1.1));
       for (const n of ['cTop', 'cBottom', 'cSkin', 'cHair']) g[n].setXYZ(i, p[n].r, p[n].g, p[n].b);
     }

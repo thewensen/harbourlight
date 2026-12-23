@@ -11,19 +11,22 @@ export const TIMES = {
 export const env = {
   uSun: { value: new THREE.Vector3(0, 1, 0) }, uSunColor: { value: c('#fff') }, uZenith: { value: c('#fff') }, uHorizon: { value: c('#fff') },
   uHaze: { value: 0.0004 }, uNight: { value: 0 }, uTime: { value: 0 },
-  uColorMaps: { value: null }, uNormalMaps: { value: null }, uSkyVis: { value: null }, uReflect: { value: null }, uSkyBox: { value: new THREE.Vector4(0, 0, 1, 1) }, uBounce: { value: c('#fff') },
+  uColorMaps: { value: null }, uNormalMaps: { value: null }, uSkyVis: { value: null }, uGround: { value: null }, uGroundBox: { value: new THREE.Vector4(0, 0, 1, 1) }, uReflect: { value: null }, uSkyBox: { value: new THREE.Vector4(0, 0, 1, 1) }, uBounce: { value: c('#fff') },
 };
 
 export const SKY_GLSL = /* glsl */ `
 uniform vec3 uSun, uSunColor, uZenith, uHorizon;
 uniform float uHaze, uNight, uTime;
 uniform sampler2D uSkyVis, uReflect; uniform vec4 uSkyBox; uniform vec3 uBounce;
+uniform sampler2D uGround; uniform vec4 uGroundBox;
+/** Height of the hill under a point. */
+float groundAt(vec2 p) { return texture2D(uGround, (p - uGroundBox.xy) / uGroundBox.zw).r; }
 /** Baked share of open sky at a point: narrow streets get less light than rooftops. */
 float skyVisible(vec3 p, vec3 n) {
   vec2 uv = (p.xz + n.xz * 3. - uSkyBox.xy) / uSkyBox.zw;
   if (any(greaterThan(abs(uv - .5), vec2(.5)))) return 1.;
   vec3 v = texture2D(uSkyVis, uv).rgb;
-  float y = max(p.y, 0.);
+  float y = max(p.y - groundAt(p.xz), 0.);
   return y < 25. ? mix(v.r, v.g, y / 25.) : mix(mix(v.g, v.b, min((y - 25.) / 55., 1.)), 1., smoothstep(80., 200., y));
 }
 vec3 skyColor(vec3 d) {
@@ -71,7 +74,7 @@ export function lit(material, key = 'plain', edit = null) {
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vRay; varying float vHazeY;\n${SKY_GLSL}`);
     s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       { vec3 wn = inverseTransformDirection(normal, viewMatrix); float vis = skyVisible(vRay + cameraPosition, wn);
-        reflectedLight.indirectDiffuse = reflectedLight.indirectDiffuse * vis + (uBounce * (1. - vis) + uNight * vec3(1.5, .92, .5) * exp(-max(vHazeY, 0.) / 9.)) * BRDF_Lambert(diffuseColor.rgb);
+        reflectedLight.indirectDiffuse = reflectedLight.indirectDiffuse * vis + (uBounce * (1. - vis) + uNight * vec3(1.5, .92, .5) * exp(-max(vHazeY - groundAt(vRay.xz + cameraPosition.xz), 0.) / 9.)) * BRDF_Lambert(diffuseColor.rgb);
         reflectedLight.indirectSpecular *= mix(.35, 1., vis); }`);
     edit?.(s);
   };

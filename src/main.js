@@ -2,8 +2,10 @@ import * as THREE from 'three';
 import { World } from './world.js';
 import { buildCity } from './city.js';
 import { buildLandmarks } from './landmarks.js';
+import { buildHeritage } from './heritage.js';
 import { Sky, env } from './sky.js';
-import { loadSurfaces } from './surface.js';
+import { height } from './ground.js';
+import { loadGround, loadSurfaces } from './surface.js';
 import { Hero, loadHero } from './hero.js';
 import { Input } from './input.js';
 import { Follow } from './camera.js';
@@ -16,16 +18,17 @@ const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('view
 renderer.toneMapping = THREE.CustomToneMapping;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
-const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.25, 7000), world = new World();
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.25, 7000), world = new World(height);
 const $ = (id) => document.getElementById(id), stage = (t) => { $('stage').textContent = t; };
 stage('Loading the map');
 const data = await (await fetch('./data/city.json')).json();
 stage('Loading textures');
-const { reflect } = await loadSurfaces(data.bounds);
+const [{ reflect }] = await Promise.all([loadSurfaces(data.bounds), loadGround()]);
 stage('Raising the buildings');
 await new Promise((r) => setTimeout(r, 30));
 const sky = new Sky(scene), city = buildCity(data, world, scene);
 buildLandmarks(data, world, scene);
+buildHeritage(data, world, scene);
 const traffic = new Traffic(data, world, scene), people = new People(await (await fetch('./assets/people.json')).json(), data, world, scene);
 const hero = new Hero(world, scene, await loadHero(renderer, reflect));
 sky.set('golden', renderer);
@@ -38,7 +41,7 @@ let playing = false, last = 0, tick = 0;
 
 function put(x, z, y = 0, heading = 3.03) {
   const p = y ? { x, y, z } : world.openSpot(x, z);
-  hero.place(p.x, y ? world.floorAt(x, z, y) : Math.max(0, world.floorAt(p.x, p.z, 0.3)), p.z, heading); follow.snap(hero); traffic.fresh = people.fresh = true;
+  hero.place(p.x, y ? world.floorAt(x, z, y) : world.floorAt(p.x, p.z, p.y + 0.3), p.z, heading); follow.snap(hero); traffic.fresh = people.fresh = true;
 }
 function travel([, x, z, y]) { put(x, z, y); showMap(false); if (matchMedia('(pointer: fine)').matches) input.capture(); }
 function showMap(open) {
@@ -107,7 +110,7 @@ window.shot = (o) => {
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h, false); camera.aspect = w / h; camera.fov = o.fov ?? 62; camera.updateProjectionMatrix();
   sky.set(o.time ?? 'golden', renderer);
-  if (o.hero) { hero.place(...o.hero); hero.grounded = true; const wish = new THREE.Vector3(Math.sin(o.hero[3]), 0, Math.cos(o.hero[3])).multiplyScalar(o.still ? 0 : 1); for (let i = 0; i < (o.frames ?? 60); i++) hero.update(1 / 60, wish, true, false, false); }
+  if (o.hero) { hero.place(o.hero[0], o.hero[1] + (o.hero[1] < 40 ? height(o.hero[0], o.hero[2]) : 0), ...o.hero.slice(2)); hero.grounded = true; const wish = new THREE.Vector3(Math.sin(o.hero[3]), 0, Math.cos(o.hero[3])).multiplyScalar(o.still ? 0 : 1); for (let i = 0; i < (o.frames ?? 60); i++) hero.update(1 / 60, wish, true, false, false); }
   camera.position.set(...o.eye); camera.lookAt(...o.look);
   if (o.near) { const [side, up, front] = o.near, f = new THREE.Vector3(Math.sin(hero.heading), 0, Math.cos(hero.heading)), a = hero.pos.clone(); camera.position.set(a.x + f.x * front + f.z * side, a.y + up, a.z + f.z * front - f.x * side); camera.lookAt(a.x, a.y + (o.aim ?? 1.1), a.z); }
   if (o.behind) { const f = new THREE.Vector3(Math.sin(hero.heading), 0, Math.cos(hero.heading)); camera.position.copy(hero.pos).addScaledVector(f, -o.behind).add(new THREE.Vector3(f.z * -0.7, o.up ?? 1.9, f.x * 0.7)); camera.lookAt(hero.pos.x + f.x * 20, hero.pos.y + (o.lookUp ?? 4), hero.pos.z + f.z * 20); }
@@ -118,4 +121,4 @@ window.shot = (o) => {
   renderer.render(scene, camera);
   return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, hero: hero.pos.toArray(), url: renderer.domElement.toDataURL('image/jpeg', 0.92) };
 };
-window.game = { traffic, people, world, hero, input, follow, step, draw, put, map, quality, data, PLACES }; window.ready = true;
+window.game = { scene, traffic, people, world, hero, input, follow, step, draw, put, map, quality, data, PLACES }; window.ready = true;

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { Shape } from './shape.js';
 import { lit } from './sky.js';
 import { rand, scatter } from './city.js';
+import { height } from './ground.js';
 
 const NEAR = 62, MOST = 90; // metres and number of detailed trees
 
@@ -27,8 +28,8 @@ function leafTexture() {
   return t;
 }
 
-/** One plane tree: `cards` leaf clusters of about `leaf` metres on a trunk with `sides` sides. */
-function treeParts(cards, leaf, sides) {
+/** One plane tree, or an upright vase-shaped zelkova: `cards` leaf clusters of about `leaf` metres on a trunk with `sides` sides. */
+function treeParts(cards, leaf, sides, vase = false) {
   const wood = new Shape(), leaves = { p: [], n: [], uv: [], c: [] };
   let seed = 11; const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const limb = (a, b, ra, rb) => {
@@ -43,16 +44,17 @@ function treeParts(cards, leaf, sides) {
       wood.n.splice(-18, 18, ...smooth);
     }
   };
-  const V = (x, y, z) => new THREE.Vector3(x, y, z), fork = V(0.1, 3.3, 0.05), crown = V(0, 6.4, 0);
-  limb(V(0, -0.1, 0), V(0.05, 1.6, 0), 0.21, 0.165); limb(V(0.05, 1.6, 0), fork, 0.165, 0.14);
+  const V = (x, y, z) => new THREE.Vector3(x, y, z), fork = vase ? V(0.05, 2.5, 0) : V(0.1, 3.3, 0.05), crown = vase ? V(0, 7.6, 0) : V(0, 6.4, 0);
+  const thick = vase ? 0.7 : 1; limb(V(0, -0.1, 0), V(0.05, 1.6, 0), 0.21 * thick, 0.165 * thick); limb(V(0.05, 1.6, 0), fork, 0.165 * thick, 0.14 * thick);
   for (let i = 0; i < 7; i++) {
-    const a = i * 0.9 + r() * 0.5, tip = V(Math.cos(a) * (1.3 + r()), 5.2 + r() * 2.2, Math.sin(a) * (1.3 + r()));
+    const a = i * 0.9 + r() * 0.5, tip = V(Math.cos(a) * (1.3 + r()), (vase ? 7 : 5.2) + r() * 2.2, Math.sin(a) * (1.3 + r()));
     const mid = fork.clone().lerp(tip, 0.5).add(V(0, 0.25, 0));
     limb(fork, mid, 0.09, 0.055); limb(mid, tip, 0.055, 0.02);
   }
   for (let i = 0; i < cards; i++) {
     const a = r() * 6.283, z = r() * 2 - 1, q = Math.sqrt(1 - z * z), depth = 0.5 + 0.5 * Math.cbrt(r()), lump = 1 + 0.16 * Math.sin(a * 3 + z * 5);
-    const o = V(Math.cos(a) * q * 2.75, z * 2.35, Math.sin(a) * q * 2.75).multiplyScalar(depth * lump), n = o.clone().normalize().add(V(0, 0.35, 0)).normalize();
+    const o = V(Math.cos(a) * q * 2.75, z * 2.35, Math.sin(a) * q * 2.75).multiplyScalar(depth * lump); if (vase) { const up = (o.y / 2.35 + 1) / 2; o.y *= 1.62; o.x *= 0.42 + 0.78 * up; o.z *= 0.42 + 0.78 * up; } // narrow below, spreading above
+    const n = o.clone().normalize().add(V(0, 0.35, 0)).normalize();
     const face = n.clone().add(V(r() - 0.5, r() - 0.5, r() - 0.5).multiplyScalar(2)).normalize(), u = V(r() - 0.5, r() - 0.5, r() - 0.5).cross(face).normalize(), v = face.clone().cross(u), s = leaf * (1 + r() * 0.56);
     const at = (x, y) => crown.clone().add(o).addScaledVector(u, x * s).addScaledVector(v, y * s).toArray();
     const shade = (0.42 + 0.58 * depth ** 3) * (0.75 + 0.25 * z) * (0.85 + r() * 0.3);
@@ -79,19 +81,26 @@ export class Forest {
       const tint = k > 0.955 ? '#b9a0e8' : (park ? ['#b9cfa4', '#d9e6c4', '#a8c294', '#e6e2b8'] : ['#ffffff', '#e9f2d8', '#f3ecd0', '#d6e6c0'])[Math.floor(k * 4.18) % 4]; // a few jacarandas
       return { x, z, park, size, wide: park ? 1.1 + rand(x, z, 3) * 0.3 : 1, turn: rand(x, z) * 6.28, tint, near: false };
     });
-    const far = treeParts(84, 1.0, 5), near = treeParts(430, 0.5, 12);
-    this.culled = [far.wood, far.leaves].flatMap((g, i) => scatter(scene, g, i ? leaf : wood, i ? this.trees : this.trees.map(({ tint, ...t }) => t), { reach: i ? 1000 : 420, track: i ? 'leaves' : 'wood', source: this.trees }));
-    this.near = [near.wood, near.leaves].map((g, i) => {
-      const o = new THREE.InstancedMesh(g, i ? leaf : wood, MOST);
-      if (i) o.setColorAt(0, new THREE.Color());
-      o.castShadow = o.receiveShadow = true; o.frustumCulled = false; o.count = 0; scene.add(o); return o;
-    });
+    for (const [X, Z] of data.zelkovas) {
+      const x = X / 10, z = Z / 10; world.addPost(x, z, 0.2, 3);
+      this.trees.push({ x, z, vase: true, size: 0.86 + rand(x, z, 1) * 0.12, wide: 1, turn: rand(x, z) * 6.28, tint: ['#eef6d6', '#dcebc2', '#f4f4d2'][Math.floor(rand(x, z, 2) * 3)], near: false });
+    }
+    this.culled = []; this.near = [];
+    for (const vase of [false, true]) {
+      const list = this.trees.filter((t) => !!t.vase === vase), far = treeParts(84, 1.0, 5, vase), near = treeParts(430, 0.5, 12, vase);
+      [far.wood, far.leaves].forEach((g, i) => this.culled.push(...scatter(scene, g, i ? leaf : wood, i ? list : list.map(({ tint, ...t }) => t), { reach: i ? 1000 : 420, track: i ? 'leaves' : 'wood', source: list })));
+      this.near.push(...[near.wood, near.leaves].map((g, i) => {
+        const o = new THREE.InstancedMesh(g, i ? leaf : wood, MOST);
+        if (i) o.setColorAt(0, new THREE.Color());
+        o.castShadow = o.receiveShadow = true; o.frustumCulled = false; o.count = 0; scene.add(o); return o;
+      }));
+    }
     this.o = new THREE.Object3D(); this.tint = new THREE.Color();
   }
 
   #matrix(t, hidden) {
     const { o } = this, s = hidden ? 0 : t.size;
-    o.position.set(t.x, 0, t.z); o.rotation.y = t.turn; o.scale.set(s * t.wide, s, s * t.wide); o.updateMatrix(); return o.matrix;
+    o.position.set(t.x, height(t.x, t.z), t.z); o.rotation.y = t.turn; o.scale.set(s * t.wide, s, s * t.wide); o.updateMatrix(); return o.matrix;
   }
 
   /** Use the detailed model for the closest trees only. */
@@ -102,10 +111,11 @@ export class Forest {
     for (const t of close) if (!t.near) { t.near = true; changed = true; for (const [m, i] of [t.leaves, t.wood]) { m.setMatrixAt(i, this.#matrix(t, true)); m.instanceMatrix.needsUpdate = true; } }
     if (!changed) return;
     this.shown = close;
-    this.near.forEach((m, k) => {
-      m.count = close.length;
-      close.forEach((t, i) => { m.setMatrixAt(i, this.#matrix(t)); if (k) m.setColorAt(i, this.tint.set(t.tint)); });
-      m.instanceMatrix.needsUpdate = true; if (k) m.instanceColor.needsUpdate = true;
+    this.near.forEach((m, k) => { // wood then leaves, for each kind of tree
+      const list = close.filter((t) => !!t.vase === k > 1);
+      m.count = list.length; m.visible = list.length > 0;
+      list.forEach((t, i) => { m.setMatrixAt(i, this.#matrix(t)); if (k % 2) m.setColorAt(i, this.tint.set(t.tint)); });
+      m.instanceMatrix.needsUpdate = true; if (k % 2) m.instanceColor.needsUpdate = true;
     });
   }
 }

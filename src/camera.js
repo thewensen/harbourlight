@@ -23,7 +23,7 @@ export class Follow {
     const want = 3.9 + run * 1.1, hit = this.world.raycast(head, this.dir, want + 0.35), room = hit ? Math.max(0.35, hit.distance - 0.35) : want;
     this.dist = room < this.dist ? room : this.dist + (room - this.dist) * (1 - Math.exp(-4 * dt));
     this.camera.position.copy(head).addScaledVector(this.dir, this.dist);
-    this.camera.position.y = Math.max(this.camera.position.y, -0.6);
+    this.camera.position.y = Math.max(this.camera.position.y, this.world.isLand(this.camera.position.x, this.camera.position.z) ? this.world.height(this.camera.position.x, this.camera.position.z) + 0.25 : -0.6);
     this.camera.lookAt(this.camera.position.x - this.dir.x, this.camera.position.y - this.dir.y, this.camera.position.z - this.dir.z);
     const fov = (innerWidth < innerHeight ? 74 : 60) + run * 6;
     if (Math.abs(fov - this.camera.fov) > 0.05) { this.camera.fov += (fov - this.camera.fov) * (1 - Math.exp(-5 * dt)); this.camera.updateProjectionMatrix(); }
