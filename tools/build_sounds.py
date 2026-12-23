@@ -30,7 +30,7 @@ LOOPS = {
     'air': ([('fans/Air_Vent.wav', 14.0, 9.0, 'highpass=f=110')], 1.0),
     'reel': ([(f'mech/Cable_Coiler_{n}.wav', a, l, 'highpass=f=250,lowpass=f=5000') for n, a, l in ((2, 0.03, 0.72), (3, 0.05, 0.72), (4, 0.18, 1.0), (5, 0.03, 0.66))], 0.08),
     'park': ([('wind8/park_ambience_birds.wav', 140.0, 15.0, 'highpass=f=350,lowpass=f=9000')], 2.0),
-    'street': ([('street/StreetAmbience__2_.ogg', 1.5, 13.0, 'highpass=f=110,lowpass=f=4000')], 2.0),
+    'street': ([('road/gatve.ogg', 35.0, 13.0, 'highpass=f=110,lowpass=f=3500')], 2.0),
 }
 
 

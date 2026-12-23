@@ -26,6 +26,9 @@ button:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
 .keys b { color: var(--ink); }
 #credit { font-size: 12px; color: var(--dim); }
 #credit a { color: inherit; }
+#credit summary { cursor: pointer; width: max-content; padding: 6px 0; text-decoration: underline; }
+#credit details[open] { max-height: 38vh; overflow: auto; max-width: 46em; }
+#credit details p { margin: 0 0 6px; max-width: none; }
 .hud { display: none; }
 .playing .hud { display: block; }
 .playing #title { display: none; }
@@ -97,6 +100,7 @@ button:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
   .playing #swing { display: block; position: fixed; right: calc(100px + max(28px, env(safe-area-inset-right))); bottom: calc(24px + env(safe-area-inset-bottom)); width: 84px; height: 84px; border-radius: 50%; background: var(--glass); border: 2px solid #ffc266a6; font-weight: 650; user-select: none; -webkit-user-select: none; touch-action: none; }
   #jump.held, #swing.held { background: #f4f1ea4d; }
   #minimap { width: 104px; height: 104px; }
+  #street { width: 104px; margin-left: auto; font-size: 14px; line-height: 1.2; overflow-wrap: break-word; }
   #time, #jobs, #sound { position: absolute; right: 116px; top: 0; margin: 0; padding: 10px 14px; }
   #jobs { top: 50px; }
   #sound { top: 100px; }
@@ -134,7 +138,15 @@ button:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
   <div class="keys touch"><span><b>Left thumb</b> move, push further to run</span><span><b>Right thumb</b> look</span><span><b>Hold Swing</b> to grapple, let go on the way up</span><span><b>Slide up from Swing</b> to winch up</span><span><b>Jobs</b> for courier runs</span><span><b>Tap the small map</b> to travel</span></div>
   <div id="stage" role="status">Loading</div>
   <button id="play" hidden>Play</button>
-  <div id="credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> · Hills © <a href="https://doi.org/10.4225/25/5652419862E23" target="_blank" rel="noopener">Geoscience Australia</a>, CC BY 4.0</div>
+  <div id="credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> · Hills © <a href="https://doi.org/10.4225/25/5652419862E23" target="_blank" rel="noopener">Geoscience Australia</a>, CC BY 4.0
+    <details><summary>All credits</summary>
+      <p><b>Map</b> OpenStreetMap contributors, <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL</a>, via Overture Maps Foundation. Some heights are estimated.</p>
+      <p><b>Hills</b> © Commonwealth of Australia (Geoscience Australia) 2015, 5 metre LiDAR elevation model, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. Resampled and smoothed.</p>
+      <p><b>People</b> MakeHuman, CC0. <b>Surfaces</b> Poly Haven and ambientCG, CC0.</p>
+      <p><b>Sounds</b> OwlishMedia, Ben Burnes, Thimras, IgnasD, Ezwa and qubodup, Meta Open Sound piano, all CC0.</p>
+      <p><b>Code</b> <a href="https://threejs.org" target="_blank" rel="noopener">Three.js</a>, <a href="./vendor/three-LICENSE" target="_blank" rel="noopener">MIT</a>.</p>
+      <p>Shop names are invented. No business or landmark shown is connected with the game.</p>
+    </details></div>
 </main>
 <script type="module" src="./src/main.js"></script>
 </body>
