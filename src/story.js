@@ -72,7 +72,7 @@ export class Story {
   }
 
   async begin(c) {
-    this.jobs.drop(); this.jobs.close(); if (c.rival) { this.jobs.say('Finding Juno', ''); try { this.runs ??= await (await fetch('./data/races.json')).json(); this.rival ??= new Rival(this.world, this.scene, await this.ui.rival()); } catch (e) { console.warn(e); this.jobs.say('Juno could not load', 'Check your connection and try again'); return; } }
+    this.jobs.drop(); this.jobs.close(); if (c.rival) { this.jobs.say('Finding Juno', ''); try { this.runs ??= await (await fetch(stamped('./data/races.json'))).json(); this.rival ??= new Rival(this.world, this.scene, await this.ui.rival()); } catch (e) { console.warn(e); this.jobs.say('Juno could not load', 'Check your connection and try again'); return; } }
     this.jobs.begin(c); this.bring(c.from); if (c.rival) this.rival.load(this.runs[c.rival]); this.talk(c.before);
   }
   /** Set the player down a few steps from where a chapter starts, facing it. */

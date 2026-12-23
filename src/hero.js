@@ -2,6 +2,7 @@
 // Movement is velocity based and keeps full momentum in the air, so swings chain into each other.
 import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
+import { clone } from '../vendor/SkeletonUtils.js';
 import { lit } from './sky.js';
 import { Grapple } from './grapple.js';
 import { Pose } from './pose.js';
@@ -16,7 +17,7 @@ const ease = (a, b, rate, dt) => a + (b - a) * (1 - Math.exp(-rate * dt));
 export async function loadHero(renderer, reflect) {
   const gltf = await new GLTFLoader().loadAsync('./assets/hero/hero.glb'), pmrem = new THREE.PMREMGenerator(renderer);
   reflect.mapping = THREE.EquirectangularReflectionMapping;
-  const envMap = pmrem.fromEquirectangular(reflect).texture;
+  const envMap = pmrem.fromEquirectangular(reflect).texture; pmrem.dispose();
   gltf.scene.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = o.receiveShadow = true; o.frustumCulled = false;
@@ -27,6 +28,11 @@ export async function loadHero(renderer, reflect) {
     }));
   });
   return gltf.scene;
+}
+
+/** A second figure with the same body and textures. Only the jacket is its own. */
+export function twin({ root, rest }) {
+  const other = clone(root); other.traverse((o) => { if (o.isBone && rest[o.name]) o.position.copy(rest[o.name]); if (o.isMesh && o.material.name === 'hoodie') { const m = o.material.clone(); m.onBeforeCompile = o.material.onBeforeCompile; m.customProgramCacheKey = o.material.customProgramCacheKey; o.material = m; } }); return other;
 }
 
 export class Hero {

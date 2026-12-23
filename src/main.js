@@ -15,7 +15,7 @@ import { tile } from './shape.js';
 import { Sky, env } from './sky.js';
 import { height, steep } from './ground.js';
 import { loadGround, loadSurfaces } from './surface.js';
-import { Hero, loadHero } from './hero.js';
+import { Hero, loadHero, twin } from './hero.js';
 import { Input } from './input.js';
 import { Follow } from './camera.js';
 import { Quality } from './quality.js';
@@ -23,9 +23,11 @@ import { Traffic } from './traffic.js';
 import { People } from './people.js';
 import { CityMap, PLACES } from './map.js';
 import { Jobs } from './jobs.js';
+import { slimAll, upload } from './lean.js';
 import { Story } from './story.js';
 import { Sound } from './sound.js';
 
+THREE.DefaultLoadingManager.setURLModifier(stamped); // see tools/stamp.py
 const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('view'), antialias: true, powerPreference: 'high-performance' });
 renderer.toneMapping = THREE.CustomToneMapping;
 renderer.shadowMap.enabled = true;
@@ -33,24 +35,27 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.25, 7000), world = new World(height, steep);
 const $ = (id) => document.getElementById(id), stage = (t) => { $('stage').textContent = t; };
 stage('Loading the map');
-const data = await (await fetch('./data/city.json')).json();
+const data = await (await fetch(stamped('./data/city.json'))).json();
 stage('Loading textures');
 const [{ reflect }] = await Promise.all([loadSurfaces(data.bounds), loadGround()]);
 stage('Raising the buildings');
 await new Promise((r) => setTimeout(r, 30));
-const sky = new Sky(scene), city = buildCity(data, world, scene);
+const sky = new Sky(scene), city = buildCity(data, world, scene), shrink = async () => { tile(scene); await slimAll(scene); }; // as each part is built, so the full-size meshes never pile up
+await shrink();
 buildLandmarks(data, world, scene);
 buildHeritage(data, world, scene);
 buildMacquarie(world, scene);
 buildRocks(data, world, scene);
+await shrink();
 buildCivic(data, world, scene);
 buildDarling(data, world, scene);
+await shrink();
 buildCentral(data, world, scene);
 buildChinatown(data, world, scene);
 buildPlaces(data, world, scene);
 buildRails(data, world, scene);
-tile(scene);
-const traffic = new Traffic(data, world, scene), people = new People(await (await fetch('./assets/people.json')).json(), data, world, scene);
+await shrink();
+const traffic = new Traffic(data, world, scene), people = new People(await (await fetch(stamped('./assets/people.json'))).json(), data, world, scene);
 for (const o of scene.children) if (o.isMesh && !o.children.length) { o.updateMatrix(); o.matrixAutoUpdate = false; } // the city never moves, and traffic and people place their own copies
 const hero = new Hero(world, scene, await loadHero(renderer, reflect));
 sky.set('golden', renderer);
@@ -67,15 +72,8 @@ const jobs = new Jobs(world, scene, hero, {
   chime: (...notes) => sound.chime(...notes),
   pause: (open) => { sound.pause(open); input.enabled = playing && !open; input.release(); if (open) document.exitPointerLock?.(); else if (matchMedia('(pointer: fine)').matches) input.capture(); },
 });
-const story = new Story(jobs, world, scene, { put, pause: jobs.ui.pause, rival: () => loadHero(renderer, reflect) });
+const story = new Story(jobs, world, scene, { put, pause: jobs.ui.pause, rival: async () => twin(hero) });
 let playing = false, last = 0, tick = 0;
-
-/** Draw the whole city once into a corner, so all of it is on the graphics chip before play. Otherwise each part goes up the first time it is seen, and frames stall: 11 MB at once from the tower deck. */
-function warm() {
-  const seen = []; scene.traverse((o) => { if (o.isMesh || o.isPoints || o.isLine) { seen.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; } });
-  renderer.setViewport(0, 0, 8, 8); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); renderer.setViewport(0, 0, innerWidth, innerHeight);
-  for (const [o, visible, culled] of seen) { o.visible = visible; o.frustumCulled = culled; }
-}
 
 function put(x, z, y = 0, heading = 3.03) {
   const p = y ? { x, y, z } : world.openSpot(x, z);
@@ -145,6 +143,8 @@ function play() {
   sound.start(); showSound(); $('view').focus(); requestAnimationFrame(loop);
 }
 $('play').addEventListener('click', play);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && playing) mend(); }); // a phone may throw things out while the page is hidden
+$('view').addEventListener('webglcontextrestored', () => location.reload());
 $('time').addEventListener('click', nextTime);
 $('minimap').addEventListener('click', () => showMap(true));
 $('jobs').addEventListener('click', () => jobs.sheet());
@@ -156,7 +156,7 @@ addEventListener('resize', () => { quality.apply(camera); if (!playing) draw(); 
 
 put(56, -28); setTime('golden'); quality.apply(camera); follow.pitch = 0.02; follow.update(0.1, hero, { x: 0, y: 0 }); hero.update(0.016, new THREE.Vector3(), false, false, false);
 stage('Preparing the light');
-await renderer.compileAsync(scene, camera); warm();
+await renderer.compileAsync(scene, camera); const mend = await upload(renderer, scene, camera, env, quality.phone); // all of it goes up before play, or frames stall when a part is first seen
 renderer.shadowMap.needsUpdate = true; draw();
 $('stage').hidden = true; $('play').hidden = false; $('play').focus();
 

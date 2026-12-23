@@ -75,7 +75,7 @@ export class Shape {
 /** Cut city-wide meshes into squares, so the graphics chip skips the parts that are out of view. */
 export function tile(scene, size = 550) {
   for (const o of [...scene.children]) {
-    const g = o.geometry; if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || o.children.length || !o.frustumCulled || !g.attributes.position) continue;
+    const g = o.geometry; if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || o.children.length || !o.frustumCulled || !g.attributes.position || g.attributes.normal?.isInterleavedBufferAttribute) continue; // the last of these: already done
     if (!g.boundingSphere) g.computeBoundingSphere();
     const p = g.attributes.position, n = (g.index ? g.index.count : p.count) / 3; if (n < 1500 || g.boundingSphere.radius < size) continue;
     const squares = new Map(), at = (t, c) => (g.index ? g.index.getX(t * 3 + c) : t * 3 + c);

@@ -1,4 +1,4 @@
-// Plays the game in headless Chromium: node tests/play.cjs   (needs Playwright; writes screenshots to the folder in argv[2], if given; argv[3] = desktop, traffic, swing, jobs, story, solid, cliffs, moves, sound, pacing or phone runs just that part)
+// Plays the game in headless Chromium: node tests/play.cjs   (needs Playwright; writes screenshots to the folder in argv[2], if given; argv[3] = desktop, traffic, swing, jobs, story, solid, cliffs, moves, sound, pacing, phone or memory runs just that part)
 const { chromium, devices } = require('playwright'), fs = require('fs'), http = require('http'), path = require('path');
 const root = path.join(__dirname, '..'), out = process.argv[2], types = { '.js': 'text/javascript', '.html': 'text/html', '.json': 'application/json' };
 let failures = 0;
@@ -7,15 +7,15 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
 (async () => {
   const server = http.createServer((q, r) => { const u = decodeURI(q.url.split('?')[0]), f = path.join(root, u === '/' ? 'index.html' : u); fs.readFile(f, (e, d) => { r.writeHead(e ? 404 : 200, { 'content-type': types[path.extname(f)] || 'application/octet-stream' }); r.end(d); }); }).listen(0);
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), url = `http://localhost:${server.address().port}/`;
-  const open = async (options) => {
+  const open = async (options, query = '') => {
     const page = await (await browser.newContext(options)).newPage(); page.errors = [];
     page.on('console', (m) => { if (m.type() === 'error' && !/favicon/.test(m.location().url)) page.errors.push(m.text()); }); page.on('pageerror', (e) => page.errors.push(e.stack));
-    await page.goto(url); await page.waitForFunction('window.ready', null, { timeout: 60000 });
+    await page.goto(url + query); await page.waitForFunction('window.ready', null, { timeout: 60000 });
     if (out) await page.screenshot({ path: `${out}/title-${options.viewport.width}.jpg` });
     return page;
   };
   const only = process.argv[3];
-  for (const [name, run] of [['desktop', desktop], ['traffic', trafficTest], ['swing', swingTest], ['jobs', jobsTest], ['story', storyTest], ['solid', solidTest], ['cliffs', cliffsTest], ['moves', movesTest], ['sound', soundTest], ['pacing', pacingTest], ['phone', phoneTest]]) if (!only || only === name) await run();
+  for (const [name, run] of [['desktop', desktop], ['traffic', trafficTest], ['swing', swingTest], ['jobs', jobsTest], ['story', storyTest], ['solid', solidTest], ['cliffs', cliffsTest], ['moves', movesTest], ['sound', soundTest], ['pacing', pacingTest], ['phone', phoneTest], ['memory', memoryTest]]) if (!only || only === name) await run();
   await browser.close(); server.close(); process.exit(failures ? 1 : 0);
 
   async function desktop() {
@@ -134,6 +134,24 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
   check('a long fall ends in a safe landing', r.drop[0] && Math.abs(r.drop[1]) < 0.5, JSON.stringify(r.drop)); check('no page errors', !page.errors.length, page.errors.join('\n')); await page.close();
   }
 
+  // an iPhone closes the page when it asks for too much: count what goes to the graphics chip
+  async function memoryTest() {
+  const c = await browser.newContext({ ...devices['iPhone 13'], defaultBrowserType: undefined }), page = await c.newPage(), errors = []; page.on('pageerror', (e) => errors.push(e.stack));
+  await page.addInitScript(() => {
+    const P = WebGL2RenderingContext.prototype, used = window.used = { textures: 0, meshes: 0 }, wrap = (n, f) => { const o = P[n]; P[n] = function (...a) { f(...a); return o.apply(this, a); }; }, size = { 34842: 8, 33321: 1, 33325: 2, 34836: 16 };
+    wrap('texStorage2D', (t, l, f, w, h) => { for (let i = 0; i < l; i++) used.textures += Math.max(1, w >> i) * Math.max(1, h >> i) * (size[f] ?? 4); }); wrap('texStorage3D', (t, l, f, w, h, d) => { for (let i = 0; i < l; i++) used.textures += Math.max(1, w >> i) * Math.max(1, h >> i) * d * (size[f] ?? 4); });
+    wrap('texImage2D', (...a) => { if (a.length === 9 && !a[8]) used.textures += a[3] * a[4] * (size[a[2]] ?? 4); }); wrap('bufferData', (t, d) => { used.meshes += typeof d === 'number' ? d : d.byteLength; });
+  });
+  await page.goto(url); await page.waitForFunction('window.ready', null, { timeout: 90000 }); const mb = await page.evaluate(() => { window.requestAnimationFrame = () => 0; return [used.textures, used.meshes].map((v) => Math.round(v / 1e6)); });
+  check('a phone is asked for under 290 MB of graphics memory', mb[0] + mb[1] < 290, `textures ${mb[0]} MB, meshes ${mb[1]} MB`);
+  const r = await page.evaluate(async () => {
+    const { heal } = await import(stamped('./src/lean.js').replace('./src', new URL('./src', location.href).href)), R = game.quality.renderer, gl = R.getContext(), set = new Set(); game.scene.traverse((o) => { for (const m of [o.material].flat()) if (m?.map?.generateMipmaps) set.add(m.map); }); const list = [...set], first = heal(R, list); while (gl.getError());
+    for (const t of list) { gl.bindTexture(gl.TEXTURE_2D, R.properties.get(t).__webglTexture); for (let l = 1, w = t.image.width >> 1, h = t.image.height >> 1; w || h; l++, w >>= 1, h >>= 1) gl.texSubImage2D(gl.TEXTURE_2D, l, 0, 0, Math.max(1, w), Math.max(1, h), gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(Math.max(1, w) * Math.max(1, h) * 4)); }
+    R.state.reset(); const wiped = gl.getError(), mended = heal(R, list), left = heal(R, list); return [first, list.length, wiped, mended, left, gl.getError()];
+  });
+  check('textures that lost their smaller copies are mended', r[0] === 0 && r[1] > 8 && r[3] === r[1] && r[4] === 0 && !r[5], JSON.stringify(r)); check('no memory errors', !errors.length, errors.join('\n')); await c.close();
+  }
+
   // every chapter from its button on the job sheet to its last line of talk
   async function storyTest() {
   const page = await open({ viewport: { width: 1280, height: 720 } }); await page.addScriptTag({ path: path.join(__dirname, 'pilot.js') });
@@ -184,7 +202,7 @@ R.climb = []; for (const [x, z, yaw] of [[-56, -120, 3.1], [-205, 420, 0], [60, 
   }
 
   async function solidTest() {
-  const page = await open({ viewport: { width: 640, height: 360 } }); await page.evaluate(() => { window.requestAnimationFrame = () => 0; });
+  const page = await open({ viewport: { width: 640, height: 360 } }, '?keep'); await page.evaluate(() => { window.requestAnimationFrame = () => 0; });
   const audit = await page.evaluate(fs.readFileSync(path.join(__dirname, 'audit.js'), 'utf8'));
   check('what you see on the roofs is what you stand on', audit.ghost < 600 /* slivers along roof edges, in 5.5 million square metres */, JSON.stringify(audit)); check('rails lie on the ground along the whole line', audit.rails.n > 300 && audit.rails.low > -0.01, JSON.stringify(audit.rails));
   const r = await page.evaluate(() => {
