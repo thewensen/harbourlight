@@ -71,3 +71,29 @@ export class Shape {
     return g;
   }
 }
+
+/** Cut city-wide meshes into squares, so the graphics chip skips the parts that are out of view. */
+export function tile(scene, size = 550) {
+  for (const o of [...scene.children]) {
+    const g = o.geometry; if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || o.children.length || !o.frustumCulled || !g.attributes.position) continue;
+    if (!g.boundingSphere) g.computeBoundingSphere();
+    const p = g.attributes.position, n = (g.index ? g.index.count : p.count) / 3; if (n < 1500 || g.boundingSphere.radius < size) continue;
+    const squares = new Map(), at = (t, c) => (g.index ? g.index.getX(t * 3 + c) : t * 3 + c);
+    for (let t = 0; t < n; t++) {
+      const x = (p.getX(at(t, 0)) + p.getX(at(t, 1)) + p.getX(at(t, 2))) / 3, z = (p.getZ(at(t, 0)) + p.getZ(at(t, 1)) + p.getZ(at(t, 2))) / 3, id = Math.floor(x / size) + ',' + Math.floor(z / size);
+      (squares.get(id) ?? squares.set(id, []).get(id)).push(t);
+    }
+    if (squares.size < 2 || n / squares.size < 100) continue; // too thinly spread to be worth it
+    for (const list of squares.values()) {
+      const part = new THREE.BufferGeometry();
+      for (const [name, a] of Object.entries(g.attributes)) {
+        const out = new a.array.constructor(list.length * 3 * a.itemSize); let k = 0;
+        for (const t of list) for (let c = 0; c < 3; c++) { const v = at(t, c) * a.itemSize; for (let i = 0; i < a.itemSize; i++) out[k++] = a.array[v + i]; }
+        part.setAttribute(name, new THREE.BufferAttribute(out, a.itemSize, a.normalized));
+      }
+      const m = new THREE.Mesh(part, o.material); m.name = o.name; m.renderOrder = o.renderOrder; m.castShadow = o.castShadow; m.receiveShadow = o.receiveShadow; m.matrixAutoUpdate = false; m.matrix.copy(o.matrix); m.position.copy(o.position);
+      scene.add(m);
+    }
+    scene.remove(o); g.dispose();
+  }
+}

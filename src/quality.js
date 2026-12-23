@@ -4,6 +4,7 @@ const LEVELS = [{ scale: 0.5, shadow: 4 }, { scale: 0.62, shadow: 3 }, { scale: 
 export class Quality {
   constructor(renderer) {
     this.renderer = renderer; this.level = 4; this.frames = 0; this.spent = 0; this.good = 0; this.fps = 0; this.tick = 0;
+    this.phone = matchMedia('(pointer: coarse)').matches; // shadows move at half rate there, which leaves room for a sharper picture
     this.failed = {}; // when each level last proved too slow
     renderer.shadowMap.autoUpdate = false;
   }
@@ -19,7 +20,7 @@ export class Quality {
 
   /** Call once a frame with the real time it took, in seconds. */
   frame(dt, camera) {
-    this.renderer.shadowMap.needsUpdate = this.tick++ % LEVELS[this.level].shadow === 0;
+    this.renderer.shadowMap.needsUpdate = this.tick++ % Math.max(this.phone ? 2 : 1, LEVELS[this.level].shadow) === 0;
     if (dt > 0.5) return; // tab was in the background
     this.frames++; this.spent += dt;
     if (this.spent < 1) return;

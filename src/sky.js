@@ -95,7 +95,7 @@ export class Sky {
     scene.add(this.sun, this.sun.target, this.fill);
 
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false, depthTest: false, uniforms: env,
+      side: THREE.BackSide, depthWrite: false, uniforms: env,
       vertexShader: 'varying vec3 vDir; void main() { vDir = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.); gl_Position = p.xyww; }',
       fragmentShader: `varying vec3 vDir;\n${SKY_GLSL}
       void main() {
@@ -116,7 +116,7 @@ export class Sky {
         #include <colorspace_fragment>
       }`,
     }));
-    this.dome.renderOrder = -10;
+    this.dome.renderOrder = 30; // last, so clouds are only worked out where the sky shows
     this.dome.frustumCulled = false;
     scene.add(this.dome);
   }

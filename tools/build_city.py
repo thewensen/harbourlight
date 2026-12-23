@@ -17,6 +17,7 @@ import pyarrow.parquet as pq
 import shapely
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import linemerge, substring, unary_union
+from shapely.strtree import STRtree
 
 ORIGIN = (151.2093, -33.8675)  # Martin Place
 KX = 111320 * math.cos(math.radians(ORIGIN[1]))
@@ -206,7 +207,27 @@ def buildings(cache):
                 continue  # modelled by hand in the game
             base = p["min_height"] or (p["min_floor"] or 0) * STOREY
             emit(p["g"], base if base < h else 0, h, name if whole else None, p["facade_material"] or material, colour, known_as.get("p"))
+    settle(out)
     return out, marks, covers
+
+
+def settle(rows):
+    """Upper storeys are sometimes mapped without what holds them up. Carry the block below up to meet them, or the storeys down to the ground."""
+    shapes = [Polygon(pts[0], pts[1:]).buffer(0) for pts in ([[(r[i] / 10, r[i + 1] / 10) for i in range(0, len(r), 2)] for r in row["r"]] for row in rows)]
+    tree = STRtree(shapes)
+    for i, row in enumerate(rows):
+        if row["b"] <= 0:
+            continue
+        near = [j for j in tree.query(shapes[i]) if j != i and rows[j]["b"] < row["b"]]
+        held = unary_union([shapes[j] for j in near if rows[j]["t"] >= row["b"] - 1.5]).intersection(shapes[i]).area
+        if held > 0.1 * shapes[i].area:
+            continue  # resting on something; a real overhang or bridge keeps its gap
+        below = [j for j in near if rows[j]["b"] == 0 and shapes[j].intersection(shapes[i]).area > 0.9 * shapes[i].area]
+        print("unsupported:", row.get("n"), shapes[i].centroid.coords[0], row["b"], row["t"], "raised the block below" if below else "brought down to the ground")
+        if below:
+            rows[below[0]]["t"] = row["b"]
+        else:
+            row["b"] = 0
 
 
 def spans(seg):
