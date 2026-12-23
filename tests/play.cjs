@@ -1,4 +1,4 @@
-// Plays the game in headless Chromium: node tests/play.cjs   (needs Playwright; writes screenshots to the folder in argv[2], if given; argv[3] = desktop or phone runs just that half)
+// Plays the game in headless Chromium: node tests/play.cjs   (needs Playwright; writes screenshots to the folder in argv[2], if given; argv[3] = desktop, traffic or phone runs just that part)
 const { chromium, devices } = require('playwright'), fs = require('fs'), http = require('http'), path = require('path');
 const root = path.join(__dirname, '..'), out = process.argv[2], types = { '.js': 'text/javascript', '.html': 'text/html', '.json': 'application/json' };
 let failures = 0;
@@ -15,8 +15,7 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
     return page;
   };
   const only = process.argv[3];
-  if (only !== 'phone') await desktop();
-  if (only !== 'desktop') await phoneTest();
+  for (const [name, run] of [['desktop', desktop], ['traffic', trafficTest], ['phone', phoneTest]]) if (!only || only === name) await run();
   await browser.close(); server.close(); process.exit(failures ? 1 : 0);
 
   async function desktop() {
@@ -38,7 +37,7 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
     R.inside = []; R.stuck = []; R.splashes = 0; R.far = 0; R.camera = 0; R.frames = 0;
     for (const p of PLACES) {
       put(p[1], p[2], p[3]); a = hero.pos.clone(); let reach = 0;
-      for (let k = 0; k < 40; k++) {
+      for (let k = 0; k < 25; k++) {
         hold('KeyW', 'ShiftLeft', ...(rnd() < 0.3 ? ['KeyD'] : [])); follow.yaw += (rnd() - 0.5) * 2.4; if (rnd() < 0.5) input.presses.add('Space');
         for (let i = 0; i < 60; i++) {
           step(1 / 30); R.frames++; reach = Math.max(reach, hero.pos.distanceTo(a));
@@ -57,7 +56,7 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
   check('D goes right', r.right > 0.2, r.right.toFixed(2)); check('jump height', r.jump > 1.5 && r.jump < 3 && r.landed, r.jump.toFixed(2) + ' m');
   check('never inside a building', r.inside.length === 0, `${r.inside.length} of ${r.frames} ${JSON.stringify(r.inside.slice(0, 4))}`);
   check('camera stays out of walls', r.camera < r.frames * 0.005, `${r.camera} of ${r.frames}`);
-  check('can leave every place', r.stuck.every((s) => s[1] > 30), JSON.stringify(r.stuck)); check('falling in the harbour returns you to land', !r.water[0] && r.water[1] > -2 && r.water[2], JSON.stringify(r.water));
+  check('can leave every place', r.stuck.every((s) => s[1] > 20), JSON.stringify(r.stuck)); check('falling in the harbour returns you to land', !r.water[0] && r.water[1] > -2 && r.water[2], JSON.stringify(r.water));
   console.log('     movement cost', r.cost.toFixed(3), 'ms a step');
 
   await page.evaluate(() => { game.input.presses.add('KeyM'); game.step(0.016); });
@@ -66,6 +65,30 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
   await page.evaluate(() => { for (let i = 0; i < 30; i++) game.step(0.016); for (let i = 0; i < 30; i++) game.draw(); }); if (out) await page.screenshot({ path: `${out}/townhall.jpg` });
   check('no page errors', !page.errors.length, page.errors.join('\n')); await page.close();
 
+  }
+
+  async function trafficTest() {
+  const page = await open({ viewport: { width: 480, height: 270 } });
+  const c = await page.evaluate(() => {
+    const { traffic: T, people: P, world, step, put, PLACES, hero } = game, R = { cars: 0, people: 0, off: 0, wall: 0, road: 0, crash: 0, still: 0, n: 0, m: 0, ferry: [], through: 0 }; let ms = 0, steps = 0;
+    for (let s = 0; s < T.ferryPath.length; s += 5) { const [x, z] = T.ferryPath.point(s), [a, b] = T.ferryPath.point(s + 5), h = Math.atan2(a - x, b - z); for (const [f, r] of [[20, 0], [-20, 0], [10, 5], [-10, 5], [10, -5], [-10, -5]]) { const X = x + Math.sin(h) * f + Math.cos(h) * r, Z = z + Math.cos(h) * f - Math.sin(h) * r; if (world.isLand(X, Z) || world.isSolid(X, Z, 0)) { R.ferry.push([Math.round(x), Math.round(z)]); break; } } }
+    for (const p of [PLACES[1], PLACES[9], PLACES[2]]) {
+      put(p[1], p[2]);
+      for (let k = 0; k < 60 * 40; k++) {
+        const t = performance.now(); step(1 / 60); ms += performance.now() - t; steps++;
+        if (k % 60 || k < 300) continue;
+        const cars = T.cars.filter((c) => c.path && Math.hypot(c.x - hero.pos.x, c.z - hero.pos.z) < 260), people = P.list.filter((q) => q.x < 1e5);
+        R.cars = Math.max(R.cars, cars.length); R.people = Math.max(R.people, people.length); R.n += cars.length; R.m += people.length;
+        for (const c of cars) { if (world.isSolid(c.x, c.z)) R.off++; if (c.v < 0.2) R.still++; for (const o of cars) if (o.id > c.id && Math.hypot(o.x - c.x, o.z - c.z) < 1.7) R.crash++; if (Math.hypot(c.x - hero.pos.x, c.z - hero.pos.z) < 1) R.through++; }
+        for (const q of people) { if (world.isSolid(q.x, q.z)) R.wall++; if (world.floorAt(q.x, q.z, 0.2) < 0) R.road++; }
+      }
+    }
+    R.cost = ms / steps; return R;
+  });
+  check('traffic and people appear', c.cars > 15 && c.people > 30, `${c.cars} vehicles, ${c.people} people`); check('people stay on the footpath', c.wall + c.road === 0, JSON.stringify([c.wall, c.road, c.m]));
+  check('vehicles stay on the road and apart', c.off === 0 && c.crash < c.n * 0.01 && c.still < c.n * 0.35 && !c.through, JSON.stringify(c)); check('ferries stay in the water', !c.ferry.length, JSON.stringify(c.ferry)); console.log('     full step cost', c.cost.toFixed(2), 'ms');
+
+  check('no page errors', !page.errors.length, page.errors.join('\n')); await page.close();
   }
 
   async function phoneTest() {

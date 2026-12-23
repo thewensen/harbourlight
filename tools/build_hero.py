@@ -46,10 +46,10 @@ def rot(axis, angle):
 
 
 class Body:
-    def __init__(self, root):
+    def __init__(self, root, mix=None):
         self.v, self.vt, self.faces = read_obj(f"{root}/3dobjs/base.obj")
         t = f"{root}/targets/macrodetails/"
-        mix = {"caucasian-male-young": 0.5, "asian-male-young": 0.5,
+        mix = mix or {"caucasian-male-young": 0.5, "asian-male-young": 0.5,
                "universal-male-young-averagemuscle-averageweight": 0.85, "universal-male-young-averagemuscle-minweight": 0.15, "proportions/male-young-averagemuscle-averageweight-idealproportions": 0.45,
                "../chin/chin-width-decr": 0.25, "../chin/chin-prominent-decr": 0.3, "../nose/nose-point-width-incr": 0.35, "../cheek/l-cheek-volume-incr": 0.35, "../cheek/r-cheek-volume-incr": 0.35}
         for name, w in mix.items():

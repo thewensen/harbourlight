@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { Shape } from './shape.js';
 import { lit } from './sky.js';
 import { GRAIN, FACADE } from './surface.js';
-import { dressStreet } from './street.js';
+import { dressStreets } from './street.js';
+import { Forest } from './trees.js';
 import { ringArea } from './world.js';
 
 const GRID = 250, KERB = 0.14;
@@ -49,7 +50,7 @@ const GROUND = {
   pave: `vec2 u = ${STREET_TURN} * p / 3.1; col = texel(u, 1.) * 1.5 * (.8 + .45 * noise(p * .22)); float spot = smoothstep(.74, .8, noise(p * 2.6)); col *= 1. - .22 * spot; bump = texelNormal(u, 1., .9); gloss = .55 - .3 * noise(p * .7);`,
   plaza: `vec2 u = ${STREET_TURN} * p / 3.6; col = mix(vec3(dot(texel(u, 1.), vec3(.4))), texel(u, 1.), .4) * vec3(2.5, 2.3, 2.05) * (.8 + .4 * noise(p * .2)); bump = texelNormal(u, 1., .7); gloss = .5;`,
   road: 'vec2 u = p / 5.; vec3 a = texel(u, 0.), b = texel(u * .37 + .3, 0.); col = mix(a, b, .4) * (.95 + .6 * noise(p * .16)); col *= 1. - .28 * smoothstep(.62, .7, noise(p * .09 + 40.)); bump = texelNormal(u * 1.7, 0., 1.6); gloss = .3;',
-  grass: 'float n = noise(p * .12), f = noise(p * 5.) * .6 + noise(p * 17.) * .4; col *= .55 + .45 * n + .5 * f; col.r *= 1. + .25 * noise(p * .05);',
+  grass: 'float n = noise(p * .12), f = noise(p * 5.) * .35 + noise(p * 17.) * .35 + noise(p * 43.) * .3; col *= (.3 + .3 * n + .4 * f) * mix(vec3(1.), vec3(1.25, 1.05, .9), smoothstep(.55, .8, noise(p * .35))); col.r *= 1. + .25 * noise(p * .05);',
   kerb: 'float joint = cover(dot(p, vec2(.107, .994)) / 1.2, .985, fwidth(p.y) / 1.2); col *= (.7 + .3 * joint) * (.65 + .5 * noise(p * 1.1) + .15 * noise(p * 9.)); gloss = .3;',
 };
 
@@ -226,42 +227,18 @@ function addDecks(data, world, scene) {
   mesh(s, lit(new THREE.MeshLambertMaterial({ vertexColors: true })), scene, { cast: true });
 }
 
-function addAwnings(data, scene, dressed) {
-  const s = new Shape(), colors = ['#3f4a45', '#5b3a34', '#2f3d4d', '#6b665c', '#474747', '#7a2f2a', '#31524a'];
-  for (const a of data.awnings) {
-    const [ax, az, bx, bz, ox, oz] = a.map((v) => v / 10), l = Math.hypot(ox, oz), n = [ox / l, 0, oz / l], y = 3.7 + rand(ax, az) * 0.5;
-    if (dressed((ax + bx) / 2, (az + bz) / 2)) continue;
-    s.color(colors[Math.floor(rand(ax, az, 4) * colors.length)]);
-    s.quad([ax, y + 0.4, az], [bx, y + 0.4, bz], [bx + ox, y + 0.3, bz + oz], [ax + ox, y + 0.3, az + oz], [0, 1, 0]);
-    s.quad([ax + ox, y - 0.15, az + oz], [bx + ox, y - 0.15, bz + oz], [bx + ox, y + 0.3, bz + oz], [ax + ox, y + 0.3, az + oz], n);
-    s.color('#d8d0c0').quad([ax, y - 0.1, az], [bx, y - 0.1, bz], [bx + ox, y - 0.15, bz + oz], [ax + ox, y - 0.15, az + oz], [0, -1, 0]);
-  }
-  mesh(s, lit(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })), scene, { cast: true });
-}
-
 // ---------- instanced street furniture ----------
 
-function blob(shape, x, y, z, r, squash, hex, seed) {
-  const g = new THREE.IcosahedronGeometry(r, 1), p = g.attributes.position;
-  const at = (i) => {
-    const v = [p.getX(i), p.getY(i), p.getZ(i)], k = 0.82 + 0.34 * rand(Math.round(v[0] * 50) + seed, Math.round(v[1] * 50) + Math.round(v[2] * 50) * 7);
-    return [x + v[0] * k, y + v[1] * k * squash, z + v[2] * k];
-  };
-  for (let i = 0; i < p.count; i += 3) {
-    const a = at(i), b = at(i + 1), c = at(i + 2);
-    shape.color(hex, 0.62 + 0.5 * Math.min(1, Math.max(0, ((a[1] + b[1] + c[1]) / 3 - y) / r + 0.5)));
-    shape.tri(a, b, c);
-  }
-}
-
-export function scatter(scene, geometry, material, spots, { reach = 420, cast = true } = {}) {
+/** Instances in 125 m tiles. With `track`, each source item learns its [mesh, index] so it can be changed later. */
+export function scatter(scene, geometry, material, spots, { reach = 420, cast = true, track, source } = {}) {
   const tiles = new Map(), o = new THREE.Object3D(), tint = new THREE.Color();
-  for (const s of spots) { const id = Math.floor(s.x / 125) + ',' + Math.floor(s.z / 125); (tiles.get(id) ?? tiles.set(id, []).get(id)).push(s); }
+  spots.forEach((s, n) => { const id = Math.floor(s.x / 125) + ',' + Math.floor(s.z / 125); (tiles.get(id) ?? tiles.set(id, []).get(id)).push([s, n]); });
   const out = [];
   for (const list of tiles.values()) {
     const im = new THREE.InstancedMesh(geometry, material, list.length);
-    list.forEach((s, i) => {
-      o.position.set(s.x, s.y ?? 0, s.z); o.rotation.y = s.turn ?? 0; o.scale.setScalar(s.size ?? 1); o.updateMatrix();
+    list.forEach(([s, n], i) => {
+      o.position.set(s.x, s.y ?? 0, s.z); o.rotation.y = s.turn ?? 0; o.scale.setScalar(s.size ?? 1); if (s.wide) { o.scale.x *= s.wide; o.scale.z *= s.wide; } o.updateMatrix();
+      if (track) source[n][track] = [im, i];
       im.setMatrixAt(i, o.matrix);
       if (s.tint) im.setColorAt(i, tint.set(s.tint));
     });
@@ -273,59 +250,18 @@ export function scatter(scene, geometry, material, spots, { reach = 420, cast = 
   return out;
 }
 
-function addFurniture(all, scene, dressed) {
-  const plain = (l) => l.filter(([x, z]) => !dressed(x / 10, z / 10)), data = { ...all, trees: plain(all.trees), lamps: plain(all.lamps), signals: plain(all.signals) };
-  const mat = lit(new THREE.MeshLambertMaterial({ vertexColors: true }));
-  const tree = new Shape();
-  tree.color('#6b5543').box(0, 0, 0, 0.5, 3.4, 0.5, 0, 0.6);
-  blob(tree, 0, 5.6, 0, 2.7, 0.85, '#ffffff', 1); blob(tree, 1.5, 4.6, 0.6, 1.8, 0.8, '#ffffff', 2); blob(tree, -1.3, 4.9, -0.8, 1.9, 0.8, '#ffffff', 3);
-  const greens = ['#5f8a3c', '#4d7a36', '#6f9444', '#7d9a4a', '#44703a'];
-  const trees = data.trees.map(([x, z]) => {
-    const r = rand(x, z);
-    return { x: x / 10, z: z / 10, turn: r * 6.28, size: 0.8 + rand(x, z, 1) * 0.9, tint: r > 0.93 ? '#8e76c8' : greens[Math.floor(r * 5.3) % 5] };
-  });
-  const lamp = new Shape().color('#2f3336');
-  lamp.box(0, 0, 0, 0.26, 0.7, 0.26).box(0, 0.7, 0, 0.12, 5.6, 0.12).box(0, 6.2, 0.7, 0.1, 0.1, 1.6);
-  const head = new Shape().color('#fff2d8').box(0, 6.05, 1.35, 0.3, 0.12, 0.7);
-  const lamps = data.lamps.map(([x, z, a]) => ({ x: x / 10, z: z / 10, turn: (a * Math.PI) / 180 }));
-  const bench = new Shape().color('#75573f').box(0, 0.42, 0, 1.7, 0.07, 0.5).box(0, 0.6, -0.24, 1.7, 0.36, 0.06).color('#333').box(-0.7, 0, 0, 0.08, 0.42, 0.45).box(0.7, 0, 0, 0.08, 0.42, 0.45);
-  const bin = new Shape().color('#3c4a44').box(0, 0, 0, 0.55, 1.05, 0.55).color('#9aa09c').box(0, 1.05, 0, 0.6, 0.12, 0.6);
-  const signal = new Shape().color('#c9a227').box(0, 0, 0, 0.13, 3.1, 0.13).color('#15171a').box(0, 2.5, 0.12, 0.34, 0.95, 0.22).color('#ff3b30', 2).box(0, 3.15, 0.24, 0.16, 0.16, 0.03).color('#27d17c', 2).box(0, 2.62, 0.24, 0.16, 0.16, 0.03);
-  const bulb = lit(new THREE.MeshBasicMaterial({ vertexColors: true }));
-  const spots = (l) => l.map(([x, z]) => ({ x: x / 10, z: z / 10, turn: Math.round(rand(x, z) * 4) * 1.571 + 0.12 }));
-  const culled = [
-    ...scatter(scene, tree.geometry(), mat, trees, { reach: 700 }),
-    ...scatter(scene, lamp.geometry(), mat, lamps, { reach: 260 }),
-    ...scatter(scene, head.geometry(), bulb, lamps, { reach: 420, cast: false }),
-    ...scatter(scene, bench.geometry(), mat, spots(data.benches), { reach: 140 }),
-    ...scatter(scene, bin.geometry(), mat, spots(data.bins), { reach: 140 }),
-    ...scatter(scene, signal.geometry(), mat, spots(data.signals), { reach: 220 }),
-  ];
-  // pools of light under the lamps after dark
-  const pool = new THREE.CircleGeometry(7, 20).rotateX(-Math.PI / 2);
-  const poolMat = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -40,
-    vertexShader: 'varying vec2 vU; void main() { vU = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.); }',
-    fragmentShader: 'varying vec2 vU; void main() { float d = max(0., 1. - length(vU)); gl_FragColor = vec4(vec3(1., .62, .3) * d * d * .55, 1.); }',
-  });
-  const glow = scatter(scene, pool, poolMat, lamps.map((l) => ({ x: l.x + Math.sin(l.turn) * 1.4, z: l.z + Math.cos(l.turn) * 1.4, y: 0.04 })), { reach: 420, cast: false });
-  return { culled: [...culled, ...glow], glow };
-}
-
 export function buildCity(data, world, scene) {
   world.bounds = m(data.bounds);
   addGround(data, world, scene);
   addBuildings(data, world, scene);
   addDecks(data, world, scene);
-  const { culled: detail, near } = dressStreet(data, 'Castlereagh Street', scene);
-  addAwnings(data, scene, near);
-  const { culled, glow } = addFurniture(data, scene, near);
-  culled.push(...detail);
+  const forest = new Forest(data, world, scene), street = dressStreets(data, scene, forest.trees), culled = [...forest.culled, ...street.culled];
   return {
-    /** Hide small things that are too far away to matter. */
+    /** Hide small things that are too far away to matter, and pick the level of detail. */
     cull(eye, night) {
       for (const o of culled) o.visible = o.boundingSphere.center.distanceTo(eye) < o.userData.reach;
-      if (!night) for (const o of glow) o.visible = false;
+      if (!night) for (const o of street.glow) o.visible = false;
+      street.shops(eye); forest.update(eye);
     },
   };
 }

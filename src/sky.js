@@ -5,7 +5,7 @@ const c = (hex) => new THREE.Color(hex);
 export const TIMES = {
   golden: { label: 'Golden hour', sun: [-0.42, 0.52, -0.74], sunColor: c('#ffd2a0'), power: 5.4, zenith: c('#2f74c0'), horizon: c('#f6d3b0'), skyLight: c('#b4cdee'), bounce: c('#a49a90'), ambient: 6.5, canyon: 1.5, haze: 0.00022, night: 0.1, exposure: 1.5 },
   day: { label: 'Midday', sun: [-0.35, 0.86, -0.4], sunColor: c('#fff3df'), power: 4.0, zenith: c('#2468b8'), horizon: c('#bcd9ee'), skyLight: c('#bcd8f5'), bounce: c('#a39a8a'), ambient: 4.2, canyon: 0.8, haze: 0.00012, night: 0, exposure: 0.9 },
-  night: { label: 'Night', sun: [0.5, 0.62, 0.5], sunColor: c('#8fb0ff'), power: 0.55, zenith: c('#060b1c'), horizon: c('#2a2c4c'), skyLight: c('#5a6da8'), bounce: c('#4a3a34'), ambient: 1.6, canyon: 0.5, haze: 0.0003, night: 1, exposure: 1.15 },
+  night: { label: 'Night', sun: [0.5, 0.62, 0.5], sunColor: c('#8fb0ff'), power: 1.1, zenith: c('#0a1230'), horizon: c('#3a3a5e'), skyLight: c('#6a7fc0'), bounce: c('#6a5a62'), ambient: 3.2, canyon: 1.6, haze: 0.0003, night: 1, exposure: 1.5 },
 };
 
 export const env = {
@@ -71,7 +71,7 @@ export function lit(material, key = 'plain', edit = null) {
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vRay; varying float vHazeY;\n${SKY_GLSL}`);
     s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       { vec3 wn = inverseTransformDirection(normal, viewMatrix); float vis = skyVisible(vRay + cameraPosition, wn);
-        reflectedLight.indirectDiffuse = reflectedLight.indirectDiffuse * vis + uBounce * (1. - vis) * BRDF_Lambert(diffuseColor.rgb);
+        reflectedLight.indirectDiffuse = reflectedLight.indirectDiffuse * vis + (uBounce * (1. - vis) + uNight * vec3(1.5, .92, .5) * exp(-max(vHazeY, 0.) / 9.)) * BRDF_Lambert(diffuseColor.rgb);
         reflectedLight.indirectSpecular *= mix(.35, 1., vis); }`);
     edit?.(s);
   };

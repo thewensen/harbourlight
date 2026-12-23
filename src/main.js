@@ -8,6 +8,8 @@ import { Hero, loadHero } from './hero.js';
 import { Input } from './input.js';
 import { Follow } from './camera.js';
 import { Quality } from './quality.js';
+import { Traffic } from './traffic.js';
+import { People } from './people.js';
 import { CityMap, PLACES } from './map.js';
 
 const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('view'), antialias: true, powerPreference: 'high-performance' });
@@ -24,6 +26,7 @@ stage('Raising the buildings');
 await new Promise((r) => setTimeout(r, 30));
 const sky = new Sky(scene), city = buildCity(data, world, scene);
 buildLandmarks(data, world, scene);
+const traffic = new Traffic(data, world, scene), people = new People(await (await fetch('./assets/people.json')).json(), data, world, scene);
 const hero = new Hero(world, scene, await loadHero(renderer, reflect));
 sky.set('golden', renderer);
 
@@ -35,7 +38,7 @@ let playing = false, last = 0, tick = 0;
 
 function put(x, z, y = 0, heading = 3.03) {
   const p = y ? { x, y, z } : world.openSpot(x, z);
-  hero.place(p.x, y ? world.floorAt(x, z, y) : Math.max(0, world.floorAt(p.x, p.z, 0.3)), p.z, heading); follow.snap(hero);
+  hero.place(p.x, y ? world.floorAt(x, z, y) : Math.max(0, world.floorAt(p.x, p.z, 0.3)), p.z, heading); follow.snap(hero); traffic.fresh = people.fresh = true;
 }
 function travel([, x, z, y]) { put(x, z, y); showMap(false); if (matchMedia('(pointer: fine)').matches) input.capture(); }
 function showMap(open) {
@@ -54,11 +57,14 @@ function step(dt) {
   const s = Math.sin(follow.yaw), c = Math.cos(follow.yaw);
   hero.update(dt, new THREE.Vector3(s * i.y - c * i.x, 0, c * i.y + s * i.x), i.run, i.jump, i.presses.has('Space'));
   if (hero.splashed) hero.place(hero.safe.x, hero.safe.y + 0.1, hero.safe.z);
+  const view = { x: s, z: c };
+  traffic.update(dt, hero.pos, view); people.update(dt, hero.pos, view); hero.sync();
   follow.update(dt, hero, i.look);
   env.uTime.value += dt;
 }
 
 function draw() {
+  traffic.draw(camera.position); people.draw(camera.position);
   sky.follow(hero.pos, camera.getWorldDirection(new THREE.Vector3()));
   if (tick % 10 === 0) city.cull(camera.position, env.uNight.value > 0.5);
   if (tick % 15 === 0) { $('street').textContent = map.street(hero.pos.x, hero.pos.z); $('fps').textContent = quality.fps ? `${quality.fps} fps at ${Math.round(quality.scale * 100)}%` : ''; }
@@ -105,9 +111,11 @@ window.shot = (o) => {
   camera.position.set(...o.eye); camera.lookAt(...o.look);
   if (o.near) { const [side, up, front] = o.near, f = new THREE.Vector3(Math.sin(hero.heading), 0, Math.cos(hero.heading)), a = hero.pos.clone(); camera.position.set(a.x + f.x * front + f.z * side, a.y + up, a.z + f.z * front - f.x * side); camera.lookAt(a.x, a.y + (o.aim ?? 1.1), a.z); }
   if (o.behind) { const f = new THREE.Vector3(Math.sin(hero.heading), 0, Math.cos(hero.heading)); camera.position.copy(hero.pos).addScaledVector(f, -o.behind).add(new THREE.Vector3(f.z * -0.7, o.up ?? 1.9, f.x * 0.7)); camera.lookAt(hero.pos.x + f.x * 20, hero.pos.y + (o.lookUp ?? 4), hero.pos.z + f.z * 20); }
+  if (o.hero) { traffic.fresh = people.fresh = true; const a = { x: Math.sin(hero.heading), z: Math.cos(hero.heading) }; for (let i = 0; i < 60 * (o.wait ?? 2); i++) { traffic.update(1 / 60, hero.pos, a); people.update(1 / 60, hero.pos, a); } }
+  traffic.draw(camera.position); people.draw(camera.position);
   const f = camera.getWorldDirection(new THREE.Vector3()); sky.follow(o.hero ? hero.pos : camera.position, f);
   env.uTime.value = 10; city.cull(camera.position, env.uNight.value > 0.5);
   renderer.render(scene, camera);
   return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, hero: hero.pos.toArray(), url: renderer.domElement.toDataURL('image/jpeg', 0.92) };
 };
-window.game = { world, hero, input, follow, step, draw, put, map, quality, data, PLACES }; window.ready = true;
+window.game = { traffic, people, world, hero, input, follow, step, draw, put, map, quality, data, PLACES }; window.ready = true;

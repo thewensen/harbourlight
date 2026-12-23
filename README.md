@@ -9,10 +9,14 @@ Run it with any static server, for example `python3 -m http.server`, then open t
 ## Rebuilding the data
 - `tools/fetch_map.py <cache>` then `tools/build_city.py <cache> data/city.json`: map geometry and baked sky light.
 - `tools/build_hero.py <makehuman/makehuman/data> <makehuman assets>/data assets/hero/hero.glb`: the hero model.
+- `tools/build_people.py <same two folders> assets/people.json`: the passers-by.
+
+## Tests
+`node tests/play.cjs [screenshot folder] [desktop|traffic|phone]` plays the game in headless Chromium.
 
 ## Credits
 - Map data © OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright), via Overture Maps Foundation. Some heights are estimated.
-- Hero body, jeans, shoes and hair: MakeHuman, CC0. The hoodie is original.
+- Hero body, jeans, shoes and hair: MakeHuman, CC0. The hoodie is original. Passers-by: MakeHuman, CC0. Vehicles are original.
 - Textures: Poly Haven (granite, sandstone, concrete, reflection photo) and ambientCG (asphalt), all CC0.
 - Three.js, MIT.
 - Shop names are invented.

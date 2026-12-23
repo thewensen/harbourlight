@@ -59,8 +59,8 @@ export class World {
   }
 
   /** A vertical solid between heights base and top. */
-  addPrism(rings, base, top) {
-    const prism = { rings, base, top };
+  addPrism(rings, base, top, thin = false) {
+    const prism = { rings, base, top, thin };
     this.#spread(...boundsOf(rings), (c) => c.prisms.push(prism));
     rings.forEach((r, k) => {
       const sign = (ringArea(r) > 0 ? 1 : -1) * (k ? -1 : 1);
@@ -73,6 +73,9 @@ export class World {
       }
     });
   }
+
+  /** A trunk or pole. It blocks the player but not rays, so the camera isn't knocked about. */
+  addPost(x, z, r, top) { this.addPrism([[x - r, z, x, z - r, x + r, z, x, z + r]], 0, top, true); }
 
   /** A sloping walkable strip between two points, such as one length of a flyover. */
   addDeck(ax, ay, az, bx, by, bz, width) {
@@ -151,6 +154,7 @@ export class World {
       const c = this.#cell(i, j);
       if (c) {
         for (const e of c.edges) {
+          if (e.prism.thin) continue;
           const ex = e.bx - e.ax, ez = e.bz - e.az, det = dir.x * ez - dir.z * ex;
           if (Math.abs(det) < 1e-9) continue;
           const qx = e.ax - o.x, qz = e.az - o.z;
@@ -159,6 +163,7 @@ export class World {
           if (s >= 0 && u >= 0 && u <= 1 && y >= e.prism.base && y <= e.prism.top) take(s, e.nx, 0, e.nz);
         }
         if (dir.y < 0) for (const p of c.prisms) {
+          if (p.thin) continue;
           const s = (p.top - o.y) / dir.y;
           if (s >= 0 && s <= maxDist && insideRings(p.rings, o.x + dir.x * s, o.z + dir.z * s)) take(s, 0, 1, 0);
         }
