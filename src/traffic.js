@@ -247,6 +247,6 @@ export class Traffic {
     for (const p of this.tramParts()) if (Math.hypot(p.x - eye.x, p.z - eye.z) < 500) { const [y, tip] = lie(p.x, p.z, p.heading, 2.6); put(this.tramMeshes[p.cab ? 0 : 1], p.x, y + 0.02, p.z, p.heading, tip); }
     for (const f of this.ferries) { const a = this.ferryPath.point(f.s + 9), b = this.ferryPath.point(f.s - 9), h = Math.atan2(a[0] - b[0], a[1] - b[1]), x = (a[0] + b[0]) / 2, z = (a[1] + b[1]) / 2; put(this.ferryMesh, x, -1.5 + Math.sin(this.time * 0.7 + f.s * 0.01) * 0.08, z, h); if (f.v > 3) put(this.wake, x, -1.42, z, h); }
     this.wake.material.uniforms.uTime.value = this.time;
-    for (const m of all) { m.visible = m.count > 0; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+    for (const m of all) { m.visible = m.count > 0; if (!m.count) continue; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
   }
 }

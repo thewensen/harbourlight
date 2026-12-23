@@ -1,4 +1,4 @@
-// Plays the game in headless Chromium: node tests/play.cjs   (needs Playwright; writes screenshots to the folder in argv[2], if given; argv[3] = desktop, traffic, swing, jobs, solid, moves, sound or phone runs just that part)
+// Plays the game in headless Chromium: node tests/play.cjs   (needs Playwright; writes screenshots to the folder in argv[2], if given; argv[3] = desktop, traffic, swing, jobs, solid, moves, sound, pacing or phone runs just that part)
 const { chromium, devices } = require('playwright'), fs = require('fs'), http = require('http'), path = require('path');
 const root = path.join(__dirname, '..'), out = process.argv[2], types = { '.js': 'text/javascript', '.html': 'text/html', '.json': 'application/json' };
 let failures = 0;
@@ -15,7 +15,7 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
     return page;
   };
   const only = process.argv[3];
-  for (const [name, run] of [['desktop', desktop], ['traffic', trafficTest], ['swing', swingTest], ['jobs', jobsTest], ['solid', solidTest], ['moves', movesTest], ['sound', soundTest], ['phone', phoneTest]]) if (!only || only === name) await run();
+  for (const [name, run] of [['desktop', desktop], ['traffic', trafficTest], ['swing', swingTest], ['jobs', jobsTest], ['solid', solidTest], ['moves', movesTest], ['sound', soundTest], ['pacing', pacingTest], ['phone', phoneTest]]) if (!only || only === name) await run();
   await browser.close(); server.close(); process.exit(failures ? 1 : 0);
 
   async function desktop() {
@@ -220,6 +220,18 @@ R.climb = []; for (const [x, z, yaw] of [[-56, -120, 3.1], [-205, 420, 0], [60, 
   });
   check('swinging is louder than standing still', r.swing > r.stand + 4, JSON.stringify(r)); check('trams and music can be heard, and nothing clips', r.tram > -38 && r.tune > -40 && r.peak > 0.05 && r.peak < 0.99); console.log('     sound cost', r.cost.toFixed(3), 'ms a step');
   check('no page errors', !page.errors.length, page.errors.join('\n')); await page.close();
+  }
+
+  async function pacingTest() { // pretend devices of different speeds: the quality setting must find a steady rate and stay there
+  const page = await open({ viewport: { width: 480, height: 270 }, deviceScaleFactor: 3 }); await page.evaluate(() => { window.requestAnimationFrame = () => 0; });
+  const r = await page.evaluate(() => {
+    const Q = game.quality.constructor, now = performance.now; let clock = 0; performance.now = () => clock; const cam = { updateProjectionMatrix() {} };
+    const run = (fixed, fill, screen = 1000 / 60) => { const q = new Q({ shadowMap: {}, setPixelRatio() {}, setSize() {} }), late = []; let changes = 0, level = q.level, due = 0; clock = 0; let last = 0;
+      while (clock < 120000) { const cost = fixed * (0.7 + 0.3 * q.detail) + fill * q.scale ** 2; let t = clock + screen; while (t < due) t += screen; clock = t; if (!q.ready(clock - last)) continue; due = Math.max(due, clock - screen) + cost; const ms = clock - last; last = clock; if (clock > 60000) late.push(ms); q.frame(ms / 1000, cam); if (q.level !== level) { level = q.level; if (clock > 60000) changes++; } }
+      const mid = late.slice().sort((a, b) => a - b)[late.length >> 1]; return { fps: Math.round(1000 / mid), uneven: +(late.filter((v) => Math.abs(v - mid) > 3).length / late.length).toFixed(3), changes, scale: q.scale }; };
+    const out = { fast: run(4, 1.5), phone: run(12, 3.5), slow: run(24, 3), saver: run(5, 1, 1000 / 30) }; performance.now = now; return out;
+  });
+  check('settles on a steady rate, fast or slow', Object.values(r).every((v) => v.uneven < 0.03 && v.changes <= 3) && r.fast.fps === 60 && r.fast.scale === 2 && r.phone.fps === 60 && r.slow.fps === 30 && r.saver.fps === 30, JSON.stringify(r)); await page.close();
   }
 
   async function phoneTest() {

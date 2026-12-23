@@ -263,7 +263,7 @@ function addDecks(data, world, scene) {
 // ---------- instanced street furniture ----------
 
 /** Instances in 125 m tiles, standing on the ground. With `track`, each source item learns its [mesh, index] so it can be changed later. */
-export function scatter(scene, geometry, material, spots, { reach = 420, cast = true, track, source, tilt = false } = {}) {
+export function scatter(scene, geometry, material, spots, { reach = 420, cast = true, track, source, tilt = false, from = 0 } = {}) {
   const up = new THREE.Vector3(0, 1, 0), turn = new THREE.Quaternion();
   const tiles = new Map(), o = new THREE.Object3D(), tint = new THREE.Color();
   spots.forEach((s, n) => { const id = Math.floor(s.x / 125) + ',' + Math.floor(s.z / 125); (tiles.get(id) ?? tiles.set(id, []).get(id)).push([s, n]); });
@@ -280,7 +280,7 @@ export function scatter(scene, geometry, material, spots, { reach = 420, cast = 
     });
     im.castShadow = cast; im.receiveShadow = true;
     im.computeBoundingSphere();
-    im.userData.reach = reach;
+    im.userData.reach = reach; im.userData.from = from;
     scene.add(im); out.push(im);
   }
   return out;
@@ -294,8 +294,8 @@ export function buildCity(data, world, scene) {
   const forest = new Forest(data, world, scene), street = dressStreets(data, scene, forest.trees, world), culled = [...forest.culled, ...street.culled];
   return {
     /** Hide small things that are too far away to matter, and pick the level of detail. */
-    cull(eye, night) {
-      for (const o of culled) o.visible = o.boundingSphere.center.distanceTo(eye) < o.userData.reach;
+    cull(eye, night, detail = 1) {
+      for (const o of culled) { const d = o.boundingSphere.center.distanceTo(eye) / detail, { from, reach } = o.userData; o.visible = d >= from && d < (reach === 1000 ? 1000 / detail : reach); }
       if (!night) for (const o of street.glow) o.visible = false;
       street.shops(eye); forest.update(eye);
     },

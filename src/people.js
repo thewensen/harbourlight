@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { lit } from './sky.js';
 
-const REACH = 120, CLOSE = 26, SKINS = ['#e2b493', '#d3a27e', '#c08a64', '#8d5b3e', '#5f3b29', '#edc4a6'];
+const REACH = 120, CLOSE = 26, FAR = 48, SKINS = ['#e2b493', '#d3a27e', '#c08a64', '#8d5b3e', '#5f3b29', '#edc4a6'];
 const TOPS = ['#e8e4da', '#26303d', '#7d2f2b', '#3f5f55', '#8c98a5', '#c9a765', '#1c1d20', '#5b6f93', '#b9736a', '#d9dde0'], BOTTOMS = ['#2b3a55', '#1f2126', '#6d6455', '#3e4b63', '#4a4a4c', '#8d8470'];
 const SUITS = ['#23262d', '#2d3442', '#4a4c50', '#3b342e'], HAIRS = ['#1b1512', '#2c1e15', '#4b3220', '#8a6339', '#6b6864', '#15120f'];
 const pick = (l) => l[Math.floor(Math.random() * l.length)];
@@ -26,6 +26,15 @@ void walk(inout vec3 p, inout vec3 n) {
 
 const unpack = (s, T) => new T(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer);
 
+/** A rougher copy for the distance: points that share a small cube become one. */
+function rough(l, size = 75) {
+  const p = unpack(l.p, Int16Array), n = unpack(l.n, Int8Array), w = unpack(l.w, Uint8Array), f = unpack(l.f, Uint8Array), idx = unpack(l.i, Uint16Array), seen = new Map(), keep = [], to = [];
+  for (let v = 0; v < p.length / 3; v++) { const key = [0, 1, 2].map((k) => Math.round(p[v * 3 + k] / size)).join() + ',' + f[v * 2]; if (!seen.has(key)) { seen.set(key, keep.length); keep.push(v); } to[v] = seen.get(key); }
+  const i = []; for (let t = 0; t < idx.length; t += 3) { const [a, b, c] = [to[idx[t]], to[idx[t + 1]], to[idx[t + 2]]]; if (a !== b && b !== c && a !== c) i.push(a, b, c); }
+  const take = (a, k, T) => T.from(keep.flatMap((v) => [...a.slice(v * k, v * k + k)]));
+  return { p: take(p, 3, Int16Array), n: take(n, 3, Int8Array), w: take(w, 4, Uint8Array), f: take(f, 2, Uint8Array), i: Uint16Array.from(i) };
+}
+
 export class People {
   constructor(kinds, data, world, scene, count = 44) {
     this.world = world; this.scene = scene; this.o = new THREE.Object3D(); this.near = true;
@@ -48,17 +57,18 @@ export class People {
       const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
       depth.onBeforeCompile = (s) => { animate(s); s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', 'vec3 posed = position, unused = vec3(0.); walk(posed, unused); vec3 transformed = posed;'); };
       depth.customProgramCacheKey = () => 'people-depth';
-      return k.lods.map((l, level) => {
-        const g = new THREE.BufferGeometry(), p = unpack(l.p, Int16Array), max = level ? count : 14;
+      const full = k.lods.map((l) => ({ p: unpack(l.p, Int16Array), n: unpack(l.n, Int8Array), w: unpack(l.w, Uint8Array), f: unpack(l.f, Uint8Array), i: unpack(l.i, Uint16Array) }));
+      return [...full, rough(k.lods[1])].map((l, level) => {
+        const g = new THREE.BufferGeometry(), p = l.p, max = level ? count : 14;
         g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(p, (v) => v / 1000), 3));
-        g.setAttribute('normal', new THREE.BufferAttribute(Float32Array.from(unpack(l.n, Int8Array), (v) => v / 127), 3));
-        g.setAttribute('limb', new THREE.BufferAttribute(unpack(l.w, Uint8Array), 4, true));
-        g.setAttribute('part', new THREE.BufferAttribute(Float32Array.from(unpack(l.f, Uint8Array), (v, i) => (i % 2 ? v / 255 : v)), 2));
-        g.setIndex(new THREE.BufferAttribute(unpack(l.i, Uint16Array), 1));
+        g.setAttribute('normal', new THREE.BufferAttribute(Float32Array.from(l.n, (v) => v / 127), 3));
+        g.setAttribute('limb', new THREE.BufferAttribute(l.w, 4, true));
+        g.setAttribute('part', new THREE.BufferAttribute(Float32Array.from(l.f, (v, i) => (i % 2 ? v / 255 : v)), 2));
+        g.setIndex(new THREE.BufferAttribute(l.i, 1));
         for (const n of ['cTop', 'cBottom', 'cSkin', 'cHair']) g.setAttribute(n, new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3).setUsage(THREE.DynamicDrawUsage));
         g.setAttribute('stride', new THREE.InstancedBufferAttribute(new Float32Array(max * 2), 2).setUsage(THREE.DynamicDrawUsage));
         const m = new THREE.InstancedMesh(g, mat, max);
-        m.customDepthMaterial = depth; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.count = 0; m.max = max;
+        m.customDepthMaterial = depth; m.castShadow = level < 2; m.receiveShadow = true; m.frustumCulled = false; m.count = 0; m.max = max;
         m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(m);
         return m;
       });
@@ -129,14 +139,15 @@ export class People {
     p.turn = goal;
   }
 
-  draw(eye) {
+  /** detail from 0.6 to 1 scales how far away the finer models are used. */
+  draw(eye, detail = 1) {
     const { o } = this, meshes = this.kinds.flat();
     for (const m of meshes) m.count = 0;
     for (const p of this.list) {
-      const d = Math.hypot(p.x - eye.x, p.z - eye.z);
+      const y = this.world.height(p.x, p.z), d = Math.hypot(p.x - eye.x, p.z - eye.z, y - eye.y);
       if (d > REACH * 1.2) continue;
-      const pair = this.kinds[p.kind], m = d < CLOSE && pair[0].count < pair[0].max ? pair[0] : pair[1], i = m.count++, g = m.geometry.attributes;
-      o.position.set(p.x, this.world.height(p.x, p.z), p.z); o.rotation.y = p.heading; o.scale.setScalar(p.size); o.updateMatrix(); m.setMatrixAt(i, o.matrix);
+      const kind = this.kinds[p.kind], m = d < CLOSE * detail && kind[0].count < kind[0].max ? kind[0] : d < FAR * detail ? kind[1] : kind[2], i = m.count++, g = m.geometry.attributes;
+      o.position.set(p.x, y, p.z); o.rotation.y = p.heading; o.scale.setScalar(p.size); o.updateMatrix(); m.setMatrixAt(i, o.matrix);
       g.stride.setXY(i, p.phase, Math.min(1, p.v / 1.1));
       for (const n of ['cTop', 'cBottom', 'cSkin', 'cHair']) g[n].setXYZ(i, p[n].r, p[n].g, p[n].b);
     }

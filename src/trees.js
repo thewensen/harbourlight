@@ -5,7 +5,7 @@ import { lit } from './sky.js';
 import { rand, scatter } from './city.js';
 import { height } from './ground.js';
 
-const NEAR = 62, MOST = 90; // metres and number of detailed trees
+const NEAR = 62, MOST = 90, AWAY = 260; // metres and number of detailed trees, and where trees become a few big clumps
 
 function leafTexture() {
   const c = document.createElement('canvas'); c.width = c.height = 512;
@@ -90,7 +90,8 @@ export class Forest {
     this.culled = []; this.near = [];
     for (const vase of [false, true]) {
       const list = this.trees.filter((t) => !!t.vase === vase), far = treeParts(84, 1.0, 5, vase), near = treeParts(430, 0.5, 12, vase);
-      [far.wood, far.leaves].forEach((g, i) => this.culled.push(...scatter(scene, g, i ? leaf : wood, i ? list : list.map(({ tint, ...t }) => t), { reach: i ? 1000 : 420, track: i ? 'leaves' : 'wood', source: list })));
+      [far.wood, far.leaves].forEach((g, i) => this.culled.push(...scatter(scene, g, i ? leaf : wood, i ? list : list.map(({ tint, ...t }) => t), { reach: i ? AWAY : 420, track: i ? 'leaves' : 'wood', source: list })));
+      this.culled.push(...scatter(scene, treeParts(24, 1.85, 3, vase).leaves, leaf, list, { reach: 1000, from: AWAY, cast: false }));
       this.near.push(...[near.wood, near.leaves].map((g, i) => {
         const o = new THREE.InstancedMesh(g, i ? leaf : wood, MOST);
         if (i) o.setColorAt(0, new THREE.Color());

@@ -132,10 +132,13 @@ export class Sky {
     env.uBounce.value.copy(t.bounce).lerp(t.horizon, 0.25).multiplyScalar(t.canyon);
   }
 
+  /** Phones get a smaller shadowed area and map, redrawn every frame so frames take equal time. */
+  small() { const { shadow } = this.sun, cam = shadow.camera; cam.left = cam.bottom = -70; cam.right = cam.top = 70; cam.updateProjectionMatrix(); shadow.mapSize.set(1280, 1280); this.span = 140; }
+
   /** Keep the shadowed area centred ahead of the hero, snapped so edges don't shimmer. */
   follow(p, ahead) {
-    const snap = 180 / this.sun.shadow.mapSize.x * 8;
-    const x = Math.round((p.x + ahead.x * 48) / snap) * snap, z = Math.round((p.z + ahead.z * 48) / snap) * snap;
+    const snap = (this.span ?? 180) / this.sun.shadow.mapSize.x * 8;
+    const x = Math.round((p.x + ahead.x * (this.span ? 36 : 48)) / snap) * snap, z = Math.round((p.z + ahead.z * (this.span ? 36 : 48)) / snap) * snap;
     this.sun.target.position.set(x, p.y, z);
     this.sun.position.copy(env.uSun.value).multiplyScalar(600).add(this.sun.target.position);
   }

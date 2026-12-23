@@ -21,7 +21,7 @@ Run it with any static server, for example `python3 -m http.server`, then open t
 - `tools/build_people.py <same two folders> assets/people.json`: the passers-by.
 
 ## Tests
-`node tests/play.cjs [screenshot folder] [desktop|traffic|swing|jobs|solid|moves|sound|phone]` plays the game in headless Chromium.
+`node tests/play.cjs [screenshot folder] [desktop|traffic|swing|jobs|solid|moves|sound|pacing|phone]` plays the game in headless Chromium.
 
 ## Credits
 - Map data © OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright), via Overture Maps Foundation. Some heights are estimated.

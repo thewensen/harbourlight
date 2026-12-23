@@ -38,6 +38,7 @@ buildPlaces(data, world, scene);
 buildRails(data, world, scene);
 tile(scene);
 const traffic = new Traffic(data, world, scene), people = new People(await (await fetch('./assets/people.json')).json(), data, world, scene);
+for (const o of scene.children) if (o.isMesh && !o.children.length) { o.updateMatrix(); o.matrixAutoUpdate = false; } // the city never moves, and traffic and people place their own copies
 const hero = new Hero(world, scene, await loadHero(renderer, reflect));
 sky.set('golden', renderer);
 
@@ -46,6 +47,7 @@ const TIMES = ['golden', 'day', 'night'];
 const input = new Input($('view'), { stick: $('stick'), knob: $('knob'), jump: $('jump'), swing: $('swing') });
 const follow = new Follow(camera, world), quality = new Quality(renderer), map = new CityMap(data, $('minimap'), $('map'), travel);
 const sound = new Sound(world, data); hero.on = (what, k) => sound.hero(what, k, hero.pos);
+if (quality.phone) sky.small();
 const jobs = new Jobs(world, scene, hero, {
   go: (x, z, heading) => { put(x, z, 0, heading); if (matchMedia('(pointer: fine)').matches) input.capture(); },
   time: (name) => { const old = sky.name; if (name !== old) setTime(name); return old; },
@@ -95,11 +97,11 @@ function step(dt) {
 }
 
 function draw() {
-  hero.drawGear(camera); traffic.draw(camera.position); people.draw(camera.position);
+  hero.drawGear(camera); traffic.draw(camera.position); people.draw(camera.position, quality.detail);
   sky.follow(hero.pos, camera.getWorldDirection(new THREE.Vector3()));
-  if (tick % 10 === 0) city.cull(camera.position, env.uNight.value > 0.5);
+  if (tick % 10 === 0) city.cull(camera.position, env.uNight.value > 0.5, quality.detail);
   if (tick % 15 === 0) { $('street').textContent = map.street(hero.pos.x, hero.pos.z); $('fps').textContent = quality.fps ? `${quality.fps} fps at ${Math.round(quality.scale * 100)}%` : ''; }
-  if (tick++ % 2 === 0) map.draw(hero.pos, hero.heading, follow.yaw, jobs);
+  if (tick++ % 3 === 1) map.draw(hero.pos, hero.heading, follow.yaw, jobs);
   jobs.draw(camera);
   renderer.render(scene, camera);
 }
@@ -107,6 +109,7 @@ function draw() {
 function loop(now) {
   if (!playing) return;
   requestAnimationFrame(loop);
+  if (!quality.ready(now - last)) return;
   const real = (now - last) / 1000; last = now;
   if (!$('map').hidden || jobs.open || !$('mixer').hidden) return;
   let left = Math.min(0.1, Math.max(0.001, real)); // small steps keep collisions solid when frames are slow

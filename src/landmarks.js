@@ -145,7 +145,7 @@ function sydneyTower(data, world, scene) {
   world.addPrism(circle(3.4, 16), g, g + 241); for (const [r, y0, y1] of [[7, 234, 268], [12.4, 239, 268], [15.2, 241.6, 268], [14.6, 267, 268], [8.1, 268, 273.2], [6.4, 273.2, 277], [1.3, 277, 285], [0.7, 285, 296]]) world.addPrism(circle(r), g + y0, g + y1);
   { const o = circle(14.6)[0], i = circle(14.3)[0]; world.addPrism([o, i], g + 268, g + 269.15); }
   const o = new THREE.Mesh(s.geometry(), lit(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })));
-  o.name = 'sydney tower'; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; scene.add(o);
+  o.name = 'sydney tower'; o.castShadow = o.receiveShadow = true; scene.add(o);
 }
 
 export function buildLandmarks(data, world, scene) {
