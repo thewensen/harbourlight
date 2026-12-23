@@ -264,21 +264,21 @@ function addBuildings(data, world, scene) {
 }
 
 /** Raised roads start from the ground; by bridge height they no longer follow it. */
-function deckHeight(x, z, up) {
+export function deckHeight(x, z, up) {
   const g = height(x, z), k = Math.min(1, Math.max(0, (up - 10) / 42)), y = up + g * (1 - k * k * (3 - 2 * k));
   return up > 0.3 ? Math.max(y, g + Math.min(up, 1)) : y;
 }
 
 function addDecks(data, world, scene) {
   const s = new Shape(), posts = [];
-  for (const { p, w } of data.decks) {
+  for (const { p, w, k } of data.decks) {
     let since = 15;
     for (let i = 0; i + 5 < p.length; i += 3) {
       const [ax, az, ay, bx, bz, by] = p.slice(i, i + 6).map((v) => v / 10), d = Math.hypot(bx - ax, bz - az);
       if (d < 0.1) continue;
       const nx = (-(bz - az) / d) * (w / 2), nz = ((bx - ax) / d) * (w / 2), y0 = deckHeight(ax, az, ay) + 0.05, y1 = deckHeight(bx, bz, by) + 0.05;
       if (onApproach(ax, az, y0) && onApproach(bx, bz, y1)) continue;
-      world.addDeck(ax, y0, az, bx, y1, bz, w);
+      world.addDeck(ax, y0, az, bx, y1, bz, w); if (k) continue; // Pyrmont Bridge is drawn in darling.js
       const L0 = [ax + nx, az + nz], R0 = [ax - nx, az - nz], L1 = [bx + nx, bz + nz], R1 = [bx - nx, bz - nz], v = (q, y) => [q[0], y, q[1]];
       s.color('#54555a').quad(v(L0, y0), v(R0, y0), v(R1, y1), v(L1, y1), [0, 1, 0]);
       s.color('#a8a296').quad(v(L0, y0 - 1.1), v(R0, y0 - 1.1), v(R1, y1 - 1.1), v(L1, y1 - 1.1), [0, -1, 0]);

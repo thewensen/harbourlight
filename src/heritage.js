@@ -73,6 +73,16 @@ function parapet(s, world, f, y, inset = 0) {
   for (const [u, v, a, b] of [[0, w / 2, l + 0.8, 0.8], [0, -w / 2, l + 0.8, 0.8], [l / 2, 0, 0.8, w], [-l / 2, 0, 0.8, w]]) { const [x, z] = f.xz(u, v); prism(world, f, u, v, a, 0.5 * b, y - 0.5, y + 1.33); s.color(TRIM).box(x, y - 0.5, z, b, 0.55, a, f.a).color(STONE).box(x, y + 0.05, z, b * 0.45, 1.1, a - 0.4, f.a).color(TRIM).box(x, y + 1.15, z, b * 0.6, 0.18, a - 0.3, f.a); }
 }
 
+/** The same along the building's real outline, for one that isn't a plain rectangle. */
+function parapetAlong(s, world, ring, y) {
+  const n = ring.length;
+  for (let i = 0; i < n; i += 2) {
+    const ax = ring[i] / 10, az = ring[i + 1] / 10, bx = ring[(i + 2) % n] / 10, bz = ring[(i + 3) % n] / 10, d = Math.hypot(bx - ax, bz - az), x = (ax + bx) / 2, z = (az + bz) / 2, a = Math.atan2(bx - ax, bz - az); if (d < 0.6) continue;
+    s.color(TRIM).box(x, y - 0.5, z, 0.8, 0.55, d + 0.8, a).color(STONE).box(x, y + 0.05, z, 0.36, 1.1, d + 0.3, a).color(TRIM).box(x, y + 1.15, z, 0.48, 0.18, d + 0.4, a);
+    const u = Math.sin(a), c = Math.cos(a), L = d / 2 + 0.2; world.addPrism([[[-1, -1], [1, -1], [1, 1], [-1, 1]].flatMap(([k, m]) => [x + u * k * L + c * m * 0.2, z + c * k * L - u * m * 0.2])], y - 0.5, y + 1.33);
+  }
+}
+
 function queenVictoria(s, world, f, y, cupolas) {
   parapet(s, world, f, y);
   s.color('#6e757a'); const [cx, cz] = f.xz(0, 0); s.box(cx, y, cz, f.w - 2, 0.3, f.l - 2, f.a);
@@ -92,13 +102,13 @@ function queenVictoria(s, world, f, y, cupolas) {
   cupola(s, cx, y + 25.6, cz, 1.9, 1.5);
 }
 
-function townHall(s, world, f, y, street, tower) {
-  parapet(s, world, f, y);
+function townHall(s, world, f, y, data, tower) {
+  parapetAlong(s, world, data.buildings.find((b) => b.n === 'Sydney Town Hall' && b.s === 4).r[0], y);
   s.color(SLATE); pitched(s, f, 0, 0, f.l * 0.62, 25, y + 0.2, 7, 5);
   const [fx, fz] = f.xz(0, 0), east = f.xz(1, 0)[0] > fx ? 1 : -1; // George Street is on the east
-  for (const e of [1, -1]) for (const v of [1, -1]) { // square-domed pavilions at the corners
-    const [x, z] = f.xz(e * (f.l / 2 - 6), v * (f.w / 2 - 6)); stage(s, x, y - 0.3, z, 11, 3.6, f.a, { arches: 3 });
-    turned(s, x, y + 3.3, z, [[7.4, 0, SLATE], [7.1, 2.4], [6, 4.8], [4, 6.6], [2.2, 7.2], [2.2, 7.2, TRIM], [2.2, 7.9], [0.1, 8]], 4, 0.7854 - f.a);
+  for (const [u, half] of [[35.4, 23], [-4.6, 27.6]]) for (const v of [1, -1]) { // square-domed pavilions over the front corners and the middle of each side, where the walls stand forward
+    const [x, z] = f.xz(east * u, v * (half - 5.2)); stage(s, x, y - 0.3, z, 9.2, 3.6, f.a, { arches: 3 });
+    turned(s, x, y + 3.3, z, [[6.3, 0, SLATE], [6, 2.4], [5.1, 4.8], [3.4, 6.6], [1.9, 7.2], [1.9, 7.2, TRIM], [1.9, 7.9], [0.1, 8]], 4, 0.7854 - f.a);
   }
   const [x, z] = tower ? [tower[0] / 10, tower[1] / 10] : f.xz(east * (f.l / 2 - 13), 0), g = height(x, z);
   stage(s, x, y - 1, z, 11, g + 25 - y + 1, f.a, { arches: 2 }); stage(s, x, g + 25, z, 9.4, 9, f.a, { arches: 1 }); stage(s, x, g + 34, z, 8.4, 7.4, f.a); clock(s, x, g + 37.4, z, 8.4, 2.1, f.a);

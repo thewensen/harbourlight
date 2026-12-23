@@ -23,7 +23,7 @@ from shapely.strtree import STRtree
 ORIGIN = (151.2093, -33.8675)  # Martin Place
 KX = 111320 * math.cos(math.radians(ORIGIN[1]))
 KZ = 110920
-CORE = (151.2005, -33.8765, 151.2165, -33.8535)  # west, south, east, north
+CORE = (151.1983, -33.8765, 151.2165, -33.8535)  # west, south, east, north
 WIDTH = {"motorway": 9, "trunk": 9, "primary": 13, "secondary": 13, "tertiary": 11, "residential": 8.5,
          "unclassified": 8.5, "living_street": 6, "service": 4.5, "pedestrian": 10}
 DRIVE = set(WIDTH) - {"pedestrian"}
@@ -52,6 +52,9 @@ KNOWN = [
     ((376, 409), {"only": 11, "m": "blocks", "c": "#c2a678"}), ((175, 216), {"only": 9, "m": "bricks", "c": "#94705f"}), ((366, 757), {"only": 16.8, "m": "sandstone", "c": "#ccb083", "p": 1}),
     ((285.8, 221.2), {"only": 3.2, "m": "bricks", "c": "#a67e68"}), ((285.5, 235), {"only": 3.2, "m": "bricks", "c": "#a67e68"}), ((290, 200), {"only": 3.2, "m": "bricks", "c": "#a67e68"}),  # the Barracks' walls and gate lodges
     ((124, 216), {"only": 9, "m": "sandstone", "c": "#cfc3a6", "p": 1}), ((158, 239), {"only": 9, "m": "sandstone", "c": "#cfc3a6", "p": 1}), ((327, -69), {"only": 12.6, "m": "sandstone", "c": "#c9b48c", "p": 1}),  # King Street Courts; the library's 1988 wing
+    # Darling Harbour; the bridge, ships, sails and curved roofs are in src/darling.js
+    ((-650, 486), {"m": "glass", "c": "#c9cfc9"}), ((-704, 27), {"m": "glass", "c": "#a9b7b8"}), ((-709, -28), {"m": "glass", "c": "#a9b7b8"}), ((-699, 84), {"m": "glass", "c": "#a9b7b8"}), ((-695, 126), {"m": "glass", "c": "#a9b7b8"}),
+    ((-640, 230), {"only": 9, "m": "concrete", "c": "#dfe3e2", "p": 1}), ((-880, 171), {"only": 6, "m": "glass", "c": "#c9ced0", "p": 1}), ((-911, 203.5), {"only": 6, "m": "glass", "c": "#c9ced0", "p": 1}), ((-811, 680), {"only": 7, "m": "glass", "c": "#cfd6d3", "p": 1}),
     # The Rocks and Millers Point; roofs, domes and gables are in src/rocks.js
     ((-10, -1157), {"n": "Campbells Stores", "only": 6.4, "m": "sandstone", "c": "#b79f79", "p": 1, "upper": (9.6, "brick", "#94705f")}), ((15, -1067), {"only": 15.5, "m": "brick", "c": "#8d6a5a", "p": 1}),
     ((-328, -1004), {"only": 7.5, "m": "blocks", "c": "#bda47c"}), ((-552, -1036), {"only": 11.4, "m": "sandstone", "c": "#c4a97e", "p": 1}), ((-322, -1085), {"only": 10.6, "m": "sandstone", "c": "#bfa67c", "p": 1}),
@@ -83,6 +86,11 @@ TOWERS = [
     ((-68, -630), 198, "balcony", "#d8d2c6", None), ((51, -320), 166, "granite", "#a78f80", "steps"), ((18, 701), 165, "bronze", "#6e5a4a", None), ((-207, 832), 162, "granite", "#b89f8a", None),
     ((-252, -689), None, "precast", "#d3c1a4", None), ((-314, 931), 170, "balcony", "#cfd3d3", None), ((-160, 883), None, "balcony", "#cdbfa9", "steps"), ((-126, -552), 155, "champagne", "#b98e4f", None),
     ((-124, -89), 152, "blue", "#8e9ba0", None), ((-229, -191), None, "clear", "#9da3a2", None), ((-221, -642), None, "precast", "#d8cdb9", None), ((-464, -588), None, "precast", "#d6c6a8", None),
+    ((-701, 660), 94, "clear", "#d3d9da", "ribbon"), ((-984, 585), 133, "blue", "#b9cdd8", None), ((-990, 570), 16, "clear", "#c3cbcc", None), ((-956, 458), 20, "clear", "#ddd6c8", "harbourside"),
+    ((-942, 660), 32, "crystal", "#c9d8dc", "facets"), ((-900, 740), 10, "clear", "#c3cbcc", None), ((-830, 960), 16, "champagne", "#c2b49c", None), ((-880, 850), 24, "champagne", "#c9bda8", None),
+    ((-795, 1042), 27, "veil", "#b7a48c", None), ((-977, 201), 6, "clear", "#e6e9e8", "museum"), ((-648, 784), 34.8, "champagne", "#cbb795", None), ((-583, 867), 34.8, "champagne", "#cbb795", None),
+    ((-626, 426), None, "clear", "#d9ddd8", None), ((-651, 429), None, "clear", "#d9ddd8", None), ((-646, 459), None, "clear", "#d9ddd8", None), ((-667, 560), None, "clear", "#d9ddd8", None), ((-650, 486), None, "clear", "#d9ddd8", None),
+    ((-554, 223), None, "bands", "#d6d6d0", None), ((-554, 291), None, "bands", "#d6d6d0", None),
     ((-89, 959), 32, None, "#b7aea0", None),  # Castlereagh Place: approved, 267 m, not built yet
 ]
 SKYLINE = [((-196, 1046), 34, 30, 230), ((-292, 1064), 38, 38, 222)]  # World Tower and Latitude, just outside the mapped area and missing from it; places read from their street corners
@@ -91,6 +99,11 @@ MALL = LineString([(-90, 155), (-99.5, 364)])
 QUAY = box(20, -1000, 330, -690)
 STONE_NAMES = ("Queen Victoria Building", "Sydney Town Hall", "General Post Office", "Museum", "Cathedral",
                "Church", "Mint", "Customs House", "State Library", "Lands", "Treasury")
+
+
+# Drawn by hand in src/darling.js: ships, open pavilions, the carousel, the lighthouse
+DARLING = {"HMAS Onslow", "HMAS Vampire", "HMAS Advance", "HMB Endeavour", "Pyrmont Bridge Control Tower", "Darling Harbour Carousel", "Seabin",
+           "Pavilions Among Bamboo and Rock", "Reading Brook Pavilion", "Rinsing Jade Pavilion", "Twin Pavilion", "Water Pavilion"}
 
 
 def to_xy(lon, lat, *_):
@@ -206,6 +219,8 @@ def buildings(cache):
             continue
         if name in ("Sydney Opera House", "Sydney Harbour Bridge - South Pylons"):
             marks[name] = g
+            continue
+        if name in DARLING or g.contains(Point(-926.8, 129.2)) and g.area < 100 or b["height"] == 65 and g.area < 100:  # the lighthouse; a building hoist beside The Ribbon
             continue
         if b["class"] in OPEN_AIR or (b["min_height"] or 0) > 2.5:
             if b["class"] in OPEN_AIR and 4 < g.area < 1800 and (not b["level"] or QUAY.contains(g.centroid)):
@@ -369,6 +384,8 @@ def roads(cache, pylon):
             return
         if up:
             decks.append({"p": [dm(v) for p, h in run for v in (*p[:2], h)], "w": WIDTH[w["c"]], "f": int(w["c"] == "pedestrian")})
+            if w["n"] == "Pyrmont Bridge" and w["lift"]:
+                decks[-1].update(w=17, k="pyrmont")  # drawn in src/darling.js
         else:
             ground.append((LineString([p[:2] for p, _ in run]), w["c"], w["n"]))
 

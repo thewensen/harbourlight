@@ -32,7 +32,7 @@ function balustrade(f, l, w, y, hex = TRIM) { for (const [u, v, a, b] of [[0, w 
 /** Lands Department: a great copper dome over Bridge Street and a clock tower with an onion top at the other end. */
 function lands(site, y) {
   const f = site(59.8, -396.7, -0.5), hex = '#c8ad7d'; // u runs south from Bridge Street
-  for (const e of [1, -1]) { f.box(e * 5, y - 0.1, e * 23.6, 24, 3.4, 5, hex, BLOCKS).solid(e * 5, e * 23.6, 24, 5, y - 0.2, y + 3.3); f.side(e * 5, e * 23.6).roof(0, 0, 5, 24, y + 3.3, 3, { hex: LEAD, wall: hex }).gable(e * 2.5, 0, 24, y + 3.3, 3); f.roof(e * 5 - e * 5, e * 16, 40, 9, y, 3.6, { hip: 3, hex: LEAD }); }
+  for (const e of [1, -1]) { f.box(e * 5, y - 0.1, e * 20.4, 24, 3.4, 5, hex, BLOCKS).solid(e * 5, e * 20.4, 24, 5, y - 0.2, y + 3.3); f.side(e * 5, e * 20.4).roof(0, 0, 5, 24, y + 3.3, 3, { hex: LEAD, wall: hex }).gable(e * 2.5, 0, 24, y + 3.3, 3); f.roof(e * 5 - e * 5, e * 15, 40, 9, y, 3.6, { hip: 3, hex: LEAD }); }
   f.box(-21, y - 0.2, 0, 17, 5, 17, hex, BLOCKS).solid(-21, 0, 17, 17, y - 0.3, y + 4.8).box(-21, y + 4.4, 0, 18, 0.6, 18, TRIM).solid(-21, 0, 18, 18, y + 4.4, y + 5);
   cap(f, -21, 0, y + 4.9, [[8.4, 0, hex], [8.4, 3.4], [8.9, 3.5, TRIM], [8.9, 4.1], [8.2, 4.2, COPPER], [7.7, 6.6], [6.3, 9], [4.2, 10.8], [2.2, 11.6], [2, 11.7, TRIM], [2, 14.6], [2.3, 14.7, COPPER], [1.8, 16], [0.7, 16.9], [0.1, 18.8]], 8, 0.39);
   const g = f.ground(35, 0), u = 26.5, w = 8.2, top = y + 21; tower(f, u, 0, w, y - 1, top, hex, { bands: [y + 6, y + 13, top - 0.5], lights: [[y + 7, 4.6, 2]] });

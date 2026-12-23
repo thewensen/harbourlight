@@ -124,7 +124,7 @@ const crownRows = (t, middle, top, taper, tilt) => {
   return rows;
 };
 
-const SHAPES = {
+export const SHAPES = { // more in darling.js
   crown(t) { const rows = crownRows(t, t.mid, t.b.t, 0.3, 8); t.loft(rows).cap(rows.at(-1).pts, rows.at(-1).y, '#cfd9dc'); },
   petal(t) { const rows = crownRows(t, [-762, -605], t.b.t, 0.35, 5); t.loft(rows).cap(rows.at(-1).pts, rows.at(-1).y, '#cfd9dc'); },
 
