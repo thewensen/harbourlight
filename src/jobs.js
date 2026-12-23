@@ -8,7 +8,7 @@ import { lit } from './sky.js';
 // par: seconds for three stamps, two stamps, and the time limit.
 export const JOBS = [
   { id: 'lamingtons', name: 'Warm lamingtons', who: 'Bev at the fabric counter', note: 'Straight down Pitt Street. Good for a first day.', from: [-70, -2], via: [[-82, 80], [-90, 155]], to: [-96, 300], par: [22, 32, 55] },
-  { id: 'violin', name: 'The forgotten violin', who: 'Nell, on stage in five minutes', note: 'South on George Street to a low roof past Market Street.', from: [-185, -222], via: [[-203, -3], [-217, 136], [-214, 364]], to: [-193, 407, 30], par: [33, 46, 75] },
+  { id: 'violin', name: 'The forgotten violin', who: 'Ines, on stage in five minutes', note: 'South on George Street to a low roof past Market Street.', from: [-185, -222], via: [[-203, -3], [-217, 136], [-214, 364]], to: [-193, 407, 30], par: [33, 46, 75] },
   { id: 'ferry', name: 'Lunch for the ferry crew', who: 'Deckhand Oz', note: 'Down the hill to a roof by Circular Quay.', from: [-66, -60], via: [[-56, -199], [-48, -281], [-29, -433], [-10, -590]], to: [16, -631, 30], par: [33, 46, 75] },
   { id: 'spectacles', name: 'Spare spectacles', who: 'Justice Penhallow', note: 'Castlereagh Street from Market Street to a roof past Hunter Street.', from: [18, 360], via: [[35, 175], [59, 13], [69, -141]], to: [111, -192, 30], par: [33, 46, 75] },
   { id: 'fern', name: 'One nervous fern', who: 'The rooftop gardeners', note: 'Night run along Elizabeth and Phillip streets.', time: 'night', from: [57, 642], via: [[83, 360], [102, 187], [135, -129], [197, -236], [237, -400]], to: [279, -439, 30], par: [60, 84, 130] },

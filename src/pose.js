@@ -28,7 +28,7 @@ export class Pose {
     const drop = rest.forearmL; // how far the modelling pose holds the arms out
     this.armOut = Math.atan2(drop.x, -drop.y);
     this.elbow = [1, -1].map((s) => new THREE.Vector3(-Math.cos(this.armOut), -Math.sin(this.armOut) * s, 0));
-    this.phase = 0; this.time = 0; this.crouch = 0; this.dip = 0; this.sway = 0; this.aloft = 0; this.swing = 0; this.tuck = 0; this.brace = 0; this.reach = 0; this.over = 0; this.haul = 0; this.still = 0; this.climb = 0; this.step = 0;
+    this.phase = 0; this.time = 0; this.crouch = 0; this.dip = 0; this.sway = 0; this.aloft = 0; this.swing = 0; this.tuck = 0; this.brace = 0; this.reach = 0; this.over = 0; this.haul = 0; this.still = 0; this.climb = 0; this.step = 0; this.aim = 0;
     this.push = new THREE.Vector3(); this.was = new THREE.Vector3(); this.now = {}; this.rate = 1;
   }
 
@@ -47,6 +47,7 @@ export class Pose {
     this.crouch = ease(this.crouch, 0, h.roll ? 3 : 6, dt); this.dip = ease(this.dip, this.crouch, 26, dt); // the knees take the landing over a few frames
     this.aloft = ease(this.aloft, h.grounded || act ? 0 : 1, 12, dt);
     this.swing = ease(this.swing, line ? 1 : 0, line ? 16 : 7, dt); this.climb = ease(this.climb, line && h.climb ? 1 : 0, 9, dt);
+    this.aim = ease(this.aim, !line && !h.grounded && !act && gear.target ? 1 : 0, 9, dt); // the gun comes up when there is something to hit
     this.tuck = ease(this.tuck, 0, 3.4, dt); // set when letting go of a line
     this.over = ease(this.over, act?.kind === 'vault' || act?.kind === 'step' ? 1 : 0, act ? 22 : 12, dt); this.haul = ease(this.haul, act?.kind === 'ledge' ? 1 : 0, act ? 24 : 12, dt);
     const soon = !h.grounded && !line && vel.y < -3 && h.below < -vel.y * 0.4; this.reach = ease(this.reach, soon ? 1 : 0, 9, dt); // legs stretch for the ground
@@ -89,10 +90,11 @@ export class Pose {
       raise = mix(raise, lead ? -0.75 : 0.5, over); wide = mix(wide, lead ? 0.28 : 0.9, over); bend = mix(bend, lead ? 0.12 : 0.7, over); // one hand plants on top
       raise = mix(raise, mix(-2.8, -0.35, clamp(hp * 1.35)), haul); wide = mix(wide, 0.2, haul); bend = mix(bend, mix(0.2, 1.3, Math.sin(Math.PI * clamp(hp * 1.2))), haul);
       raise = mix(raise, -1.25, roll); wide = mix(wide, 0.15, roll); bend = mix(bend, 1.9, roll);
-      raise = mix(raise, -2.95, hang); wide = mix(wide, 0.17, hang); bend = mix(bend, 0.1 + climb * 0.55 + clamp(kick) * 0.16, hang);
+      if (i) { raise = mix(raise, -2.05, this.aim); wide = mix(wide, 0.12, this.aim); bend = mix(bend, 0.18, this.aim); raise = mix(raise, -3.02, hang); wide = mix(wide, 0.06, hang); bend = mix(bend, 0.06 + climb * 0.5 + clamp(kick) * 0.1, hang); } // the right arm holds the gun up the line
+      else { raise = mix(raise, mix(0.35 - kick * 0.75, -2.75, climb), hang); wide = mix(wide, mix(0.95 - fast * 0.3, -0.1, climb), hang); bend = mix(bend, mix(0.5 + kick * 0.2, 0.75, climb), hang); } // the left balances, or steadies the gun on the way up
       this.#turn('arm' + s, raise, 0, side * -(this.armOut - wide));
       const f = (this.now['bend' + s] ??= [bend]); f[0] += (bend - f[0]) * this.rate; b['forearm' + s].quaternion.setFromAxisAngle(this.elbow[i], f[0]);
-      this.#turn('clavicle' + s, 0, back * 0.12 * move, side * (breathe * 0.008 + run * 0.03 + hang * 0.3 + haul * 0.2));
+      this.#turn('clavicle' + s, 0, back * 0.12 * move, side * (breathe * 0.008 + run * 0.03 + hang * (i ? 0.38 : climb * 0.3) + haul * 0.2));
     });
     const bob = Math.cos(this.phase * 4 * Math.PI + 0.9) * mix(0.014, 0.042, run) * move * (1 - air), low = 0.012 * move + run * 0.045 + crouch * 0.4 + brace * 0.07 + Math.abs(shift) * 0.008;
     b.hips.position.y = this.rest.hips.y - low + bob;
