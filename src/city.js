@@ -5,6 +5,7 @@ import { lit } from './sky.js';
 import { GRAIN, FACADE } from './surface.js';
 import { dressStreets } from './street.js';
 import { Forest } from './trees.js';
+import { onApproach } from './landmarks.js';
 import { ringArea, insideRings } from './world.js';
 import { height, slope, drape, frontages, steep } from './ground.js';
 import { Stone, buildBreaks, onStairs } from './cliffs.js';
@@ -249,6 +250,7 @@ function addDecks(data, world, scene) {
       const [ax, az, ay, bx, bz, by] = p.slice(i, i + 6).map((v) => v / 10), d = Math.hypot(bx - ax, bz - az);
       if (d < 0.1) continue;
       const nx = (-(bz - az) / d) * (w / 2), nz = ((bx - ax) / d) * (w / 2), y0 = deckHeight(ax, az, ay) + 0.05, y1 = deckHeight(bx, bz, by) + 0.05;
+      if (onApproach(ax, az, y0) && onApproach(bx, bz, y1)) continue;
       world.addDeck(ax, y0, az, bx, y1, bz, w);
       const L0 = [ax + nx, az + nz], R0 = [ax - nx, az - nz], L1 = [bx + nx, bz + nz], R1 = [bx - nx, bz - nz], v = (q, y) => [q[0], y, q[1]];
       s.color('#54555a').quad(v(L0, y0), v(R0, y0), v(R1, y1), v(L1, y1), [0, 1, 0]);

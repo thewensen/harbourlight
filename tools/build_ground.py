@@ -17,6 +17,7 @@ import pyarrow.parquet as pq
 import shapely
 from pyproj import Transformer
 from scipy.ndimage import distance_transform_edt, gaussian_filter, map_coordinates
+from scipy.interpolate import griddata
 from shapely.geometry import LineString, Polygon
 from shapely.ops import linemerge, unary_union
 from skimage.morphology import remove_small_objects, skeletonize
@@ -27,6 +28,15 @@ SEA = 1.6  # the game's water sits this far below zero
 PIT = (-262, 205, -112, 352)  # a building site that was a hole in the ground when the survey flew over
 TILE, FINE = 8, 16  # a detailed tile is 8 m across, with 16 steps
 STEEP, REACH = 0.5, 7  # what counts as a break in the ground, and how far the survey smears it
+
+
+# Barangaroo's headland was built in 2015, after the survey. Its shape is traced from the mapped walls and paths; its top meets the bridges to Merriman Street,
+# and the heights between are estimates. Points are [x, z, height].
+HEADLAND = [[-783, -1308, 1.3], [-800, -1294, 1.3], [-806, -1274, 1.5], [-809, -1246, 2.5], [-807, -1202, 3.5], [-799, -1170, 3.5], [-801, -1140, 3.5], [-805, -1122, 3.5], [-822, -1098, 3.5], [-827, -1072, 3.5], [-822, -1042, 3.5], [-804, -1008, 3.5],
+            [-788, -990, 3.5], [-766, -977, 3.5], [-740, -983, 3.5], [-720, -990.5, 3], [-718.4, -1042, 11.5], [-715, -1060, 15.3], [-684, -1060, 15.3], [-681, -1100, 15.8], [-681, -1138, 15.6], [-690, -1152, 15], [-712, -1138, 15.5], [-725, -1152, 15], [-728, -1182, 10.5], [-726, -1202, 8],
+            [-706, -1232, 4.5], [-690, -1235, 2.5], [-687, -1241, 2], [-690, -1256, 1.6], [-712, -1268, 1.4], [-746, -1280, 1.3], [-774, -1294, 1.3]]
+CONTOURS = [([[-786, -1234], [-789, -1226], [-780, -1176], [-780, -1162], [-782, -1136], [-792, -1112], [-806, -1086], [-806, -1068], [-798, -1044], [-782, -1026], [-770, -1008], [-752, -1000], [-736, -1012]], 7), ([[-784, -1222], [-774, -1192]], 8), ([[-768, -1162], [-770, -1138], [-780, -1112], [-791, -1086], [-791, -1064], [-784, -1046], [-766, -1034], [-754, -1030], [-738, -1042]], 11.5),
+            ([[-752, -1158], [-762, -1130], [-778, -1096], [-770, -1074], [-778, -1050], [-760, -1042], [-730, -1050], [-720, -1062], [-724, -1090], [-712, -1106], [-712, -1136], [-728, -1152], [-752, -1158]], 15.5), ([[-745, -1100], [-745, -1070]], 16), ([[-782, -1242], [-740, -1243], [-706, -1236]], 5)]
 
 
 def outlines(rows):
@@ -121,6 +131,10 @@ def main(cache, dem, out):
     area = shapely.box(city.x0, city.z0, city.x1, city.z1)
     rows = lambda name: [(r, shapely.transform(shapely.from_wkb(r["geometry"]), lambda a: np.array([city.to_xy(*p)[:2] for p in a]))) for r in pq.read_table(f"{cache}/{name}.pq").to_pylist()]
 
+    known = np.array([p for ring in [HEADLAND + HEADLAND[:1]] for a, b in zip(ring, ring[1:]) for p in np.linspace(a, b, 8)] + [[*q, y] for c, y in CONTOURS for q in np.array(shapely.segmentize(LineString(c), 4).coords)])
+    head = Polygon([p[:2] for p in HEADLAND]); new = shapely.contains_xy(head, X, Z); R[new] = griddata(known[:, :2], known[:, 2], (X[new], Z[new]))
+    R[np.isnan(R)] = 2
+
     # ---------- where the ground breaks ----------
     pit = shapely.box(*PIT)
     def drop(l, reach=REACH - 1):
@@ -132,9 +146,10 @@ def main(cache, dem, out):
             for l in lines_of(g.intersection(area.intersection(land))):
                 if l.length > 4 and np.median(np.abs(drop(l))) > 0.9:
                     built.append(l)
+    built = [l for l in built if not head.buffer(3).contains(l)]
     near = unary_union(built).buffer(5)
     for l in trace(survey, (city.x0, city.z0, city.x1, city.z1)):
-        for k in lines_of(l.intersection(land.difference(near).difference(pit))):
+        for k in lines_of(l.intersection(land.difference(near).difference(pit).difference(head.buffer(4)))):
             if k.length < 8 or np.median(np.abs(drop(k))) < 2:
                 continue
             p = np.array(k.coords)
@@ -143,6 +158,7 @@ def main(cache, dem, out):
                 q = [np.array(road.boundary.interpolate(road.boundary.project(shapely.Point(a))).coords[0]) if i else a for a, i in zip(p, inside)]
                 k = LineString(q)
             breaks.append(k)
+    breaks.append(LineString(head.exterior.coords))
     print("walls", len(built), round(sum(l.length for l in built)), "m; cliffs", len(breaks), round(sum(l.length for l in breaks)), "m")
     lines = [(l, 0) for l in built] + [(l, 1) for l in breaks]
     tree = shapely.STRtree([shapely.LineString(s) for l, _ in lines for s in zip(l.coords[:-1], l.coords[1:])])
@@ -165,6 +181,7 @@ def main(cache, dem, out):
     weight = np.ones(X.shape); weight[close] = 0.02 # smeared by the survey, so lean on what lies further off
     shapely.prepare(blds); weight[shapely.contains_xy(blds, X, Z)] *= 0.05 # guessed under buildings
     weight[(X > PIT[0]) & (X < PIT[2]) & (Z > PIT[1]) & (Z < PIT[3])] = 1e-5
+    weight[shapely.dwithin(shapely.points(X, Z), head, 10)] = 1 # these heights are drawn, not smeared
     H = np.maximum(smooth(R, weight, across, down, 9), 0)
     opera = next(b["g"] for b in city.load(cache, "building") if b["name"] == "Sydney Opera House").buffer(12) # modelled with its own podium
     inside = shapely.contains_xy(opera, X, Z); H[inside] = np.minimum(H[inside], 1.5)
