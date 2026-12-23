@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Harbourlight</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="Walk, run and jump around a real-world Sydney CBD in your browser.">
+<meta name="description" content="Walk, run and swing around a real-world Sydney CBD in your browser.">
 <meta name="claude:search" content="Harbourlight: a walkable 3D Sydney CBD browser game">
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
 <style>
@@ -34,7 +34,7 @@ button:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
 #street { font-weight: 650; margin-top: 8px; }
 #fps { font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; }
 #time { background: var(--glass); border-radius: 6px; padding: 6px 12px; font-size: 14px; margin-top: 8px; }
-#stick, #jump { display: none; }
+#stick, #jump, #swing { display: none; }
 #map { position: fixed; inset: 0; display: flex; gap: 20px; padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); background: #0b1721f5; align-items: stretch; }
 #map .sheet { flex: 1; min-width: 0; display: flex; justify-content: center; }
 #map canvas { max-width: 100%; max-height: 100%; object-fit: contain; cursor: crosshair; margin: auto; height: auto; width: auto; }
@@ -49,6 +49,8 @@ button:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
   #stick.held { opacity: 1; }
   #knob { width: 48px; height: 48px; margin: 30px; border-radius: 50%; background: #f4f1eaa6; }
   .playing #jump { display: block; position: fixed; right: max(28px, env(safe-area-inset-right)); bottom: calc(40px + env(safe-area-inset-bottom)); width: 84px; height: 84px; border-radius: 50%; background: var(--glass); border: 2px solid #f4f1ea59; font-weight: 650; user-select: none; -webkit-user-select: none; touch-action: none; }
+  .playing #swing { display: block; position: fixed; right: calc(100px + max(28px, env(safe-area-inset-right))); bottom: calc(24px + env(safe-area-inset-bottom)); width: 84px; height: 84px; border-radius: 50%; background: var(--glass); border: 2px solid #ffc266a6; font-weight: 650; user-select: none; -webkit-user-select: none; touch-action: none; }
+  #jump.held, #swing.held { background: #f4f1ea4d; }
   #minimap { width: 104px; height: 104px; }
   #time { position: absolute; right: 116px; top: 0; margin: 0; padding: 10px 14px; }
 }
@@ -60,14 +62,14 @@ button:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
 <canvas id="view" tabindex="-1"></canvas>
 <div class="hud">
   <div id="corner"><canvas id="minimap" width="300" height="300" title="Open the map"></canvas><div id="street"></div><div id="fps"></div><button id="time" title="Change the time of day">Sunset</button></div>
-  <div id="stick"><div id="knob"></div></div><button id="jump">Jump</button>
+  <div id="stick"><div id="knob"></div></div><button id="jump">Jump</button><button id="swing">Swing</button>
 </div>
 <div id="map" hidden><div class="sheet"><canvas></canvas></div><nav><button id="close">Back to the game</button><h2>Go to</h2><div class="places"></div></nav></div>
 <main id="title">
   <h1>Harbourlight</h1>
-  <p>Walk, run and jump around the Sydney CBD, built from the real street map.</p>
-  <div class="keys mouse"><span><b>WASD</b> move</span><span><b>Shift</b> run</span><span><b>Space</b> jump</span><span><b>Mouse</b> look</span><span><b>M</b> map</span><span><b>T</b> time of day</span><span><b>R</b> unstick</span></div>
-  <div class="keys touch"><span><b>Left thumb</b> move, push further to run</span><span><b>Right thumb</b> look</span><span><b>Tap the small map</b> to travel</span></div>
+  <p>Walk, run and swing around the Sydney CBD, built from the real street map.</p>
+  <div class="keys mouse"><span><b>WASD</b> move</span><span><b>Shift</b> run</span><span><b>Space</b> jump</span><span><b>Hold Space in the air, or the mouse button,</b> to swing. Let go on the way up</span><span><b>Mouse</b> look</span><span><b>M</b> map</span><span><b>T</b> time of day</span><span><b>R</b> unstick</span></div>
+  <div class="keys touch"><span><b>Left thumb</b> move, push further to run</span><span><b>Right thumb</b> look</span><span><b>Hold Swing</b> to grapple, let go on the way up</span><span><b>Tap the small map</b> to travel</span></div>
   <div id="stage" role="status">Loading</div>
   <button id="play" hidden>Play</button>
   <div id="credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> · Hills © <a href="https://doi.org/10.4225/25/5652419862E23" target="_blank" rel="noopener">Geoscience Australia</a>, CC BY 4.0</div>

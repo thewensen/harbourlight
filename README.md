@@ -1,8 +1,10 @@
 # Harbourlight
 
-A browser game set in a real-world Sydney CBD, where you walk, run and jump around as an ordinary guy in a hoodie. Work in progress.
+A browser game set in a real-world Sydney CBD, where you walk, run and swing between buildings as an ordinary guy in a hoodie. Work in progress.
 
-Controls: WASD or arrows to move, Shift to run, Space to jump, mouse to look, M for the map and travel, T for the time of day, R if stuck. Touch and gamepads work too.
+Controls: WASD or arrows to move, Shift to run, Space to jump, hold Space again in the air (or hold the mouse button or E) to swing and let go on the way up, mouse to look, M for the map and travel, T for the time of day, R if stuck. On touch, hold the Swing button. Gamepads work too: right trigger swings.
+
+Swinging uses an original gadget: a back-worn winch with a handlebar, a steel cable and a claw that clamps onto real building walls (`src/grapple.js`).
 
 Run it with any static server, for example `python3 -m http.server`, then open the page. There is no build step.
 

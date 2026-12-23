@@ -37,7 +37,7 @@ sky.set('golden', renderer);
 
 
 const TIMES = ['golden', 'day', 'night'];
-const input = new Input($('view'), { stick: $('stick'), knob: $('knob'), jump: $('jump') });
+const input = new Input($('view'), { stick: $('stick'), knob: $('knob'), jump: $('jump'), swing: $('swing') });
 const follow = new Follow(camera, world), quality = new Quality(renderer), map = new CityMap(data, $('minimap'), $('map'), travel);
 let playing = false, last = 0, tick = 0;
 
@@ -60,7 +60,7 @@ function step(dt) {
   if (i.presses.has('KeyT')) nextTime();
   if (i.presses.has('KeyR')) put(hero.safe.x, hero.safe.z);
   const s = Math.sin(follow.yaw), c = Math.cos(follow.yaw);
-  hero.update(dt, new THREE.Vector3(s * i.y - c * i.x, 0, c * i.y + s * i.x), i.run, i.jump, i.presses.has('Space'));
+  hero.update(dt, new THREE.Vector3(s * i.y - c * i.x, 0, c * i.y + s * i.x), i.run, i.jump, i.presses.has('Space'), { held: i.swing, pressed: i.presses.has('Swing'), yaw: follow.yaw });
   if (hero.splashed) hero.place(hero.safe.x, hero.safe.y + 0.1, hero.safe.z);
   const view = { x: s, z: c };
   traffic.update(dt, hero.pos, view); people.update(dt, hero.pos, view); hero.sync();
@@ -69,7 +69,7 @@ function step(dt) {
 }
 
 function draw() {
-  traffic.draw(camera.position); people.draw(camera.position);
+  hero.drawGear(camera); traffic.draw(camera.position); people.draw(camera.position);
   sky.follow(hero.pos, camera.getWorldDirection(new THREE.Vector3()));
   if (tick % 10 === 0) city.cull(camera.position, env.uNight.value > 0.5);
   if (tick % 15 === 0) { $('street').textContent = map.street(hero.pos.x, hero.pos.z); $('fps').textContent = quality.fps ? `${quality.fps} fps at ${Math.round(quality.scale * 100)}%` : ''; }

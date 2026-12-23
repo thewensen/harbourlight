@@ -2,8 +2,8 @@
 const MOVE = { KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
 
 export class Input {
-  constructor(view, { stick, knob, jump }) {
-    this.keys = new Set(); this.look = { x: 0, y: 0 }; this.touch = { x: 0, y: 0, jump: false }; this.presses = new Set();
+  constructor(view, { stick, knob, jump, swing }) {
+    this.keys = new Set(); this.look = { x: 0, y: 0 }; this.touch = { x: 0, y: 0, jump: false, swing: false }; this.mouse = false; this.presses = new Set();
     this.view = view; this.enabled = false;
     addEventListener('keydown', (e) => {
       if (!this.enabled || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -20,7 +20,7 @@ export class Input {
     const drags = new Map(); // pointer id -> what it is doing
     view.addEventListener('pointerdown', (e) => {
       if (!this.enabled) return;
-      if (e.pointerType === 'mouse') this.capture();
+      if (e.pointerType === 'mouse') { if (document.pointerLockElement === view) { this.mouse = true; this.presses.add('Swing'); return; } this.capture(); }
       const steer = e.pointerType !== 'mouse' && e.clientX < innerWidth * 0.45 && ![...drags.values()].some((d) => d.steer);
       drags.set(e.pointerId, { steer, x: e.clientX, y: e.clientY });
       try { view.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
@@ -37,12 +37,15 @@ export class Input {
       knob.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
     });
     const end = (e) => {
+      if (e.pointerType === 'mouse') this.mouse = false;
       if (drags.get(e.pointerId)?.steer) { this.touch.x = this.touch.y = 0; knob.style.transform = ''; stick.classList.remove('held'); stick.style.left = stick.style.top = ''; }
       drags.delete(e.pointerId);
     };
     view.addEventListener('pointerup', end); view.addEventListener('pointercancel', end);
-    jump.addEventListener('pointerdown', (e) => { e.preventDefault(); this.touch.jump = true; this.presses.add('Space'); });
-    for (const n of ['pointerup', 'pointercancel', 'pointerleave']) jump.addEventListener(n, () => { this.touch.jump = false; });
+    for (const [button, name, code] of [[jump, 'jump', 'Space'], [swing, 'swing', 'Swing']]) {
+      button.addEventListener('pointerdown', (e) => { e.preventDefault(); try { button.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ } this.touch[name] = true; this.presses.add(code); button.classList.add('held'); });
+      for (const n of ['pointerup', 'pointercancel']) button.addEventListener(n, () => { this.touch[name] = false; button.classList.remove('held'); });
+    }
   }
 
   /** Hide the cursor and use it to look around. Must be called from a click; dragging still works if it is refused. */
@@ -51,26 +54,31 @@ export class Input {
     try { this.view.requestPointerLock?.()?.catch?.(() => {}); } catch { /* not allowed here */ }
   }
 
-  release() { this.keys.clear(); this.touch.jump = false; }
+  release() { this.keys.clear(); this.touch.jump = this.touch.swing = this.mouse = false; }
 
   /** Everything since the last call: move (length 0..1), look in radians, and buttons. */
   read(dt) {
     let x = this.touch.x, y = this.touch.y, run = Math.hypot(x, y) > 0.75, jump = this.keys.has('Space') || this.touch.jump;
     for (const k of this.keys) if (MOVE[k]) { x += MOVE[k][0]; y += MOVE[k][1]; }
+    let swing = this.touch.swing || this.mouse || this.keys.has('KeyE');
+    if (this.presses.has('KeyE')) this.presses.add('Swing');
     run ||= this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
     let lx = this.look.x * 0.0024, ly = this.look.y * 0.0024;
     const pad = navigator.getGamepads?.()[0];
     if (pad?.connected) {
       const dead = (v) => (Math.abs(v ?? 0) < 0.16 ? 0 : v);
       const px = dead(pad.axes[0]), py = dead(pad.axes[1]);
-      x += px; y -= py; run ||= Math.hypot(px, py) > 0.85 || !!pad.buttons[7]?.pressed;
+      x += px; y -= py; run ||= Math.hypot(px, py) > 0.85 || !!pad.buttons[6]?.pressed;
       lx += dead(pad.axes[2]) * dt * 2.8; ly += dead(pad.axes[3]) * dt * 2;
       const a = !!pad.buttons[0]?.pressed;
       if (a && !this.padJump) this.presses.add('Space');
       this.padJump = a; jump ||= a;
+      const r = !!(pad.buttons[7]?.pressed || pad.buttons[5]?.pressed);
+      if (r && !this.padSwing) this.presses.add('Swing');
+      this.padSwing = r; swing ||= r;
     }
     const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
-    const out = { x, y, run, jump, look: { x: lx, y: ly }, presses: this.presses };
+    const out = { x, y, run, jump, swing, look: { x: lx, y: ly }, presses: this.presses };
     this.look.x = this.look.y = 0; this.presses = new Set();
     return out;
   }

@@ -1,4 +1,4 @@
-// Plays the game in headless Chromium: node tests/play.cjs   (needs Playwright; writes screenshots to the folder in argv[2], if given; argv[3] = desktop, traffic or phone runs just that part)
+// Plays the game in headless Chromium: node tests/play.cjs   (needs Playwright; writes screenshots to the folder in argv[2], if given; argv[3] = desktop, traffic, swing or phone runs just that part)
 const { chromium, devices } = require('playwright'), fs = require('fs'), http = require('http'), path = require('path');
 const root = path.join(__dirname, '..'), out = process.argv[2], types = { '.js': 'text/javascript', '.html': 'text/html', '.json': 'application/json' };
 let failures = 0;
@@ -15,7 +15,7 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
     return page;
   };
   const only = process.argv[3];
-  for (const [name, run] of [['desktop', desktop], ['traffic', trafficTest], ['phone', phoneTest]]) if (!only || only === name) await run();
+  for (const [name, run] of [['desktop', desktop], ['traffic', trafficTest], ['swing', swingTest], ['phone', phoneTest]]) if (!only || only === name) await run();
   await browser.close(); server.close(); process.exit(failures ? 1 : 0);
 
   async function desktop() {
@@ -101,6 +101,39 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
   check('no page errors', !page.errors.length, page.errors.join('\n')); await page.close();
   }
 
+  async function swingTest() {
+  const page = await open({ viewport: { width: 640, height: 360 } });
+  const r = await page.evaluate(() => {
+    const { hero: h, world: w, input: I, step, put, follow } = game, up = () => h.pos.y - w.height(h.pos.x, h.pos.z), R = { runs: [], loose: 0, inside: 0, out: 0, lines: 0 }; I.enabled = true;
+    const flat = () => Math.hypot(h.vel.x, h.vel.z), [x0, z0, x1, z1] = w.bounds;
+    // a simple pilot: grab when falling, let go on the way up
+    for (const [name, x, z, yaw] of [['George', -215, 560, 3.09], ['Pitt', -107, 600, 3.09], ['Castlereagh', 8, 250, 3.05], ['Elizabeth', 115, 300, 3.05], ['Mall', -96, 340, 3.09]]) {
+      put(x, z, 0, yaw); for (let i = 0; i < 20; i++) step(1 / 60); I.keys = new Set(['KeyW', 'ShiftLeft']); const from = h.pos.clone(); let had = null, lines = 0;
+      for (let i = 0; i < 600; i++) {
+        follow.yaw = yaw; if (h.grounded) I.touch.swing = false; const l = h.gear.line;
+        if (!I.touch.swing && (h.grounded || (h.vel.y < -3 && up() < 45))) { I.presses.add('Swing'); I.touch.swing = true; }
+        else if (l && h.vel.y > 5 && (h.pos.x - l.pivot.x) * Math.sin(h.heading) + (h.pos.z - l.pivot.z) * Math.cos(h.heading) > l.length * 0.45) I.touch.swing = false;
+        step(1 / 60);
+        const n = h.gear.line; if (n && n !== had) { lines++; const a = n.anchor, m = n.normal; if (!w.isSolid(a.x - m.x * 0.05, a.z - m.z * 0.05, a.y - 0.05)) R.loose++; } had = n;
+        if (w.isSolid(h.pos.x, h.pos.z, h.pos.y + 0.9)) R.inside++; if (h.pos.x < x0 || h.pos.x > x1 || h.pos.z < z0 || h.pos.z > z1 || up() < -3) R.out++;
+      }
+      R.lines += lines; R.runs.push([name, Math.round(h.pos.distanceTo(from) / 10), lines]); I.touch.swing = false; I.keys.clear();
+    }
+    // wild swinging in random directions from everywhere must stay out of walls and inside the map
+    let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (const p of game.PLACES) { put(p[1], p[2], p[3]); let yaw = rnd() * 6; for (let i = 0; i < 1200; i++) { if (i % 45 === 0) { yaw += (rnd() - 0.5) * 3; I.touch.swing = !I.touch.swing && rnd() < 0.9; if (I.touch.swing) I.presses.add('Swing'); I.keys = new Set(rnd() < 0.8 ? ['KeyW', 'ShiftLeft'] : ['KeyA']); } follow.yaw = yaw; step(1 / 30); if (w.isSolid(h.pos.x, h.pos.z, h.pos.y + 0.9)) R.inside++; if (!h.pos.toArray().every(Number.isFinite) || (h.pos.y < 40 && (h.pos.x < x0 || h.pos.x > x1 || h.pos.z < z0 || h.pos.z > z1)) || (up() < -3 && w.isLand(h.pos.x, h.pos.z))) R.out++; } }
+    I.touch.swing = false; I.keys.clear();
+    // Space in the air fires a line too, and speed carries over when it is let go
+    put(-107, 600, 0, 3.09); for (let i = 0; i < 20; i++) step(1 / 60); follow.yaw = 3.09; I.keys = new Set(['KeyW', 'ShiftLeft', 'Space']); I.presses.add('Space'); for (let i = 0; i < 14; i++) step(1 / 60); I.keys.delete('Space'); step(1 / 60); I.keys.add('Space'); I.presses.add('Space'); step(1 / 60); R.space = !!h.gear.line;
+    for (let i = 0; i < 300 && !(h.vel.y > 5 && i > 60); i++) { follow.yaw = 3.09; step(1 / 60); } const v = flat(); I.keys.delete('Space'); for (let i = 0; i < 20; i++) step(1 / 60); R.keep = [v, flat()];
+    I.keys.clear(); put(56, -28); h.pos.y += 150; h.grounded = false; for (let i = 0; i < 700 && !h.grounded; i++) step(1 / 60); R.drop = [h.grounded, up()];
+    return R;
+  });
+  check('swings along every main street', r.runs.every(([, v, n]) => v > 12 && n > 3), JSON.stringify(r.runs)); check('claws only bite real walls', r.lines > 20 && !r.loose, `${r.lines} lines, ${r.loose} loose`);
+  check('never through a wall or off the map', !r.inside && !r.out, JSON.stringify([r.inside, r.out])); check('Space works as the grapple in the air', r.space); check('speed carries on after letting go', r.keep[0] > 12 && r.keep[1] > r.keep[0] * 0.9, JSON.stringify(r.keep));
+  check('a long fall ends in a safe landing', r.drop[0] && Math.abs(r.drop[1]) < 0.5, JSON.stringify(r.drop)); check('no page errors', !page.errors.length, page.errors.join('\n')); await page.close();
+  }
+
   async function phoneTest() {
   const phone = await open({ ...devices['iPhone 13 landscape'], deviceScaleFactor: 1 });
   await phone.tap('#play'); const cdp = await phone.context().newCDPSession(phone), touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
@@ -113,6 +146,7 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
   await send('touchStart', 250); await send('touchMove', 190); await send('touchStart', 190, 400); await send('touchMove', 190, 460); await send('touchStart', 190, 460, 1);
   const multi = await phone.evaluate(() => { const r = game.keep.call(game.input, 0.016); game.input.read = game.keep; return { y: r.y, run: r.run, look: r.look.x, jump: r.presses.has('Space') && r.jump }; }); await send('touchEnd');
   check('three fingers at once', multi.y > 0.9 && multi.run && multi.look > 0.1 && multi.jump, JSON.stringify(multi));
+  const grip = await phone.locator('#swing').boundingBox(); await touch('touchStart', grip.x + 40, grip.y + 40); check('the Swing button fires a line', await phone.waitForFunction(() => game.hero.gear.line, null, { timeout: 20000 }).then(() => true, () => false)); await touch('touchEnd'); check('lifting the thumb lets go', await phone.waitForFunction(() => !game.hero.gear.line, null, { timeout: 20000 }).then(() => true, () => false));
   await phone.tap('#minimap'); check('tapping the small map opens the map', await phone.isVisible('#map')); await phone.tap('#close');
   await phone.setViewportSize({ width: 390, height: 664 }); await phone.waitForTimeout(1500); if (out) await phone.screenshot({ path: `${out}/portrait.jpg` });
   await phone.tap('#minimap'); if (out) await phone.screenshot({ path: `${out}/portrait-map.jpg` });

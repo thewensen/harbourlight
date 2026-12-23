@@ -71,6 +71,8 @@ export class Forest {
     const inPark = (x, z) => data.grass.some((rings) => { const r = rings[0]; let inside = false; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if (r[i + 1] > z !== r[j + 1] > z && x < ((r[j] - r[i]) * (z - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) inside = !inside; return inside; });
     const wood = lit(new THREE.MeshLambertMaterial({ vertexColors: true })), map = leafTexture();
     const leaf = lit(new THREE.MeshLambertMaterial({ map, vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide }), 'leaves', (s) => {
+      // leaves close to the camera thin out, so swinging through a tree never blocks the view
+      s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', 'if (length(vRay) < 3. + 6. * fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(.0671, .00584))))) discard;\n#include <map_fragment>');
       s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);') // soft shading for the whole crown
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * vec3(1.1, 1.15, .5) * (skyVisible(vRay + cameraPosition, vec3(0.)) * .3 + pow(max(dot(normalize(vRay), uSun), 0.), 3.) * .9) * (1. - uNight);');
     });
