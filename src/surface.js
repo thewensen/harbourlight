@@ -101,6 +101,9 @@ void facade(inout vec3 col, vec3 n, vec3 view, float vis) {
   vec2 p = vWall, fw = fwidth(vWall);
   if (style > 9.5) { if (p.y < 4.5 && fract(vKind.x + .01) < .1) style = 0.; else { tower(col, n, view, vis); return; } }
   if (style > 8.5) { col *= .55 + .7 * texel(p / 4., 3.).g; return; }
+  if (style > 6.5) { // plain walls: 7 sandstone blocks, 8 brick
+    vec3 t = texel(p / (style > 7.5 ? vec2(1.5, .9) : vec2(3.4)), 2.); col *= mix(vec3(dot(t, vec3(.33)) / .36), t / vec3(.46, .36, .22), .3) * (.74 + .26 * noise(vec2(p.x * 2.2, p.y * .12)) + .22 * noise(p * vec2(.15, .08))); return;
+  }
   bool band = style > 4.5, arched = !band && style > 3.5; if (arched) style = 2.; if (band) style = 1.;
   bool curtain = style < .5, shop = p.y < 4.5 && fract(vKind.x + .01) < .1; // walls marked .25 have no shopfront
   vec2 cell = curtain ? vec2(1.5, 3.7) : style < 1.5 ? vec2(2.4 + floor(seed * 3.) * .8, 3.7) : style < 2.5 ? vec2(3.1, 4.1) : vec2(2.8, 3.5);

@@ -37,7 +37,7 @@ const BUMP = (tangent) => `#include <normal_fragment_maps>
   { vec3 wn = inverseTransformDirection(normal, viewMatrix), T = ${tangent}, B = cross(wn, T);
     normal = normalize((viewMatrix * vec4(T * bump.x + B * bump.y + wn * bump.z, 0.)).xyz); }`;
 
-function facadeMaterial() {
+export function facadeMaterial() {
   return lit(new THREE.MeshLambertMaterial({ vertexColors: true }), 'facade', (s) => {
     Object.assign(s.uniforms, towerUniforms);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 info; varying vec2 vWall; flat varying vec2 vKind; varying vec3 vN;')
@@ -184,7 +184,7 @@ function addBuildings(data, world, scene) {
   const chunks = new Map(), material = facadeMaterial();
   world.roofs = {};
   for (const b of data.buildings.slice().sort((p, q) => p.b - q.b)) { // from the ground up, so upper storeys can rest on lower ones
-    const rings = metres(b.r), [x, z] = rings[0], seed = rand(x, z), tints = b.c ? [b.c] : TINTS[b.s === 4 ? 2 : b.s === 5 || b.s > 9 ? 1 : b.s], outer = rings[0];
+    const rings = metres(b.r), [x, z] = rings[0], seed = rand(x, z), tints = b.c ? [b.c] : TINTS[b.s === 4 ? 2 : b.s > 4 ? 1 : b.s], outer = rings[0];
     let lo = Infinity, hi = -Infinity, mean = 0;
     for (let i = 0; i < outer.length; i += 2) for (const t of [0, 0.5]) { const h = height(outer[i] + (outer[(i + 2) % outer.length] - outer[i]) * t, outer[i + 1] + (outer[(i + 3) % outer.length] - outer[i + 1]) * t); lo = Math.min(lo, h); hi = Math.max(hi, h); mean += h / outer.length; }
     const raised = b.b > 0, top = Math.max(mean + b.t, hi + Math.min(b.t, 4)), small = b.t < 6;
@@ -221,7 +221,7 @@ function addBuildings(data, world, scene) {
       }
     });
     if (dressed) trim(s, rings[0], b, hi, top, seed, x, z);
-    s.color(b.s === 3 ? '#8a5f4c' : '#8b8a86', 0.8 + seed * 0.35);
+    s.color(b.s === 3 || b.s === 8 ? '#8a5f4c' : '#8b8a86', 0.8 + seed * 0.35);
     s.flat(rings, top, [x, z, 9, seed]);
     const area = Math.abs(ringArea(rings[0]));
     if (b.t > 22 && area > 250 && rings.length === 1 && b.s !== 4) { // plant room, inset from the edge

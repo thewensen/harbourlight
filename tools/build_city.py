@@ -15,6 +15,7 @@ from collections import defaultdict
 
 import pyarrow.parquet as pq
 import shapely
+from shapely.affinity import rotate
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import linemerge, substring, unary_union
 from shapely.strtree import STRtree
@@ -43,6 +44,15 @@ KNOWN = [
     ((144, -587), {"only": 22.8, "m": "sandstone", "c": "#cdb792", "p": 1}),  # Customs House
     ((125, -682), {"only": 12.4, "m": "station", "c": "#a08f84"}),    # Circular Quay station: polished granite, steel window bands
     ((-28, -822), {"base": 20, "m": "sandstone", "c": "#cba679", "p": 1}),    # Museum of Contemporary Art
+    # Macquarie Street and Hyde Park; roofs, verandahs, towers and spires are in src/macquarie.js
+    ((306, 0), {"only": 8.2, "m": "sandstone", "c": "#d8c49b", "p": 1}), ((289, 160), {"only": 8.2, "m": "sandstone", "c": "#dcc08c", "p": 1}),
+    ((364, -121), {"only": 16.4, "m": "sandstone", "c": "#c9ac7c", "p": 1, "cut": (367.2, -151.3, 24, 8.4)}),  # its portico is open
+    ((290, 100), {"only": 12.6, "m": "sandstone", "c": "#c0a881", "p": 1}), ((300, 44), {"only": 12.6, "m": "sandstone", "c": "#c0a881", "p": 1}), ((296, 76), {"only": 14, "m": "sandstone", "c": "#c6ae86", "p": 1}),
+    ((345, 40), {"only": 10, "m": "brick", "c": "#b98a62", "p": 1}), ((324, 233), {"only": 10.5, "m": "brick", "c": "#a67e68", "p": 1}), ((370, 275), {"only": 17, "m": "sandstone", "c": "#c9aa76", "p": 1}),
+    ((376, 409), {"only": 11, "m": "blocks", "c": "#c2a678"}), ((175, 216), {"only": 9, "m": "bricks", "c": "#94705f"}), ((366, 757), {"only": 16.8, "m": "sandstone", "c": "#ccb083", "p": 1}),
+    ((285.8, 221.2), {"only": 3.2, "m": "bricks", "c": "#a67e68"}), ((285.5, 235), {"only": 3.2, "m": "bricks", "c": "#a67e68"}), ((290, 200), {"only": 3.2, "m": "bricks", "c": "#a67e68"}),  # the Barracks' walls and gate lodges
+    ((124, 216), {"only": 9, "m": "sandstone", "c": "#cfc3a6", "p": 1}), ((158, 239), {"only": 9, "m": "sandstone", "c": "#cfc3a6", "p": 1}), ((327, -69), {"only": 12.6, "m": "sandstone", "c": "#c9b48c", "p": 1}),  # King Street Courts; the library's 1988 wing
+    ((262, -505), {"only": 14, "m": "sandstone", "c": "#c9ac7c", "p": 1}),  # the old Treasury, now the front of the InterContinental
     ((213, -598), {"m": "glass", "c": "#7fa3ad"}), ((345, -827), {"m": "concrete", "c": "#dccfb6"}), ((359, -920), {"m": "concrete", "c": "#dccfb6"}),
 ]
 # The best-known towers, whose map data is missing a height, out of date or silent about their looks. Each entry: a point inside the outline,
@@ -150,7 +160,7 @@ def height_of(r, fallback=None):
 
 def facade(material, top, r):
     """0 glass curtain wall, 1 concrete grid, 2 sandstone, 3 brick, 4 arched sandstone, 5 long window strips."""
-    known = {"sandstone": 2, "stone": 2, "brick": 3, "glass": 0, "concrete": 1, "arched": 4, "station": 5}
+    known = {"sandstone": 2, "stone": 2, "brick": 3, "glass": 0, "concrete": 1, "arched": 4, "station": 5, "blocks": 7, "bricks": 8}
     if material in known:
         return known[material]
     if top > 45:
@@ -202,8 +212,11 @@ def buildings(cache):
         material = known_as.get("m") or b["facade_material"]
         if name == "Museum of Contemporary Art":
             g = g.intersection(box(-60, -862, 20, -780))  # the newer wing is modelled in src/places.js
+        if "cut" in known_as:  # (x, z, width, depth) of an open porch the map draws as solid
+            x, z, w, d = known_as["cut"]
+            g = g.difference(rotate(box(x - w / 2, z - d / 2, x + w / 2, z + d / 2), 6))
         if "only" in known_as:
-            emit(g, 0, known_as["only"], name, material, colour, known_as.get("p"))
+            emit(g, 0, known_as["only"], name, material, colour, known_as.get("p", 0))
             continue
         if name == "Strand Arcade":
             material = "arched"
