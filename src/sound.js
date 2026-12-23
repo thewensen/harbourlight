@@ -23,7 +23,7 @@ export class Sound {
 
   /** Fetch the recordings; they are decoded once and shared by every context after that. */
   async load(ctx = this.ctx) {
-    this.loading ??= Promise.all(['json', 'mp3'].map(async (t) => { const r = await fetch(stamped(`./audio/effects.${t}`)); if (!r.ok) throw new Error(`effects.${t}: ${r.status}`); return t === 'json' ? r.json() : r.arrayBuffer(); }))
+    this.loading ??= Promise.all(['json', 'mp3'].map(async (t) => { const r = await fetch(`./audio/effects.${t}`); if (!r.ok) throw new Error(`effects.${t}: ${r.status}`); return t === 'json' ? r.json() : r.arrayBuffer(); }))
       .then(([places, data]) => new Promise((done, fail) => ctx.decodeAudioData(data, (b) => { this.places = places; this.clips = b; done(); }, fail))); // older Safari only takes callbacks
     try { await this.loading; } catch (e) { this.loading = null; console.warn('No sound effects:', e?.message ?? e); }
   }

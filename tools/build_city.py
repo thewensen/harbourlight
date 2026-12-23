@@ -23,7 +23,7 @@ from shapely.strtree import STRtree
 ORIGIN = (151.2093, -33.8675)  # Martin Place
 KX = 111320 * math.cos(math.radians(ORIGIN[1]))
 KZ = 110920
-CORE = (151.1983, -33.8765, 151.2165, -33.8535)  # west, south, east, north
+CORE = (151.1983, -33.8858, 151.2165, -33.8535)  # west, south, east, north
 WIDTH = {"motorway": 9, "trunk": 9, "primary": 13, "secondary": 13, "tertiary": 11, "residential": 8.5,
          "unclassified": 8.5, "living_street": 6, "service": 4.5, "pedestrian": 10}
 DRIVE = set(WIDTH) - {"pedestrian"}
@@ -66,6 +66,11 @@ KNOWN = [
     ((-335, 165), {"m": "sandstone", "c": "#ddd2b6"}), ((-342, -63), {"m": "brick", "c": "#9c7a62"}), ((-193, 381), {"m": "brick", "c": "#9b6f58"}), ((-164, 389), {"m": "sandstone", "c": "#cdbb95"}), ((-181, 270), {"m": "sandstone", "c": "#d5cbb4"}),
     ((-357, -194), {"m": "sandstone", "c": "#8d9a80"}), ((94, -166), {"m": "sandstone", "c": "#ac968a"}), ((286, -352), {"m": "sandstone", "c": "#cbb39c"}), ((294, -407), {"m": "sandstone", "c": "#d9d0bd"}), ((52, 204), {"m": "sandstone", "c": "#cdb48a"}),
     ((53, 309), {"m": "sandstone", "c": "#cfb88d"}), ((262, -505), {"only": 14, "m": "sandstone", "c": "#c9ac7c", "p": 1}),  # the old Treasury, now the front of the InterContinental
+    # Central, Chinatown and Ultimo; the clock tower, gates, spires and turrets are in src/central.js and src/chinatown.js
+    ((-217, 1689), {"m": "blocks", "c": "#cbb083", "p": 1}), ((-203, 1759), {"only": 6, "m": "sandstone", "c": "#cbb083", "p": 1}), ((-165, 1924), {"only": 7, "m": "sandstone", "c": "#cbb083", "p": 1}), ((-195, 1718), {"only": 8, "m": "blocks", "c": "#cbb083"}),
+    ((-534, 1381), {"base": 13, "m": "warehouse", "c": "#9c5f48"}), ((-679, 1394), {"base": 12, "m": "warehouse", "c": "#9c5f48"}), ((-616, 1464), {"only": 20, "m": "brick", "c": "#9c5f48", "p": 1}), ((-271, 1336), {"base": 17, "m": "warehouse", "c": "#a0705a", "p": 1}),
+    ((-787, 1793), {"m": "concrete", "c": "#a3978a", "whole": 1}), ((-790, 1911), {"m": "glass"}), ((-25, 1102), {"m": "sandstone", "c": "#e9e5d6"}), ((-474, 1784), {"m": "brick", "c": "#a2705a"}), ((-406, 1614), {"only": 10, "m": "blocks", "c": "#bfa57a"}), ((-573, 1739), {"m": "brick", "c": "#a8755c"}), ((-237, 1348), {"m": "brick", "c": "#97634e"}),
+    ((-901, 1188), {"only": 17, "m": "warehouse", "c": "#a87d63", "p": 1}), ((-693, 1798), {"m": "sandstone", "c": "#d9cdb0"}), ((-41, 1262), {"m": "concrete", "c": "#a9a59c"}), ((-655, 1110), {"only": 9, "m": "brick", "c": "#a5704f"}), ((-1018, 1895), {"only": 11, "m": "blocks", "c": "#bfa57a"}),
     ((213, -598), {"m": "glass", "c": "#7fa3ad"}), ((345, -827), {"m": "concrete", "c": "#dccfb6"}), ((359, -920), {"m": "concrete", "c": "#dccfb6"}),
 ]
 # The best-known towers, whose map data is missing a height, out of date or silent about their looks. Each entry: a point inside the outline,
@@ -91,9 +96,11 @@ TOWERS = [
     ((-795, 1042), 27, "veil", "#b7a48c", None), ((-977, 201), 6, "clear", "#e6e9e8", "museum"), ((-648, 784), 34.8, "champagne", "#cbb795", None), ((-583, 867), 34.8, "champagne", "#cbb795", None),
     ((-626, 426), None, "clear", "#d9ddd8", None), ((-651, 429), None, "clear", "#d9ddd8", None), ((-646, 459), None, "clear", "#d9ddd8", None), ((-667, 560), None, "clear", "#d9ddd8", None), ((-650, 486), None, "clear", "#d9ddd8", None),
     ((-554, 223), None, "bands", "#d6d6d0", None), ((-554, 291), None, "bands", "#d6d6d0", None),
+    # the southern end; "stack" towers are mapped as nested blocks with only their storeys counted, so the whole stack is scaled to the real height
+    ((-238, 1030), 230, "clear", "#d3d9da", "stack"), ((-274, 1107), 222, "clear", "#c6cfd1", "stack"), ((-180, 1066), 156, "balcony", "#d8ccb6", "stack"), ((-567, 1404), 168, "balcony", "#d9cab0", "stack"),
+    ((-787, 1793), 120, "precast", "#a3978a", None), ((-760, 1896), 117, "green", "#8fa07c", None), ((-429, 1813), 183, "steelgrid", "#c9cccb", None), ((-923, 1823), None, "perforated", "#b4b8b8", None), ((-743, 1484), 44, "ochre", "#b08a60", "folded"), ((-658, 1152), 27, "clear", "#c2a27c", "wound"),
     ((-89, 959), 32, None, "#b7aea0", None),  # Castlereagh Place: approved, 267 m, not built yet
 ]
-SKYLINE = [((-196, 1046), 34, 30, 230), ((-292, 1064), 38, 38, 222)]  # World Tower and Latitude, just outside the mapped area and missing from it; places read from their street corners
 MARTIN = LineString([(-198, -2.6), (262, 48)])
 MALL = LineString([(-90, 155), (-99.5, 364)])
 QUAY = box(20, -1000, 330, -690)
@@ -183,7 +190,7 @@ def height_of(r, fallback=None):
 
 def facade(material, top, r):
     """0 glass curtain wall, 1 concrete grid, 2 sandstone, 3 brick, 4 arched sandstone, 5 long window strips."""
-    known = {"sandstone": 2, "stone": 2, "brick": 3, "glass": 0, "concrete": 1, "arched": 4, "station": 5, "blocks": 7, "bricks": 8, "plain": 9}
+    known = {"sandstone": 2, "stone": 2, "brick": 3, "glass": 0, "concrete": 1, "arched": 4, "station": 5, "warehouse": 6, "blocks": 7, "bricks": 8, "plain": 9}
     if material in known:
         return known[material]
     if top > 45:
@@ -265,11 +272,12 @@ def buildings(cache):
         for p, h in known:
             if p["name"] == "Sydney Tower":
                 marks["Sydney Tower"] = p["g"]
-            if p["name"] == "Sydney Tower" or h > 280:
+            if p["name"] in ("Sydney Tower", "Central Clocktower") or h > 280:
                 continue  # modelled by hand in the game
             base = p["min_height"] or (p["min_floor"] or 0) * STOREY
             emit(p["g"], base if base < h else 0, h, name if whole else None, (material if known_as.get("whole") else p["facade_material"] or material), colour, known_as.get("p"))
     settle(out)
+    passage(out)
     towers(out)
     return out, marks, covers
 
@@ -283,16 +291,22 @@ def towers(rows):
         if not here:
             print("no tower at", x, z)
             continue
-        if shape in ("spire", "steps"):  # mapped as a stack of blocks: dress them all
+        if shape == "stack":
+            zone = max((shapes[i] for i in here), key=lambda g: g.area).buffer(3)
+            dressed = [i for i, g in enumerate(shapes) if zone.contains(g.centroid) and rows[i]["t"] > 60]
+            k = top / max(rows[i]["t"] for i in dressed)
+            for i in dressed:
+                rows[i]["t"] = round(rows[i]["t"] * k, 1)
+        elif shape in ("spire", "steps"):  # mapped as a stack of blocks: dress them all
             zone = max((shapes[i] for i in here), key=lambda g: g.area).buffer(30)
             dressed = [i for i, g in enumerate(shapes) if rows[i]["t"] > 80 and zone.contains(g.centroid)]
         else:
             dressed = [max(here, key=lambda i: rows[i]["t"])]
         for i in dressed:
             rows[i].update({"c": colour} if kind is None else {"s": 10 + KINDS.index(kind), "c": colour})
-        if top and shape not in ("spire", "steps"):
+        if top and shape not in ("spire", "steps", "stack"):
             rows[dressed[0]]["t"] = top
-        if shape:
+        if shape and shape != "stack":
             rows[max(dressed, key=lambda i: rows[i]["t"])]["h"] = shape
     seen = {id(rows[i]) for i in range(len(rows)) if rows[i]["s"] >= 10}
     usual = [("blue", "#8fa3ad"), ("granite", "#a89a8c"), ("clear", "#b9bdbb"), ("bands", "#cfc8b8"), ("bronze", "#7d6a58"), ("precast", "#cdbfa8"), ("green", "#8fa39d"), ("whitegrid", "#d5d0c5"), ("dark", "#55585a"), ("bands", "#b3aca0"), ("champagne", "#b9ae9c"), ("silver", "#aeb2b2")]
@@ -300,6 +314,16 @@ def towers(rows):
         if row["t"] > 45 and row["b"] == 0 and row["s"] < 2 and id(row) not in seen and "c" not in row:
             kind, colour = usual[int(seeded(g.centroid.buffer(1), 7) * len(usual)) % len(usual)]
             row.update({"s": 10 + KINDS.index(kind), "c": colour})
+
+
+def passage(rows):
+    """A way through Central's front range, from the tram terrace to the concourse: the storey it cuts becomes two pieces, and the rest sits on them. y holds true heights."""
+    from shapely.geometry import LineString, Polygon
+    row = next(r for r in rows if r.get("n") == "Central" and r.get("p")); hole = LineString([(-2694, 16409), (-2817, 16599)]).buffer(33, cap_style=2)
+    ring = row["r"][0]; low = Polygon(list(zip(ring[::2], ring[1::2]))).difference(hole); assert len(low.geoms) == 2
+    for part in low.geoms:
+        rows.append({**row, "r": [[round(v) for p in list(part.exterior.coords)[:-1] for v in p]], "y": [None, 26.05]})
+    row["y"] = [26.05, None]
 
 
 def settle(rows):
@@ -340,8 +364,11 @@ def roads(cache, pylon):
     for s in load(cache, "seg"):
         if s["subtype"] != "road" or s["class"] not in WIDTH or "Tunnel" in (s["name"] or ""):
             continue
+        if s["name"] in ("Railway Colonnade Drive", "Inner West Light Rail"):
+            continue  # climbs to Central Station; drawn in src/central.js
         for a, b, level, tunnel, bridge in spans(s):
             line = substring(s["g"], a, b, normalized=True).intersection(south)
+            tunnel = tunnel and s["name"] != "Hay Street"  # only passes under the railway
             if tunnel or line.geom_type != "LineString" or line.length < 2 or not line.intersects(AREA.buffer(150)):
                 continue
             ways.append({"p": list(line.segmentize(12).coords), "c": s["class"], "n": s["name"] or "",
@@ -401,6 +428,80 @@ def roads(cache, pylon):
             was = up
         flush(run, was, w)
     return ground, decks
+
+
+RAMP = [((-205, 1402), 0), ((-193, 1428), 0), ((-202, 1471), 0), ((-207, 1490), 0), ((-213, 1501), 10.7), ((-277, 1598), 17.9), ((-281, 1610), 18.3), ((-280, 1619), 18.4), ((-274, 1627), 18.4), ((-196, 1677), 18.4), ((-186, 1678), 18.3), ((-179, 1677), 18.2),
+        ((-171, 1670), 18), ((-153, 1644), 17.5), ((-133, 1612), 16.3), ((-123, 1589), 15.4), ((-91, 1445), 8.4), ((-94, 1432), 0), ((-100, 1424), 0), ((-112, 1418), 0), ((-146, 1410), 0)]  # the tram loop up to the station's front door, with heights in metres; 0 follows the street
+
+
+def through(lines):
+    """Tram lines carried straight on through the points where tracks cross over, so that one line runs from end to end."""
+    lines = [list(zip(l[::2], l[1::2])) for l in lines]
+    way = lambda a, b: math.atan2(b[0] - a[0], b[1] - a[1])
+    while True:
+        best = None
+        for i, a in enumerate(lines):
+            for j, b in enumerate(lines):
+                if i == j:
+                    continue
+                for f in (a, a[::-1]):
+                    for g in (b, b[::-1]):
+                        if math.dist(f[-1], g[0]) < 5:
+                            turn = abs((way(f[-2], f[-1]) - way(g[0], g[1]) + math.pi) % (2 * math.pi) - math.pi)
+                            if turn < 0.35 and (best is None or turn < best[0]):
+                                best = turn, i, j, f + g[1:]
+        if not best:
+            return [[v for p in l for v in p] for l in lines if sum(math.dist(p, q) for p, q in zip(l, l[1:])) > 600]
+        _, i, j, new = best
+        lines = [l for k, l in enumerate(lines) if k not in (i, j)] + [new]
+
+
+def railway(infra, segs, road, rail, solid, land):
+    """Central's yard: tracks, platforms, and the banks and bridges that carry them over the streets."""
+    lines = []
+    for s in segs:
+        if s["class"] == "standard_gauge":
+            for a, b, level, tunnel, _ in spans({**s, "road_flags": s["rail_flags"]}):
+                line = substring(s["g"], a, b, normalized=True).intersection(AREA)
+                if level >= 0 and not tunnel:
+                    lines += [g for g in getattr(line, "geoms", [line]) if g.geom_type == "LineString" and g.length > 1 and g.bounds[1] > 1300]
+    platforms = [r for r in infra if r["class"] == "platform" and is_area(r) and (r["level"] or 0) >= 0 and "Platform" in (r["name"] or "")]
+    decks = unary_union([r["g"].buffer(0) for r in platforms])
+    bridges = [r for r in infra if r["class"] in ("bridge", "viaduct") and is_area(r) and AREA.contains(r["g"]) and r["g"].centroid.y > 1400]
+    span = max((r["g"] for r in bridges if r["class"] == "bridge"), key=lambda g: g.area).buffer(0)
+    drive = max((r["g"] for r in bridges if r["class"] == "viaduct"), key=lambda g: g.area).buffer(0)
+    city = unary_union([g for g in lines if g.intersects(box(-215, 1330, 0, 1790))]).intersection(box(-215, 1330, 0, 1800))
+    bank = unary_union([city.buffer(3.4, cap_style="flat"), span]).buffer(1.5).buffer(-1.5).intersection(box(-215, 1330, 0, 1790)).simplify(0.2)
+    streets = unary_union([road.buffer(4.5), rail.buffer(4)])
+    pieces = []
+
+    def cut(shape, kind, bands):
+        for open_, part in ((1, shape.intersection(streets)), (0, shape.difference(streets))):
+            for p in polys(part):
+                for band in bands:
+                    for q in polys(p.intersection(band)):
+                        for k in range(0, 60, 8) if open_ else (None,):  # small tiles over a street, because the ground rises to meet some of them
+                            tile = q if k is None else q.intersection(box(math.floor(q.bounds[0] / 8) * 8 + k, -9999, math.floor(q.bounds[0] / 8) * 8 + k + 8, 9999))
+                            pieces.extend({"r": rings(g)[0], "k": kind, "o": open_} for g in polys(tile) if g.area > 0.3)
+
+    cut(bank, "rail", [box(-215, z, 0, z + 12) for z in range(1326, 1800, 12)])
+    ax, az, bx, bz = -221, 1494, -290, 1612
+    d = math.dist((ax, az), (bx, bz))
+    ux, uz = (bx - ax) / d, (bz - az) / d
+    cut(drive, "drive", [LineString([(ax + ux * t, az + uz * t), (ax + ux * (t + 5), az + uz * (t + 5))]).buffer(60, cap_style="flat") for t in range(-20, 160, 5)])
+    for r in platforms:  # in short lengths, each level
+        x, z, l, w, a = slab(r["g"])
+        a, g = math.radians(a), r["g"].buffer(0).simplify(0.2)
+        px, pz = math.sin(a), math.cos(a)
+        at = lambda t: (x / 10 + px * t, z / 10 + pz * t)
+        for p in polys(g):
+            for t in range(-l // 20 - 12, l // 20 + 12, 12):
+                pieces.extend({"r": rings(q)[0], "k": "platform", "o": 0} for q in polys(p.intersection(LineString([at(t), at(t + 12)]).buffer(80, cap_style="flat"))) if q.area > 0.3)
+    yard = unary_union(lines).intersection(box(-1000, 1690, 200, 2100)).buffer(3.2, cap_style="flat").buffer(3).buffer(-3)
+    ballast = yard.difference(unary_union([decks, solid.buffer(0.3), road.buffer(1), bank.intersection(streets)])).intersection(land).simplify(0.25)
+    merged = linemerge(lines)
+    return {"tracks": [flat(l.simplify(0.15).coords) for l in getattr(merged, "geoms", [merged]) if l.length > 4],
+            "pieces": pieces, "ramp": [[dm(x), dm(z), dm(y)] for (x, z), y in RAMP]}, ballast
 
 
 def street_lamps(ground, free):
@@ -662,8 +763,6 @@ def skyline(cache):
                 continue  # a sample of low buildings is enough at this distance
             h = max(h, 7 + seeded(g, 1) * 5)
         out.append({"r": flat(list(g.minimum_rotated_rectangle.exterior.coords)[:-1]), "t": round(h)})
-    for (x, z), w, d, top in SKYLINE:
-        out.append({"r": flat([(x - w / 2, z - d / 2), (x + w / 2, z - d / 2), (x + w / 2, z + d / 2), (x - w / 2, z + d / 2)]), "t": top})
     return out
 
 
@@ -740,6 +839,7 @@ def main(cache, out):
     # stops: raised platforms, with the shelters that stand on them
     rail = unary_union([s["g"] for s in segs if s["class"] == "light_rail"]).intersection(near)
     platforms = [r for r in infra if r["class"] == "platform" and is_area(r) and dict(r["source_tags"] or []).get("light_rail") == "yes"]
+    platforms = [r for r in platforms if "Grand Concourse" not in (r["name"] or "")]  # up on the station's terrace: src/central.js
     stops = [{"n": (r["name"] or "").replace(" Light Rail", ""), "p": rings(r["g"])[0], "s": slab(r["g"])} for r in platforms]
     apron = unary_union([r["g"] for r in platforms])
     for s in stops:  # platforms tagged only with a number take the name of the nearest stop
@@ -759,7 +859,9 @@ def main(cache, out):
     mall_floor = MALL.buffer(11.5, cap_style="flat").intersection(land).difference(road.buffer(0.3))
     # one surface per spot, so that nothing overlaps on the slopes
     plaza = plaza.difference(unary_union([granite, bed, apron, martin, mall_floor]))
-    pave = land.difference(unary_union([road, kerb, plaza, grass, granite, bed, apron, martin, mall_floor]))
+    central, ballast = railway(infra, segs, road, rail, solid, land)
+    plaza, grass = plaza.difference(ballast), grass.difference(ballast)
+    pave = land.difference(unary_union([ballast, road, kerb, plaza, grass, granite, bed, apron, martin, mall_floor]))
     pontoons = piers.intersection(QUAY).intersection(land).difference(coast.buffer(-0.5)).buffer(0.08)
     edge = land.buffer(-0.45).boundary.intersection(box(0, -900, 330, -690)).difference(unary_union([piers.buffer(1.2), solid.buffer(0.5)]))
     seawall = [flat(l.simplify(0.2).coords) for l in getattr(linemerge(edge), "geoms", [edge]) if l.length > 3]
@@ -799,7 +901,15 @@ def main(cache, out):
         return [flat([(r["g"].x, r["g"].y)]) for r in rows
                 if r["class"] == cls and r["g"].geom_type == "Point" and (AREA.contains(r["g"]) if anywhere else free(r["g"]))]
 
-    trees = points(nature, "tree")
+    trees = [t for t in points(nature, "tree") if min(math.dist(t, g) for g in ((-4916, 11400), (-4770, 13070))) > 140]  # none in front of the Dixon Street gates
+    fig = unary_union([g for g in green if g.contains(Point(-190, 1560)) or g.contains(Point(-170, 1530))])  # Belmore Park's big trees are missing from the map; set out by hand
+    if not fig.is_empty:
+        fx0, fz0, fx1, fz1 = fig.bounds
+        for i in range(int(fx0), int(fx1), 15):
+            for j in range(int(fz0), int(fz1), 15):
+                p = Point(i + seeded(Point(i, j).buffer(1), 5) * 8, j + seeded(Point(i, j).buffer(1), 6) * 8)
+                if grass.buffer(-2).contains(p) and fig.contains(p) and free(p) and seeded(p.buffer(1), 8) < 0.6 and all(math.dist((p.x * 10, p.y * 10), t) > 90 for t in trees):
+                    trees.append([dm(p.x), dm(p.y)])
     # Zelkova serrata 'Green Vase' at regular intervals (City of Sydney, George Street concept design)
     zelkovas, taken = [], [Point(x / 10, z / 10) for x, z in trees]
     clear = unary_union([solid.buffer(3.4), apron.buffer(2.8), bed.buffer(1.8), road.buffer(1)])
@@ -839,7 +949,7 @@ def main(cache, out):
         "land": [rings(p) for p in polys(land)], "pave": cells(pave), "kerbLines": [flat(l.coords) for l in getattr(road.boundary, "geoms", [road.boundary])],
         "road": cells(road), "kerb": cells(kerb), "plaza": cells(plaza), "grass": cells(grass),
         "lanes": lanes, "streets": streets, "routes": [r for ls in by_name.values() for r in joined(ls, 140)],
-        "trams": joined(rails, 60), "trees": trees, "zelkovas": zelkovas, "stops": stops, "bronze": bronze, "shelters": shelters, "granite": cells(granite), "bed": cells(bed), "martin": cells(martin), "mall": cells(mall_floor), "wharves": wharves, "pontoons": [rings(p) for p in polys(pontoons)], "seawall": seawall, "viaduct": viaduct, "lamps": street_lamps(ground, free),
+        "trams": through(joined(rails, 4)), "trees": trees, "zelkovas": zelkovas, "stops": stops, "bronze": bronze, "shelters": shelters, "granite": cells(granite), "bed": cells(bed), "ballast": cells(ballast), "central": central, "martin": cells(martin), "mall": cells(mall_floor), "wharves": wharves, "pontoons": [rings(p) for p in polys(pontoons)], "seawall": seawall, "viaduct": viaduct, "lamps": street_lamps(ground, free),
         "benches": points(infra, "bench"), "bins": points(infra, "waste_basket"), **kit,
         "awnings": shop_awnings(blds, solid, road, unary_union([plaza, mall_floor, martin])), "far": skyline(cache),
         "farLand": [rings(p) for p in polys(farland)], "farPark": [rings(p) for p in polys(farpark.intersection(farland).simplify(5))],

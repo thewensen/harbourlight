@@ -32,7 +32,7 @@ export async function loadSurfaces(bounds) {
 
 /** Load the hills, for the game and for the shaders. */
 export async function loadGround() {
-  const g = setGround(await (await fetch(stamped('./data/ground.json'))).json()), t = new THREE.DataTexture(Uint16Array.from(g.d, THREE.DataUtils.toHalfFloat), g.w, g.h, THREE.RedFormat, THREE.HalfFloatType);
+  const g = setGround(await (await fetch('./data/ground.json')).json()), t = new THREE.DataTexture(Uint16Array.from(g.d, THREE.DataUtils.toHalfFloat), g.w, g.h, THREE.RedFormat, THREE.HalfFloatType);
   t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true;
   env.uGround.value = t; env.uGroundBox.value.set(g.x - g.step / 2, g.z - g.step / 2, g.w * g.step, g.h * g.step);
 }
