@@ -45,21 +45,32 @@ export class CityMap {
     g.fillStyle = '#ffc266'; g.strokeStyle = '#10202c'; g.lineWidth = size * 0.25; g.stroke(); g.fill(); g.restore();
   }
 
-  draw(pos, heading, yaw) {
+  #dot(g, x, y, r, colour) { g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = colour; g.strokeStyle = '#10202c'; g.lineWidth = r * 0.5; g.stroke(); g.fill(); }
+
+  draw(pos, heading, yaw, jobs) {
     const c = this.small, g = c.getContext('2d'), h = c.width / 2, k = (SMALL * c.width) / 160 / SCALE;
     g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#17384d'; g.fillRect(0, 0, c.width, c.width);
     g.translate(h, h); g.rotate(yaw - Math.PI); g.scale(k, k);
     g.drawImage(this.sheet, -(pos.x - this.x0) * SCALE, -(pos.z - this.z0) * SCALE);
     g.setTransform(1, 0, 0, 1, 0, 0);
+    // where to go next, held at the rim when it is further than the map shows; otherwise the parcels waiting nearby
+    const goal = jobs.goal, s = Math.sin(yaw - Math.PI), q = Math.cos(yaw - Math.PI);
+    for (const p of goal ? [goal] : jobs.jobs.map((j) => j.from)) {
+      const dx = (p.x - pos.x) * SCALE * k, dz = (p.z - pos.z) * SCALE * k, far = Math.hypot(dx, dz), rim = h * 0.9; if (far > rim && !goal) continue;
+      const n = Math.min(1, rim / far); this.#dot(g, h + (dx * q - dz * s) * n, h + (dx * s + dz * q) * n, c.width * (goal ? 0.045 : 0.03), goal && !goal.pass && goal !== jobs.job.from ? '#8fe3c0' : '#ffc266');
+    }
     this.#arrow(g, h, h, yaw - heading, c.width * 0.05);
   }
 
-  drawBig(pos, heading) {
+  drawBig(pos, heading, jobs) {
     const c = this.plan, g = c.getContext('2d'), s = this.sheet;
     c.width = s.width; c.height = s.height; g.drawImage(s, 0, 0);
     const k = c.height / (c.clientHeight || c.height); // canvas pixels per screen pixel
     g.font = `600 ${12 * k}px system-ui, sans-serif`; g.textAlign = 'center'; g.lineWidth = 3 * k; g.strokeStyle = '#10202ccc';
     for (const [n, x, z] of PLACES) { const u = Math.min(c.width - 60 * k, Math.max(60 * k, (x - this.x0) * SCALE)), v = (z - this.z0) * SCALE; g.strokeText(n, u, v - 7 * k); g.fillStyle = '#fff'; g.fillText(n, u, v - 7 * k); g.beginPath(); g.arc((x - this.x0) * SCALE, v, 3 * k, 0, 7); g.fill(); }
+    const at = (p) => [(p.x - this.x0) * SCALE, (p.z - this.z0) * SCALE], route = jobs.route;
+    if (route.length) { g.beginPath(); g.moveTo(...at(pos)); for (const p of route) g.lineTo(...at(p)); g.strokeStyle = '#ffc266'; g.lineWidth = 3 * k; g.stroke(); }
+    for (const p of route.length ? route : jobs.jobs.map((j) => j.from)) this.#dot(g, ...at(p), 5 * k, route.length && p === route.at(-1) ? '#8fe3c0' : '#ffc266');
     this.#arrow(g, (pos.x - this.x0) * SCALE, (pos.z - this.z0) * SCALE, Math.PI - heading, 9 * k);
   }
 }

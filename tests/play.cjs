@@ -1,4 +1,4 @@
-// Plays the game in headless Chromium: node tests/play.cjs   (needs Playwright; writes screenshots to the folder in argv[2], if given; argv[3] = desktop, traffic, swing or phone runs just that part)
+// Plays the game in headless Chromium: node tests/play.cjs   (needs Playwright; writes screenshots to the folder in argv[2], if given; argv[3] = desktop, traffic, swing, jobs or phone runs just that part)
 const { chromium, devices } = require('playwright'), fs = require('fs'), http = require('http'), path = require('path');
 const root = path.join(__dirname, '..'), out = process.argv[2], types = { '.js': 'text/javascript', '.html': 'text/html', '.json': 'application/json' };
 let failures = 0;
@@ -15,7 +15,7 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
     return page;
   };
   const only = process.argv[3];
-  for (const [name, run] of [['desktop', desktop], ['traffic', trafficTest], ['swing', swingTest], ['phone', phoneTest]]) if (!only || only === name) await run();
+  for (const [name, run] of [['desktop', desktop], ['traffic', trafficTest], ['swing', swingTest], ['jobs', jobsTest], ['phone', phoneTest]]) if (!only || only === name) await run();
   await browser.close(); server.close(); process.exit(failures ? 1 : 0);
 
   async function desktop() {
@@ -134,6 +134,32 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
   check('a long fall ends in a safe landing', r.drop[0] && Math.abs(r.drop[1]) < 0.5, JSON.stringify(r.drop)); check('no page errors', !page.errors.length, page.errors.join('\n')); await page.close();
   }
 
+  async function jobsTest() {
+  const page = await open({ viewport: { width: 1280, height: 720 } }); await page.addScriptTag({ path: path.join(__dirname, 'pilot.js') });
+  await page.evaluate(() => { window.requestAnimationFrame = () => 0; game.input.view.requestPointerLock = () => {}; }); // headless Chrome floods itself with mouse events while the pointer is locked, until it runs out of memory
+  const r = await page.evaluate(() => {
+    const { jobs: J, hero: h, world: w, input: I, step, put, follow } = game, R = { spots: [], runs: [] };
+    for (const j of J.jobs) { for (const p of [j.from, ...j.stops]) if (w.isSolid(p.x, p.z, p.y + 1) || !Number.isFinite(p.y)) R.spots.push([j.id, p.x, p.z]); const e = pilot(j); R.runs.push([j.id, e.done, +e.time.toFixed(1), e.stamps, j.par[2]]); J.stage = 'idle'; }
+    R.saved = Object.keys(JSON.parse(localStorage.getItem('harbourlight.runs'))).length; const old = J.best.violin.time;
+    // standing still runs out of time, keeps the best, and hands the parcel back
+    const v = J.jobs[1]; J.begin(v); put(v.from.x, v.from.z); I.keys.clear(); for (let i = 0; i < 60 * (v.par[2] + 3); i++) step(1 / 60); R.late = [J.end.done, J.best.violin.time === old, J.open, h.bones.spine.children.includes(J.carried) && !J.carried.visible]; J.close();
+    J.begin(v); put(v.from.x, v.from.z); step(1 / 60); const running = J.stage; game.travel(game.PLACES[3]); R.travel = [running, J.stage];
+    // from the street, the winch alone climbs a building and vaults onto its roof
+R.climb = []; for (const [x, z, yaw] of [[-56, -120, 3.1], [-205, 420, 0], [60, 60, 3.05], [115, 250, 3.05]]) { put(x, z, 0, yaw); follow.yaw = yaw; for (let i = 0; i < 20; i++) step(1 / 60); const low = h.pos.y; I.presses.add('Swing'); I.touch.swing = I.touch.up = true; let i = 0, wall = 0; for (; i < 1500 && !(h.grounded && h.pos.y > low + 6); i++) { step(1 / 60); if (w.isSolid(h.pos.x, h.pos.z, h.pos.y + 0.9)) wall++; } I.touch.swing = I.touch.up = false; R.climb.push([h.grounded, Math.round(h.pos.y - low), +(i / 60).toFixed(1), wall]); } return R;
+  });
+  check('parcels, beacons and doors are in the clear', !r.spots.length, JSON.stringify(r.spots)); check('every run can be finished with three stamps', r.runs.length === 6 && r.runs.every((x) => x[1] && x[3] === 3), JSON.stringify(r.runs)); check('bests are saved', r.saved === 6);
+  check('running out of time ends the job and keeps the best', !r.late[0] && r.late[1] && r.late[2] && r.late[3], JSON.stringify(r.late)); check('travelling drops the job', r.travel[0] === 'run' && r.travel[1] === 'idle', JSON.stringify(r.travel)); check('the winch climbs from the street onto a roof', r.climb.every((c) => c[0] && c[1] > 6 && !c[3]), JSON.stringify(r.climb));
+  const snap = async (name) => { await page.evaluate(() => { game.draw(); game.draw(); document.getElementById('street').textContent = game.map.street(game.hero.pos.x, game.hero.pos.z); }); await page.screenshot({ path: path.join(out, name + '.jpg'), type: 'jpeg', quality: 90, timeout: 60000 }); };
+  await page.evaluate(() => document.body.classList.add('playing'));
+  await page.evaluate(() => { game.jobs.close(); game.jobs.sheet(); }); await snap('jobs-sheet'); await page.evaluate(() => { game.jobs.close(); });
+  await page.evaluate(() => { const J = game.jobs; pilot(J.jobs[1], (i, j) => j.stage === 'run' && j.at === 1 && j.time > 10 && game.hero.gear.line && game.hero.gear.age > 0.5); }); await snap('jobs-run');
+  await page.evaluate(() => { const J = game.jobs; pilot(J.jobs[2], (i, j) => j.stage === 'run' && j.at === 4 && Math.hypot(j.goal.x - game.hero.pos.x, j.goal.z - game.hero.pos.z) < 26); }); await snap('jobs-door');
+  await page.evaluate(() => { const J = game.jobs; pilot(J.jobs[4], (i, j) => j.stage === 'run' && j.at === 2 && j.time > 17.5); }); await snap('jobs-night');
+  await page.evaluate(() => { const J = game.jobs; J.begin(J.jobs[0]); for (let i = 0; i < 10; i++) game.step(1 / 60); }); await snap('jobs-parcel');
+  await page.evaluate(() => { pilot(game.jobs.jobs[0]); for (let i = 0; i < 70; i++) game.step(1 / 60); }); check('the result opens after a delivery', await page.evaluate(() => game.jobs.open)); await snap('jobs-result');
+  check('no page errors', !page.errors.length, page.errors.join('\n')); await page.close();
+  }
+
   async function phoneTest() {
   const phone = await open({ ...devices['iPhone 13 landscape'], deviceScaleFactor: 1 });
   await phone.tap('#play'); const cdp = await phone.context().newCDPSession(phone), touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
@@ -147,6 +173,8 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
   const multi = await phone.evaluate(() => { const r = game.keep.call(game.input, 0.016); game.input.read = game.keep; return { y: r.y, run: r.run, look: r.look.x, jump: r.presses.has('Space') && r.jump }; }); await send('touchEnd');
   check('three fingers at once', multi.y > 0.9 && multi.run && multi.look > 0.1 && multi.jump, JSON.stringify(multi));
   const grip = await phone.locator('#swing').boundingBox(); await touch('touchStart', grip.x + 40, grip.y + 40); check('the Swing button fires a line', await phone.waitForFunction(() => game.hero.gear.line, null, { timeout: 20000 }).then(() => true, () => false)); await touch('touchEnd'); check('lifting the thumb lets go', await phone.waitForFunction(() => !game.hero.gear.line, null, { timeout: 20000 }).then(() => true, () => false));
+  await phone.evaluate(() => document.getElementById('jobs').dispatchEvent(new Event('click'))); check('the Jobs button opens the sheet', await phone.evaluate(() => game.jobs.open)); await phone.screenshot({ path: path.join(out, 'phone-jobs.jpg'), type: 'jpeg', timeout: 60000 });
+  await phone.tap('[data-job=lamingtons]'); check('picking a job starts it', await phone.evaluate(() => !game.jobs.open && game.jobs.stage === 'fetch')); await phone.evaluate(() => { const p = game.jobs.job.from; game.hero.place(p.x, p.y, p.z, 3.1); }); await phone.waitForFunction(() => game.jobs.stage === 'run', null, { timeout: 20000 }); await phone.waitForTimeout(1500); await phone.screenshot({ path: path.join(out, 'phone-run.jpg'), type: 'jpeg', timeout: 60000 }); await phone.evaluate(() => game.jobs.drop());
   await phone.tap('#minimap'); check('tapping the small map opens the map', await phone.isVisible('#map')); await phone.tap('#close');
   await phone.setViewportSize({ width: 390, height: 664 }); await phone.waitForTimeout(1500); if (out) await phone.screenshot({ path: `${out}/portrait.jpg` });
   await phone.tap('#minimap'); if (out) await phone.screenshot({ path: `${out}/portrait-map.jpg` });

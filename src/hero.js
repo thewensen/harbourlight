@@ -55,7 +55,7 @@ export class Hero {
     this.heading = 0; this.phase = 0; this.air = 0; this.sinceJump = 9; this.crouch = 0; this.sway = 0; this.time = 0; this.aloft = 0;
     this.safe = new THREE.Vector3();
     this.gear = new Grapple(world, scene); this.bones.spine.add(this.gear.pack); this.gear.pack.position.set(0, 0.17, -0.165);
-    this.hold = null; this.swing = 0; this.spin = 0; this.lean = new THREE.Vector3(0, 1, 0); this.landed = 9; this.look = 0; this.hands = [new THREE.Vector3(), new THREE.Vector3()];
+    this.hold = null; this.over = null; this.swing = 0; this.spin = 0; this.lean = new THREE.Vector3(0, 1, 0); this.landed = 9; this.look = 0; this.hands = [new THREE.Vector3(), new THREE.Vector3()];
     this.grounded = false; this.splashed = false;
     this.contact = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ // soft darkening where the feet meet the ground
       transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -20, uniforms: { uFade: { value: 1 } },
@@ -71,7 +71,7 @@ export class Hero {
 
   /**
    * wish: desired direction on the ground (length 0..1); run and jump are held buttons; pressed is a fresh jump press.
-   * line: { held, pressed, yaw } for the grapple. Jump works as the grapple button too once airborne.
+   * line: { held, pressed, yaw, up } for the grapple. Jump works as the grapple button too once airborne.
    */
   update(dt, wish, run, jump, pressed, line = { held: false, pressed: false, yaw: this.heading }) {
     const { pos, vel, world, gear } = this, flat = Math.hypot(vel.x, vel.z);
@@ -101,7 +101,10 @@ export class Hero {
     if (this.sinceJump < 0.14 && this.air < 0.12 && vel.y <= 0.1) { vel.y = JUMP; this.air = 1; this.sinceJump = 9; this.grounded = false; }
     vel.y -= GRAVITY * (vel.y > 0 && !jump && !gear.line && this.air < 0.9 && flat < 11 ? 2 : 1) * dt;
     vel.y = Math.max(vel.y, -52);
-    if (gear.line) gear.pull(dt, pos, vel, wish, ax, az);
+    this.climb = !!gear.line && this.hold === 'line' && !!line.up;
+    if (this.climb && gear.line.length < 2.6 && gear.wait <= 0) this.#higher(ax, az);
+    if (this.over) { const o = this.over; o.left -= dt; if (o.left < 0 || this.grounded || gear.line) this.over = null; else { vel.x = o.x * o.go; vel.z = o.z * o.go; if ((pos.x - o.ax) * o.x + (pos.z - o.az) * o.z > 1.5) this.over = null; } } // carried across until the feet are over the roof
+    if (gear.line) gear.pull(dt, pos, vel, wish, ax, az, this.climb);
 
     const steps = Math.ceil((Math.hypot(vel.x, vel.z) * dt) / 0.25) || 1, wasFalling = vel.y, [x0, z0, x1, z1] = world.bounds;
     for (let i = 0; i < steps; i++) {
@@ -133,9 +136,24 @@ export class Hero {
     this.sync(); this.animate(dt, speed);
   }
 
+  /** Winched all the way in and still climbing: throw the claw higher up, or vault over the edge if this wall ends here. */
+  #higher(ax, az) {
+    const { gear, pos, vel, world } = this, { anchor: a, normal: n } = gear.line, side = gear.side, x = a.x - n.x * 0.6, z = a.z - n.z * 0.6;
+    let top = a.y; while (top < a.y + 12 && world.isSolid(x, z, top)) top += 0.25;
+    if (top < a.y + 12) { // the roof is close: up and over
+      const d = Math.hypot(a.x - pos.x, a.z - pos.z) || 1, up = Math.sqrt(48 * (Math.max(1, top - pos.y) + 1.6 + d * 0.1)), go = Math.min(24, (d + 2) / (up / 24)); gear.release(); this.hold = null; this.climb = false;
+      vel.y = up; this.over = { x: (a.x - pos.x) / d, z: (a.z - pos.z) / d, ax: a.x, az: a.z, go, left: 2.5 }; return;
+    }
+    // same wall, further up; falls back to anywhere in reach
+    const hit = world.raycast({ x: pos.x, y: pos.y + 1.9, z: pos.z }, AIM.set(a.x - n.x * 0.3 - pos.x, Math.min(24, top - a.y + 10), a.z - n.z * 0.3 - pos.z).normalize(), 40);
+    if (hit && !hit.normal.y && hit.point.y > pos.y + 6) gear.hook(pos, vel, ax, az, { ...hit, along: (hit.point.x - pos.x) * ax + (hit.point.z - pos.z) * az, side: (hit.point.x - pos.x) * -az + (hit.point.z - pos.z) * ax });
+    else gear.fire(pos, vel, ax, az);
+    gear.side = side; gear.wait = 0.2;
+  }
+
   /** Let go of the line: a little kick on the way up, so well-timed releases gain height. */
   #letGo() {
-    const { vel } = this, flat = Math.hypot(vel.x, vel.z); this.gear.release(); this.gear.wait = 0.05; this.air = Math.max(this.air, 0.2);
+    const { vel } = this, flat = Math.hypot(vel.x, vel.z); this.gear.release(); this.gear.wait = 0.05; if (this.climb) vel.y = Math.max(vel.y, 7); this.air = Math.max(this.air, 0.2);
     if (vel.y > -4) { vel.y += 5 + flat * 0.12; if (flat > 1 && flat < 36) { vel.x *= 1.05; vel.z *= 1.05; } }
   }
 

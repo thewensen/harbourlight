@@ -1,0 +1,133 @@
+// Courier runs for Topside Parcels, an invented company: collect a parcel, pass the beacons in order, land at the door.
+// A run is only data (see JOBS). This file runs the clock, the score and saved bests, and draws the beacons and the job sheet.
+import * as THREE from 'three';
+import { Shape } from './shape.js';
+import { lit } from './sky.js';
+
+// via: street corners to pass at any height. to: where to land; a fourth number is the roof height to look under.
+// par: seconds for three stamps, two stamps, and the time limit.
+export const JOBS = [
+  { id: 'lamingtons', name: 'Warm lamingtons', who: 'Bev at the fabric counter', note: 'Straight down Pitt Street. Good for a first day.', from: [-70, -2], via: [[-82, 80], [-90, 155]], to: [-96, 300], par: [22, 32, 55] },
+  { id: 'violin', name: 'The forgotten violin', who: 'Nell, on stage in five minutes', note: 'South on George Street to a low roof past Market Street.', from: [-185, -222], via: [[-203, -3], [-217, 136], [-214, 364]], to: [-193, 407, 30], par: [33, 46, 75] },
+  { id: 'ferry', name: 'Lunch for the ferry crew', who: 'Deckhand Oz', note: 'Down the hill to a roof by Circular Quay.', from: [-66, -60], via: [[-56, -199], [-48, -281], [-29, -433], [-10, -590]], to: [16, -631, 30], par: [33, 46, 75] },
+  { id: 'spectacles', name: 'Spare spectacles', who: 'Justice Penhallow', note: 'Castlereagh Street from Market Street to a roof past Hunter Street.', from: [18, 360], via: [[35, 175], [59, 13], [69, -141]], to: [111, -192, 30], par: [33, 46, 75] },
+  { id: 'fern', name: 'One nervous fern', who: 'The rooftop gardeners', note: 'Night run along Elizabeth and Phillip streets.', time: 'night', from: [57, 642], via: [[83, 360], [102, 187], [135, -129], [197, -236], [237, -440]], to: [197, -509, 30], par: [60, 84, 130] },
+  { id: 'cake', name: 'A three-tier wedding cake', who: 'Two very calm grooms', note: 'The long one: George Street, a hard right through Martin Place, then Castlereagh Street.', from: [-207, 600], via: [[-214, 364], [-217, 136], [-203, -3], [-70, -2], [50, 13]], to: [4, 72, 30], par: [66, 92, 145] },
+];
+const PASS = 15, PAD = 7, GRAB = 2.6, KEY = 'harbourlight.runs', AMBER = '#ffc266', MINT = '#8fe3c0';
+export const clock = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
+const $ = (id) => document.getElementById(id), make = (tag, cls, text = '') => { const e = document.createElement(tag); e.className = cls; e.textContent = text; return e; };
+const stamps = (n) => { const e = make('span', 'stamps'); e.setAttribute('aria-label', `${n} of 3 stamps`); for (let i = 0; i < 3; i++) e.append(make('i', i < n ? 'on' : '')); return e; };
+
+/** A column of light that fades out towards the top. */
+function beacon(colour, radius, tall) {
+  const g = new THREE.CylinderGeometry(radius, radius, tall, 20, 1, true).translate(0, tall / 2, 0), c = new THREE.Color(colour), p = g.attributes.position, a = new Float32Array(p.count * 4);
+  for (let i = 0; i < p.count; i++) a.set([c.r, c.g, c.b, p.getY(i) > 1 ? 0 : 0.62], i * 4);
+  g.setAttribute('color', new THREE.BufferAttribute(a, 4));
+  const m = new THREE.Mesh(g, lit(new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }), 'beacon'));
+  m.visible = false; return m;
+}
+function hoop(colour, radius) {
+  const m = new THREE.Mesh(new THREE.RingGeometry(radius - 0.45, radius, 40).rotateX(-Math.PI / 2), lit(new THREE.MeshBasicMaterial({ color: colour, transparent: true, depthWrite: false, side: THREE.DoubleSide }), 'hoop'));
+  m.visible = false; return m;
+}
+
+export class Jobs {
+  /** ui: { go(x, z, heading) to move the hero, time(name) to set the time of day and return the old one, pause(open) when a sheet covers the game }. */
+  constructor(world, scene, hero, ui) {
+    this.world = world; this.hero = hero; this.ui = ui; this.job = null; this.stage = 'idle'; this.at = 0; this.time = 0; this.points = 0; this.end = null; this.wait = 0; this.armed = true; this.dusk = null; this.spin = 0; this.sound = true; this.audio = null;
+    this.best = {}; try { this.best = JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { /* storage is off: bests last until the page closes */ }
+    const place = ([x, z, y = 0]) => ({ x, z, y: world.floorAt(x, z, y ? world.height(x, z) + y : world.height(x, z) + 0.3) });
+    this.jobs = JOBS.map((j) => ({ ...j, from: place(this.kerb(...j.from)), stops: [...j.via.map((p) => ({ ...place(p), pass: true })), place(j.to)] }));
+    const box = (s) => new Shape().color('#b98a5a').box(0, 0, 0, 0.36 * s, 0.24 * s, 0.26 * s).color('#e9dfca').box(0, -0.002 * s, 0, 0.07 * s, 0.246 * s, 0.266 * s).geometry(), card = lit(new THREE.MeshLambertMaterial({ vertexColors: true }), 'parcel');
+    this.parcels = this.jobs.map((j) => { const m = new THREE.Mesh(box(2.6), card), b = beacon(AMBER, 0.5, 16); m.castShadow = true; b.visible = true; b.position.y = -0.9; m.position.set(j.from.x, j.from.y + 0.9, j.from.z); m.add(b); scene.add(m); return m; });
+    this.carried = new THREE.Mesh(box(1), card); this.carried.position.set(0, 0.2, -0.19); this.carried.castShadow = true; this.carried.frustumCulled = false; this.carried.visible = false; hero.bones.spine.add(this.carried);
+    this.pass = beacon(AMBER, 1.8, 60); this.then = beacon(AMBER, 0.7, 60); this.door = beacon(MINT, 1.8, 60); this.ring = hoop(AMBER, 6); this.pad = hoop(MINT, PAD);
+    scene.add(this.pass, this.then, this.door, this.ring, this.pad);
+    $('board').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b?.dataset.job) this.begin(this.jobs.find((j) => j.id === b.dataset.job)); else if (b?.dataset.do === 'drop') { this.drop(); this.close(); } else if (b?.dataset.do === 'sound') { this.sound = !this.sound; b.textContent = this.sound ? 'Sound on' : 'Sound off'; } else if (b) this.close(); });
+  }
+
+  /** The nearest clear spot on a footpath, away from traffic. */
+  kerb(x, z) {
+    for (let r = 0; r < 24; r++) for (let k = 0; k < 16; k++) { const a = (k / 16) * Math.PI * 2, u = x + Math.cos(a) * r, v = z + Math.sin(a) * r, y = this.world.height(u, v); if (this.world.kind(u, v) === 'path' && !this.world.isSolid(u, v) && !this.world.pushOut({ x: u, y, z: v }, 1.6, 2)) return [u, v]; }
+    return [x, z];
+  }
+
+  get open() { return !$('board').hidden; }
+  get goal() { return this.stage === 'fetch' ? this.job.from : this.stage === 'run' ? this.job.stops[this.at] : null; }
+  /** Everything still to visit, for the map. */
+  get route() { return this.stage === 'fetch' ? [this.job.from, ...this.job.stops] : this.stage === 'run' ? this.job.stops.slice(this.at) : []; }
+
+  /** Take a job from the sheet: the hero is moved to just short of the parcel, facing the way to go. */
+  begin(job) {
+    this.drop(); this.job = job; this.stage = 'fetch'; this.armed = true; this.wait = 0; const a = job.from, b = job.stops[0], h = Math.atan2(b.x - a.x, b.z - a.z);
+    const [x, z] = this.kerb(a.x - Math.sin(h) * 9, a.z - Math.cos(h) * 9); this.ui.go(x, z, Math.atan2(a.x - x, a.z - z)); this.close(); this.say('Grab the parcel', 'The clock starts when you do');
+  }
+  collect(job) { this.job = job; this.stage = 'run'; this.at = 0; this.time = 0; this.points = 0; this.carried.visible = true; if (job.time === 'night') this.dusk = this.ui.time('night'); this.say(`For ${job.who}`, job.stops.at(-1).y > this.world.height(job.stops.at(-1).x, job.stops.at(-1).z) + 3 ? 'Land on the green pad on the roof' : 'Land on the green pad'); this.chime(392, 523); }
+  drop() { this.job = null; this.stage = 'idle'; this.carried.visible = false; this.wait = 1; this.armed = false; if (this.dusk) this.ui.time(this.dusk); this.dusk = null; }
+
+  update(dt) {
+    const { pos, grounded } = this.hero, near = (p, r) => Math.hypot(pos.x - p.x, pos.z - p.z) < r;
+    this.spin += dt; this.wait = Math.max(0, this.wait - dt);
+    if (this.said > 0 && (this.said -= dt) <= 0) $('say').hidden = true;
+    if (this.stage === 'over') { if (this.wait === 0) this.report(); return; }
+    if (!this.armed && !this.jobs.some((j) => near(j.from, 6))) this.armed = true; // step away before a parcel can be picked up again
+    if (this.stage === 'idle' || this.stage === 'fetch') { if (this.wait === 0 && this.armed) for (const j of this.stage === 'fetch' ? [this.job] : this.jobs) if (near(j.from, GRAB) && Math.abs(pos.y - j.from.y) < 3) return this.collect(j); return; }
+    this.time += dt; const g = this.goal, limit = this.job.par[2];
+    if (g.pass ? near(g, PASS) : grounded && near(g, PAD) && Math.abs(pos.y - g.y) < 1.5) {
+      if (g.pass) { this.points += grounded ? 100 : 150; this.at++; this.chime(523, 659); this.say(grounded ? '+100' : '+150 in the air', ''); } else return this.finish(true);
+    } else if (this.time >= limit) this.finish(false);
+  }
+
+  finish(done) {
+    const j = this.job, time = this.time, n = done ? (time <= j.par[0] ? 3 : time <= j.par[1] ? 2 : 1) : 0, score = done ? this.points + 500 + Math.round((j.par[2] - time) * 10) : 0, old = this.best[j.id];
+    this.end = { job: j, done, time, stamps: n, score, old, record: done && !(old?.time <= time) };
+    if (done) { this.best[j.id] = { time: Math.min(time, old?.time ?? Infinity), score: Math.max(score, old?.score ?? 0), stamps: Math.max(n, old?.stamps ?? 0) }; try { localStorage.setItem(KEY, JSON.stringify(this.best)); } catch { /* storage is off */ } }
+    this.drop(); this.stage = 'over'; this.wait = 1; if (done) this.chime(523, 659, 784, 1047); else this.chime(330, 247);
+    this.say(done ? 'Delivered' : 'Too late', '');
+  }
+
+  say(big, small) { $('say').hidden = false; $('say').replaceChildren(make('b', '', big), make('span', '', small)); this.said = 2.6; }
+
+  chime(...notes) {
+    if (!this.sound || !this.audio) return;
+    const t = this.audio.currentTime; notes.forEach((f, i) => { const o = this.audio.createOscillator(), g = this.audio.createGain(), s = t + i * 0.1; o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(0.12, s + 0.01); g.gain.exponentialRampToValueAtTime(0.001, s + 0.35); o.connect(g).connect(this.audio.destination); o.start(s); o.stop(s + 0.4); });
+  }
+  /** Browsers only allow sound after a click, so call this from one. */
+  unmute() { try { this.audio ??= new (window.AudioContext ?? window.webkitAudioContext)(); this.audio.resume?.(); } catch { /* no sound here */ } }
+
+  /** The job sheet: every run with its best, or how the last one went. */
+  sheet() {
+    const list = $('board').querySelector('.jobs'), sum = Object.values(this.best).reduce((n, b) => n + b.score, 0), got = Object.values(this.best).reduce((n, b) => n + b.stamps, 0);
+    $('board').querySelector('h2').textContent = 'Topside Parcels'; $('board').querySelector('p').textContent = sum ? `${got} of ${this.jobs.length * 3} stamps, ${sum.toLocaleString('en-AU')} points` : 'Pick a parcel. Beat the clock. Mind the awnings.';
+    list.classList.remove('one'); list.replaceChildren(...this.jobs.map((j) => {
+      const b = make('button', 'job'), best = this.best[j.id]; b.dataset.job = j.id;
+      b.append(make('b', '', j.name), stamps(best?.stamps ?? 0), make('span', '', j.note), make('em', '', best ? `Best ${clock(best.time)}, ${best.score.toLocaleString('en-AU')} points` : `Time limit ${clock(j.par[2]).slice(0, -2)}`)); return b;
+    }));
+    $('board').querySelector('[data-do=drop]').hidden = this.stage !== 'run' && this.stage !== 'fetch'; this.show();
+  }
+  report() {
+    const { job, done, time, stamps: n, score, old, record } = this.end, list = $('board').querySelector('.jobs'), next = this.jobs[(this.jobs.indexOf(job) + 1) % this.jobs.length]; this.stage = 'idle';
+    $('board').querySelector('h2').textContent = done ? (record && old ? 'Delivered, and a new best' : 'Delivered') : 'Too late'; $('board').querySelector('p').textContent = done ? `${job.name}, to ${job.who}.` : `${job.name} had to be there in ${clock(job.par[2]).slice(0, -2)}.`;
+    const sum = make('div', 'sum'); if (done) sum.append(make('strong', '', clock(time)), stamps(n), make('span', '', `${score.toLocaleString('en-AU')} points`), make('em', '', n < 3 ? `${job.par[n === 2 ? 0 : 1]} seconds gets you ${n === 2 ? 'three' : 'two'} stamps.` : old && !record ? `Your best is ${clock(old.time)}.` : 'As quick as they come.'));
+    const again = make('button', 'main', done ? 'Run it again' : 'Try again'), on = make('button', 'job'); again.dataset.job = job.id; on.dataset.job = next.id; on.append(make('b', '', `Next: ${next.name}`), stamps(this.best[next.id]?.stamps ?? 0), make('span', '', next.note));
+    list.classList.add('one'); list.replaceChildren(sum, again, on); $('board').querySelector('[data-do=drop]').hidden = true; this.show(); again.focus();
+  }
+  show() { $('board').hidden = false; $('board').scrollTop = 0; this.ui.pause(true); }
+  close() { if (this.open) { $('board').hidden = true; this.ui.pause(false); } }
+
+  /** Beacons in the city, and the clock and pointer on the screen. */
+  draw(camera) {
+    const { goal: g, stage } = this, run = stage === 'run', next = run ? this.job.stops[this.at + 1] : null, put = (m, p, on) => { m.visible = !!on; if (on) m.position.set(p.x, p.y + 0.06, p.z); };
+    this.parcels.forEach((m, i) => { m.visible = (stage === 'idle' || this.jobs[i] === this.job) && !run; m.rotation.y = this.spin * 1.2; m.position.y = this.jobs[i].from.y + 0.95 + Math.sin(this.spin * 2.4) * 0.12; });
+    put(this.pass, g, run && g.pass); put(this.then, next, next?.pass); put(this.door, run && !g.pass ? g : next, run && (!g.pass || (next && !next.pass))); put(this.pad, run ? this.job.stops.at(-1) : null, run); put(this.ring, g, run && g.pass);
+    if (this.ring.visible) { const u = (this.spin * 0.45) % 1; this.ring.position.y += 3 + u * 26; this.ring.material.opacity = Math.sin(u * Math.PI) * 0.8; }
+    $('job').hidden = !run; $('goal').hidden = !g; if (!g) return;
+    if (run) { const left = Math.max(0, this.job.par[2] - this.time), text = clock(left); $('left').textContent = text; $('left').classList.toggle('low', left < 10); $('load').textContent = this.job.name; $('count').textContent = `${this.at} of ${this.job.stops.length} stops, ${this.points} points`; }
+    const v = (this.v ??= new THREE.Vector3()).set(g.x, g.y + (g.pass ? 12 : 3), g.z), far = Math.hypot(g.x - this.hero.pos.x, g.z - this.hero.pos.z), w = innerWidth, h = innerHeight;
+    v.applyMatrix4(camera.matrixWorldInverse); const back = v.z > -0.1; v.applyMatrix4(camera.projectionMatrix);
+    let x = back ? -v.x : v.x, y = back ? -v.y : v.y; const off = back || Math.abs(x) > 0.86 || Math.abs(y) > 0.7, k = off ? 1 / Math.max(Math.abs(x) / 0.86, Math.abs(y) / 0.5, 1e-3) : 1;
+    x *= k; y *= k; $('goal').style.transform = `translate(${((x + 1) / 2) * w}px, ${((1 - y) / 2) * h}px)`; $('goal').classList.toggle('door', run && !g.pass);
+    $('goal').firstElementChild.style.transform = `rotate(${off ? Math.atan2(x * w, y * h) : Math.PI}rad)`; $('goal').lastElementChild.textContent = `${Math.round(far)} m`;
+  }
+}

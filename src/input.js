@@ -3,7 +3,7 @@ const MOVE = { KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1],
 
 export class Input {
   constructor(view, { stick, knob, jump, swing }) {
-    this.keys = new Set(); this.look = { x: 0, y: 0 }; this.touch = { x: 0, y: 0, jump: false, swing: false }; this.mouse = false; this.presses = new Set();
+    this.keys = new Set(); this.look = { x: 0, y: 0 }; this.touch = { x: 0, y: 0, jump: false, swing: false, up: false }; this.mouse = false; this.presses = new Set();
     this.view = view; this.enabled = false;
     addEventListener('keydown', (e) => {
       if (!this.enabled || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -42,9 +42,11 @@ export class Input {
       drags.delete(e.pointerId);
     };
     view.addEventListener('pointerup', end); view.addEventListener('pointercancel', end);
+    let from = 0;
+    swing.addEventListener('pointermove', (e) => { if (this.touch.swing) this.touch.up = from - e.clientY > 30; }); // slide the thumb up to winch up the line
     for (const [button, name, code] of [[jump, 'jump', 'Space'], [swing, 'swing', 'Swing']]) {
-      button.addEventListener('pointerdown', (e) => { e.preventDefault(); try { button.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ } this.touch[name] = true; this.presses.add(code); button.classList.add('held'); });
-      for (const n of ['pointerup', 'pointercancel']) button.addEventListener(n, () => { this.touch[name] = false; button.classList.remove('held'); });
+      button.addEventListener('pointerdown', (e) => { e.preventDefault(); try { button.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ } this.touch[name] = true; from = e.clientY; this.presses.add(code); button.classList.add('held'); });
+      for (const n of ['pointerup', 'pointercancel']) button.addEventListener(n, () => { this.touch[name] = this.touch.up = false; button.classList.remove('held'); });
     }
   }
 
@@ -54,7 +56,7 @@ export class Input {
     try { this.view.requestPointerLock?.()?.catch?.(() => {}); } catch { /* not allowed here */ }
   }
 
-  release() { this.keys.clear(); this.touch.jump = this.touch.swing = this.mouse = false; }
+  release() { this.keys.clear(); this.touch.jump = this.touch.swing = this.touch.up = this.mouse = false; }
 
   /** Everything since the last call: move (length 0..1), look in radians, and buttons. */
   read(dt) {
@@ -78,7 +80,7 @@ export class Input {
       this.padSwing = r; swing ||= r;
     }
     const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
-    const out = { x, y, run, jump, swing, look: { x: lx, y: ly }, presses: this.presses };
+    const out = { x, y, run, jump, swing, up: this.touch.up || (jump && swing), look: { x: lx, y: ly }, presses: this.presses };
     this.look.x = this.look.y = 0; this.presses = new Set();
     return out;
   }

@@ -14,6 +14,7 @@ import { Quality } from './quality.js';
 import { Traffic } from './traffic.js';
 import { People } from './people.js';
 import { CityMap, PLACES } from './map.js';
+import { Jobs } from './jobs.js';
 
 const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('view'), antialias: true, powerPreference: 'high-performance' });
 renderer.toneMapping = THREE.CustomToneMapping;
@@ -39,16 +40,21 @@ sky.set('golden', renderer);
 const TIMES = ['golden', 'day', 'night'];
 const input = new Input($('view'), { stick: $('stick'), knob: $('knob'), jump: $('jump'), swing: $('swing') });
 const follow = new Follow(camera, world), quality = new Quality(renderer), map = new CityMap(data, $('minimap'), $('map'), travel);
+const jobs = new Jobs(world, scene, hero, {
+  go: (x, z, heading) => { put(x, z, 0, heading); if (matchMedia('(pointer: fine)').matches) input.capture(); },
+  time: (name) => { const old = sky.name; if (name !== old) setTime(name); return old; },
+  pause: (open) => { input.enabled = playing && !open; input.release(); if (open) document.exitPointerLock?.(); else if (matchMedia('(pointer: fine)').matches) input.capture(); },
+});
 let playing = false, last = 0, tick = 0;
 
 function put(x, z, y = 0, heading = 3.03) {
   const p = y ? { x, y, z } : world.openSpot(x, z);
   hero.place(p.x, y ? world.floorAt(x, z, y) : world.floorAt(p.x, p.z, p.y + 0.3), p.z, heading); follow.snap(hero); traffic.fresh = people.fresh = true;
 }
-function travel([, x, z, y]) { put(x, z, y); showMap(false); if (matchMedia('(pointer: fine)').matches) input.capture(); }
+function travel([, x, z, y]) { jobs.drop(); put(x, z, y); showMap(false); if (matchMedia('(pointer: fine)').matches) input.capture(); }
 function showMap(open) {
   $('map').hidden = !open; input.enabled = playing && !open; input.release();
-  if (open) { document.exitPointerLock?.(); map.drawBig(hero.pos, hero.heading); }
+  if (open) { document.exitPointerLock?.(); map.drawBig(hero.pos, hero.heading, jobs); }
 }
 function setTime(name) { sky.set(name, renderer); $('time').textContent = { golden: 'Sunset', day: 'Midday', night: 'Night' }[name]; }
 const nextTime = () => setTime(TIMES[(TIMES.indexOf(sky.name) + 1) % 3]);
@@ -58,14 +64,15 @@ function step(dt) {
   const i = input.read(dt);
   if (i.presses.has('KeyM')) showMap(true);
   if (i.presses.has('KeyT')) nextTime();
+  if (i.presses.has('KeyJ')) jobs.sheet();
   if (i.presses.has('KeyR')) put(hero.safe.x, hero.safe.z);
   const s = Math.sin(follow.yaw), c = Math.cos(follow.yaw);
-  hero.update(dt, new THREE.Vector3(s * i.y - c * i.x, 0, c * i.y + s * i.x), i.run, i.jump, i.presses.has('Space'), { held: i.swing, pressed: i.presses.has('Swing'), yaw: follow.yaw });
+  hero.update(dt, new THREE.Vector3(s * i.y - c * i.x, 0, c * i.y + s * i.x), i.run, i.jump, i.presses.has('Space'), { held: i.swing, pressed: i.presses.has('Swing'), yaw: follow.yaw, up: i.up });
   if (hero.splashed) hero.place(hero.safe.x, hero.safe.y + 0.1, hero.safe.z);
   const view = { x: s, z: c };
   traffic.update(dt, hero.pos, view); people.update(dt, hero.pos, view); hero.sync();
   follow.update(dt, hero, i.look);
-  env.uTime.value += dt;
+  env.uTime.value += dt; jobs.update(dt);
 }
 
 function draw() {
@@ -73,7 +80,8 @@ function draw() {
   sky.follow(hero.pos, camera.getWorldDirection(new THREE.Vector3()));
   if (tick % 10 === 0) city.cull(camera.position, env.uNight.value > 0.5);
   if (tick % 15 === 0) { $('street').textContent = map.street(hero.pos.x, hero.pos.z); $('fps').textContent = quality.fps ? `${quality.fps} fps at ${Math.round(quality.scale * 100)}%` : ''; }
-  if (tick++ % 2 === 0) map.draw(hero.pos, hero.heading, follow.yaw);
+  if (tick++ % 2 === 0) map.draw(hero.pos, hero.heading, follow.yaw, jobs);
+  jobs.draw(camera);
   renderer.render(scene, camera);
 }
 
@@ -81,7 +89,7 @@ function loop(now) {
   if (!playing) return;
   requestAnimationFrame(loop);
   const real = (now - last) / 1000; last = now;
-  if (!$('map').hidden) return;
+  if (!$('map').hidden || jobs.open) return;
   let left = Math.min(0.1, Math.max(0.001, real)); // small steps keep collisions solid when frames are slow
   step(Math.min(left, 1 / 30)); left -= 1 / 30;
   while (left > 0.002) { step(Math.min(left, 1 / 30)); left -= 1 / 30; }
@@ -91,13 +99,14 @@ function loop(now) {
 function play() {
   document.body.classList.add('playing'); playing = input.enabled = true; last = performance.now();
   if (matchMedia('(pointer: fine)').matches) input.capture();
-  $('view').focus(); requestAnimationFrame(loop);
+  jobs.unmute(); $('view').focus(); requestAnimationFrame(loop);
 }
 $('play').addEventListener('click', play);
 $('time').addEventListener('click', nextTime);
 $('minimap').addEventListener('click', () => showMap(true));
+$('jobs').addEventListener('click', () => jobs.sheet());
 $('close').addEventListener('click', () => showMap(false));
-addEventListener('keydown', (e) => { if (!$('map').hidden && (e.code === 'KeyM' || e.code === 'Escape')) { e.stopImmediatePropagation(); showMap(false); } }, true);
+addEventListener('keydown', (e) => { if (!$('map').hidden && (e.code === 'KeyM' || e.code === 'Escape')) { e.stopImmediatePropagation(); showMap(false); } if (jobs.open && (e.code === 'KeyJ' || e.code === 'Escape')) { e.stopImmediatePropagation(); jobs.close(); } }, true);
 addEventListener('resize', () => { quality.apply(camera); if (!playing) draw(); });
 
 put(56, -28); setTime('golden'); quality.apply(camera); follow.pitch = 0.02; follow.update(0.1, hero, { x: 0, y: 0 }); hero.update(0.016, new THREE.Vector3(), false, false, false);
@@ -123,4 +132,4 @@ window.shot = (o) => {
   renderer.render(scene, camera);
   return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, hero: hero.pos.toArray(), url: renderer.domElement.toDataURL('image/jpeg', 0.92) };
 };
-window.game = { scene, traffic, people, world, hero, input, follow, step, draw, put, map, quality, data, PLACES }; window.ready = true;
+window.game = { scene, traffic, people, world, hero, input, follow, step, draw, put, map, quality, data, PLACES, jobs, travel }; window.ready = true;

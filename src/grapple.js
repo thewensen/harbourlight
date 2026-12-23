@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { Shape } from './shape.js';
 import { lit } from './sky.js';
 
-const REACH = 78, CLEAR = 2.6, REEL = 15, HANG = 2.15; // metres; HANG is from feet to handlebar
+const REACH = 78, CLEAR = 2.6, REEL = 15, CLIMB = 17, HANG = 2.15; // metres; HANG is from feet to handlebar
 const TURNS = [14, 26, 40, 56, 74].flatMap((a) => [a, -a]), TILTS = [58, 44, 32, 21];
 
 export class Grapple {
@@ -47,26 +47,31 @@ export class Grapple {
   fire(pos, vel, fx, fz) {
     const hit = this.find(pos, vel, fx, fz);
     if (!hit) { this.wait = 0.2; return false; }
+    this.hook(pos, vel, fx, fz, hit); return true;
+  }
+
+  /** Clamp on at a spot found by find(). */
+  hook(pos, vel, fx, fz, hit) {
     // Swing about a point drawn in towards the street, so the arc follows the road instead of ending in the wall.
     const pull = 0.3, pivot = new THREE.Vector3(pos.x + fx * hit.along - fz * hit.side * pull, hit.point.y, pos.z + fz * hit.along + fx * hit.side * pull);
     this.line = { anchor: new THREE.Vector3(hit.point.x, hit.point.y, hit.point.z), normal: hit.normal, pivot, length: pivot.distanceTo(this.tmp.copy(pos).setY(pos.y + HANG)) };
     this.side = Math.sign(hit.side) || 1; this.age = 0; this.checked = 0; this.pivotFloor = null;
     const rope = this.tmp.copy(pos).setY(pos.y + HANG).sub(pivot).normalize(), out = vel.dot(rope), before = vel.length();
     if (out > 0) { vel.addScaledVector(rope, -out); const now = vel.length(); if (now > 1) vel.multiplyScalar((now + (before - now) * 0.75) / now); } // a taut line turns the fall into forward speed
-    return true;
   }
 
   release() { this.line = null; }
 
   /** One small step of swinging: adds forces to vel. Follow with constrain() after moving. */
-  pull(dt, pos, vel, wish, fx, fz) {
+  pull(dt, pos, vel, wish, fx, fz, up = false) {
     const l = this.line, { pivot } = l, speed = vel.length();
     this.age += dt; this.checked += dt;
     // winch in until the bottom of the arc clears the street
     const room = pivot.y - Math.max(this.world.floorAt(pos.x, pos.z, pos.y), this.world.height(pos.x, pos.z)) - CLEAR - HANG;
     if (l.length > Math.max(4, room)) l.length = Math.max(4, room, l.length - (speed > 18 ? REEL * 1.8 : REEL) * dt);
-    if (room < l.length + 3 && vel.y < 0) { const gap = pos.y - (pivot.y - room - HANG); if (gap < 3) vel.y *= Math.exp(-(3 - Math.max(-1, gap)) * 4 * dt); } // the winch brakes hard just above the street
-    if (pos.y + HANG < pivot.y - 1 && speed < 31) { vel.x += fx * 9 * dt; vel.z += fz * 9 * dt; } // leaning into it
+    if (up) { l.length = Math.max(2.4, l.length - CLIMB * dt); const k = Math.exp(-1.6 * dt); vel.x *= k; vel.z *= k; if (vel.y < 0) vel.y *= Math.exp(-9 * dt); } // the winch pulls straight up the line
+    if (!up && room < l.length + 3 && vel.y < 0) { const gap = pos.y - (pivot.y - room - HANG); if (gap < 3) vel.y *= Math.exp(-(3 - Math.max(-1, gap)) * 4 * dt); } // the winch brakes hard just above the street
+    if (!up && pos.y + HANG < pivot.y - 1 && speed < 31) { vel.x += fx * 9 * dt; vel.z += fz * 9 * dt; } // leaning into it
     const side = wish.x * -fz + wish.z * fx; vel.x += -fz * side * 15 * dt; vel.z += fx * side * 15 * dt;
     if (this.checked > 0.15) { // let go if a building has come between
       this.checked = 0;

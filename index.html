@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <title>Harbourlight</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="Walk, run and swing around a real-world Sydney CBD in your browser.">
-<meta name="claude:search" content="Harbourlight: a walkable 3D Sydney CBD browser game">
+<meta name="description" content="Swing around a real-world Sydney CBD and deliver parcels against the clock, in your browser.">
+<meta name="claude:search" content="Harbourlight: a 3D browser game set in the Sydney CBD. Walk, run and swing between buildings with a winch and cable, and deliver parcels against the clock.">
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
 <style>
 :root { color-scheme: dark; --ink: #f4f1ea; --dim: #f4f1eab8; --glass: #0d1b26b3; --lamp: #ffc266; font: 16px/1.45 system-ui, sans-serif; }
@@ -34,6 +34,38 @@ button:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
 #street { font-weight: 650; margin-top: 8px; }
 #fps { font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; }
 #time { background: var(--glass); border-radius: 6px; padding: 6px 12px; font-size: 14px; margin-top: 8px; }
+#jobs { background: var(--lamp); color: #1d1307; font-weight: 650; border-radius: 6px; padding: 6px 12px; font-size: 14px; margin: 8px 0 0 6px; }
+#job { position: fixed; left: max(20px, env(safe-area-inset-left)); top: max(16px, env(safe-area-inset-top)); text-shadow: 0 1px 4px #000c; line-height: 1.25; }
+#left { font-size: 44px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+#left.low { color: #ff9a7a; }
+#load { font-weight: 650; margin-top: 6px; }
+#count { font-size: 14px; font-variant-numeric: tabular-nums; }
+#goal { position: fixed; left: 0; top: 0; pointer-events: none; color: var(--lamp); }
+#goal svg { position: absolute; left: -15px; top: -15px; width: 30px; height: 30px; filter: drop-shadow(0 1px 2px #000b); }
+#goal span { position: absolute; top: 16px; transform: translateX(-50%); white-space: nowrap; font-weight: 650; font-size: 14px; color: var(--ink); text-shadow: 0 1px 3px #000c; font-variant-numeric: tabular-nums; }
+#goal.door { color: #8fe3c0; }
+#say { position: fixed; left: 50%; bottom: 8%; transform: translateX(-50%); text-align: center; text-shadow: 0 2px 8px #000c; pointer-events: none; width: max-content; max-width: min(80vw, 460px); }
+#say b { display: block; font-size: 24px; line-height: 1.2; }
+#board { position: fixed; inset: 0; overflow: auto; background: #0b1721ee; padding: max(24px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); display: flex; }
+#board section { width: min(820px, 100%); margin: auto; }
+#board h2 { margin: 0; font-size: 34px; line-height: 1.1; letter-spacing: -.02em; }
+#board p { margin: 6px 0 18px; color: var(--dim); }
+#board .jobs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 8px; }
+#board .jobs.one { grid-template-columns: minmax(0, 420px); gap: 12px; }
+#board .job { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: center; text-align: left; background: #f4f1ea14; border-radius: 8px; padding: 13px 16px; }
+#board .job:hover { background: #f4f1ea2b; }
+.job b { font-size: 17px; }
+.job span:not(.stamps), .job em { grid-column: 1 / -1; font-size: 14px; color: var(--dim); font-style: normal; }
+.job em { color: var(--ink); font-variant-numeric: tabular-nums; }
+.stamps { display: inline-flex; gap: 4px; }
+.stamps i { width: 15px; height: 18px; border: 2px dotted #f4f1ea80; border-radius: 2px; }
+.stamps i.on { background: var(--lamp); border-color: #0b1721; outline: 1px solid var(--lamp); }
+.sum { display: grid; justify-items: start; gap: 6px; }
+.sum strong { font-size: 56px; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.sum em { font-style: normal; color: var(--dim); font-size: 14px; }
+#board .main { background: var(--lamp); color: #1d1307; font-weight: 700; font-size: 18px; border-radius: 8px; padding: 14px; min-height: 56px; align-self: center; }
+#board footer { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+#board footer button { background: none; border: 1px solid #f4f1ea59; border-radius: 6px; padding: 9px 14px; min-height: 44px; }
 #stick, #jump, #swing { display: none; }
 #map { position: fixed; inset: 0; display: flex; gap: 20px; padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); background: #0b1721f5; align-items: stretch; }
 #map .sheet { flex: 1; min-width: 0; display: flex; justify-content: center; }
@@ -52,24 +84,34 @@ button:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
   .playing #swing { display: block; position: fixed; right: calc(100px + max(28px, env(safe-area-inset-right))); bottom: calc(24px + env(safe-area-inset-bottom)); width: 84px; height: 84px; border-radius: 50%; background: var(--glass); border: 2px solid #ffc266a6; font-weight: 650; user-select: none; -webkit-user-select: none; touch-action: none; }
   #jump.held, #swing.held { background: #f4f1ea4d; }
   #minimap { width: 104px; height: 104px; }
-  #time { position: absolute; right: 116px; top: 0; margin: 0; padding: 10px 14px; }
+  #time, #jobs { position: absolute; right: 116px; top: 0; margin: 0; padding: 10px 14px; }
+  #jobs { top: 50px; }
+  #left { font-size: 36px; }
+  #say { bottom: 16px; max-width: min(calc(100vw - 420px), 460px); }
+  #say b { font-size: 18px; }
+  #say span { font-size: 14px; }
 }
 @media (pointer: fine) { .keys.touch { display: none; } }
+@media (max-width: 600px) { #say { bottom: 190px; max-width: 80vw; } }
 @media (max-width: 700px) { #map { flex-direction: column; } #map .sheet { min-height: 0; } #map nav { width: auto; max-height: 40%; } .places { display: grid; grid-template-columns: 1fr 1fr; } }
 </style>
 </head>
 <body>
 <canvas id="view" tabindex="-1"></canvas>
 <div class="hud">
-  <div id="corner"><canvas id="minimap" width="300" height="300" title="Open the map"></canvas><div id="street"></div><div id="fps"></div><button id="time" title="Change the time of day">Sunset</button></div>
+  <div id="corner"><canvas id="minimap" width="300" height="300" title="Open the map"></canvas><div id="street"></div><div id="fps"></div><button id="time" title="Change the time of day">Sunset</button><button id="jobs" title="Courier jobs">Jobs</button></div>
+  <div id="job" hidden><div id="left"></div><div id="load"></div><div id="count"></div></div>
+  <div id="goal" hidden><svg viewBox="0 0 30 30" aria-hidden="true"><path d="M15 3 26 25 15 19 4 25Z" fill="currentColor" stroke="#10202c" stroke-width="1.5"/></svg><span></span></div>
+  <div id="say" role="status" hidden></div>
   <div id="stick"><div id="knob"></div></div><button id="jump">Jump</button><button id="swing">Swing</button>
 </div>
 <div id="map" hidden><div class="sheet"><canvas></canvas></div><nav><button id="close">Back to the game</button><h2>Go to</h2><div class="places"></div></nav></div>
+<div id="board" hidden><section><h2></h2><p></p><div class="jobs"></div><footer><button data-do="close">Back to the city</button><button data-do="drop">Drop this job</button><button data-do="sound">Sound on</button></footer></section></div>
 <main id="title">
   <h1>Harbourlight</h1>
-  <p>Walk, run and swing around the Sydney CBD, built from the real street map.</p>
-  <div class="keys mouse"><span><b>WASD</b> move</span><span><b>Shift</b> run</span><span><b>Space</b> jump</span><span><b>Hold Space in the air, or the mouse button,</b> to swing. Let go on the way up</span><span><b>Mouse</b> look</span><span><b>M</b> map</span><span><b>T</b> time of day</span><span><b>R</b> unstick</span></div>
-  <div class="keys touch"><span><b>Left thumb</b> move, push further to run</span><span><b>Right thumb</b> look</span><span><b>Hold Swing</b> to grapple, let go on the way up</span><span><b>Tap the small map</b> to travel</span></div>
+  <p>Swing across the Sydney CBD, built from the real street map, and deliver parcels against the clock.</p>
+  <div class="keys mouse"><span><b>WASD</b> move</span><span><b>Shift</b> run</span><span><b>Space</b> jump</span><span><b>Hold Space in the air, or the mouse button,</b> to swing. Let go on the way up</span><span><b>Mouse</b> look</span><span><b>Mouse button + Space</b> winch up</span><span><b>J</b> courier jobs</span><span><b>M</b> map</span><span><b>T</b> time of day</span><span><b>R</b> unstick</span></div>
+  <div class="keys touch"><span><b>Left thumb</b> move, push further to run</span><span><b>Right thumb</b> look</span><span><b>Hold Swing</b> to grapple, let go on the way up</span><span><b>Slide up from Swing</b> to winch up</span><span><b>Jobs</b> for courier runs</span><span><b>Tap the small map</b> to travel</span></div>
   <div id="stage" role="status">Loading</div>
   <button id="play" hidden>Play</button>
   <div id="credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> · Hills © <a href="https://doi.org/10.4225/25/5652419862E23" target="_blank" rel="noopener">Geoscience Australia</a>, CC BY 4.0</div>

@@ -4,7 +4,9 @@ A browser game set in a real-world Sydney CBD, where you walk, run and swing bet
 
 Controls: WASD or arrows to move, Shift to run, Space to jump, hold Space again in the air (or hold the mouse button or E) to swing and let go on the way up, mouse to look, M for the map and travel, T for the time of day, R if stuck. On touch, hold the Swing button. Gamepads work too: right trigger swings.
 
-Swinging uses an original gadget: a back-worn winch with a handlebar, a steel cable and a claw that clamps onto real building walls (`src/grapple.js`).
+Swinging uses an original gadget: a back-worn winch with a handlebar, a steel cable and a claw that clamps onto real building walls (`src/grapple.js`). Hold the mouse button and Space, or slide up from the Swing button, to winch up the line and over the edge of a roof.
+
+Courier runs: press J or Jobs. Collect a parcel, pass the amber beacons, and land on the green pad before the clock runs out. Up to three stamps a run; best times are kept in the browser. Runs are plain data at the top of `src/jobs.js`; `tests/pilot.js` flies each one to prove it can be finished.
 
 Run it with any static server, for example `python3 -m http.server`, then open the page. There is no build step.
 
