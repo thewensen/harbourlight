@@ -277,6 +277,7 @@ def buildings(cache):
             base = p["min_height"] or (p["min_floor"] or 0) * STOREY
             emit(p["g"], base if base < h else 0, h, name if whole else None, (material if known_as.get("whole") else p["facade_material"] or material), colour, known_as.get("p"))
     settle(out)
+    passage(out)
     towers(out)
     return out, marks, covers
 
@@ -313,6 +314,16 @@ def towers(rows):
         if row["t"] > 45 and row["b"] == 0 and row["s"] < 2 and id(row) not in seen and "c" not in row:
             kind, colour = usual[int(seeded(g.centroid.buffer(1), 7) * len(usual)) % len(usual)]
             row.update({"s": 10 + KINDS.index(kind), "c": colour})
+
+
+def passage(rows):
+    """A way through Central's front range, from the tram terrace to the concourse: the storey it cuts becomes two pieces, and the rest sits on them. y holds true heights."""
+    from shapely.geometry import LineString, Polygon
+    row = next(r for r in rows if r.get("n") == "Central" and r.get("p")); hole = LineString([(-2694, 16409), (-2817, 16599)]).buffer(33, cap_style=2)
+    ring = row["r"][0]; low = Polygon(list(zip(ring[::2], ring[1::2]))).difference(hole); assert len(low.geoms) == 2
+    for part in low.geoms:
+        rows.append({**row, "r": [[round(v) for p in list(part.exterior.coords)[:-1] for v in p]], "y": [None, 26.05]})
+    row["y"] = [26.05, None]
 
 
 def settle(rows):

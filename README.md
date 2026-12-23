@@ -6,6 +6,8 @@ Controls: WASD or arrows to move, Shift to run, Space to jump, hold Space again 
 
 Swinging uses an original gadget: a handheld grapple gun with a drum of steel cable and a three-pronged claw that clamps onto real building walls (`src/grapple.js`). Hold the mouse button and Space, or slide up from the Swing button, to winch up the line and over the edge of a roof.
 
+The story: five chapters, first on the job sheet (J or Jobs), about a courier, Eddie Marlow, his grandmother's grapple gun, and a rival, Juno Vale. Chapters, talk and races are in `src/story.js`. Juno flies a recorded run from `data/races.json`; after changing a race route, the map or the swing, record it again with `node tools/build_races.cjs`.
+
 Courier runs: press J or Jobs. Collect a parcel, pass the amber beacons, and land on the green pad before the clock runs out. Up to three stamps a run; best times are kept in the browser. Runs are plain data at the top of `src/jobs.js`; `tests/pilot.js` flies each one to prove it can be finished.
 
 Moving: running into anything between knee and chest height vaults or steps onto it, a ledge just in reach is pulled up onto (`src/moves.js`), and a fast landing on the run turns into a roll. Poses are in `src/pose.js`.
@@ -21,7 +23,7 @@ Run it with any static server, for example `python3 -m http.server`, then open t
 - `tools/build_people.py <same two folders> assets/people.json`: the passers-by.
 
 ## Tests
-`node tests/play.cjs [screenshot folder] [desktop|traffic|swing|jobs|solid|moves|sound|pacing|phone]` plays the game in headless Chromium.
+`node tests/play.cjs [screenshot folder] [desktop|traffic|swing|jobs|story|solid|moves|sound|pacing|phone]` plays the game in headless Chromium.
 
 ## Credits
 - Map data © OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright), via Overture Maps Foundation. Some heights are estimated.

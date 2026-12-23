@@ -58,6 +58,7 @@ export class Grapple {
 
   /** The best place in reach for a claw when heading along (fx, fz), or null. */
   find(pos, vel, fx, fz) {
+    if (this.locked) return null; // not found yet, in the story's first chapter
     const speed = Math.hypot(vel.x, vel.z), want = Math.min(34, 13 + speed * 0.7), from = { x: pos.x, y: pos.y + 1.9, z: pos.z };
     let best = null;
     for (const turn of TURNS) for (const tilt of TILTS) {
@@ -131,6 +132,7 @@ export class Grapple {
 
   /** Put the gun in the right hand, and draw the cable and claw. rest: forearm direction; right and face: the body's own axes. */
   draw(hand, rest, right, face, show, camera) {
+    if (this.locked) show = false;
     const l = this.line, z = this.aim; this.gun.visible = show; this.#point(hand, rest, face);
     const y = new THREE.Vector3().crossVectors(right, z); if (y.lengthSq() < 1e-3) y.copy(face).negate(); y.normalize(); const x = new THREE.Vector3().crossVectors(y, z).normalize(); y.crossVectors(z, x);
     this.gun.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z)); this.gun.position.copy(hand).addScaledVector(z, l && this.age < 0.16 ? -0.07 * (1 - this.age / 0.16) : 0); // a short kick as it fires

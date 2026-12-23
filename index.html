@@ -69,6 +69,13 @@ button:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
 #board .jobs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 8px; }
 #board .jobs.one { grid-template-columns: minmax(0, 420px); gap: 12px; }
 #board .job { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: center; text-align: left; background: #f4f1ea14; border-radius: 8px; padding: 13px 16px; }
+#board .tale { background: var(--lamp); color: #1d1307; grid-column: 1 / -1; } #board .tale:hover { background: #ffd08a; } #board .tale span, #board .tale em { color: #3d2a10; }
+#board details { grid-column: 1 / -1; } #board summary { cursor: pointer; padding: 12px 2px; color: var(--dim); }
+#talk { position: fixed; inset: 0; display: flex; align-items: flex-end; justify-content: center; padding: 20px max(20px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); cursor: pointer; background: linear-gradient(#0b172100 40%, #0b1721cc); }
+body:has(#talk:not([hidden])) #say { opacity: 0; }
+#talk section { width: min(680px, 100%); background: #0b1721f2; border-radius: 12px; padding: 18px 22px; display: grid; grid-template-columns: 1fr auto; gap: 4px 20px; align-items: end; }
+#talk b { font-size: 16px; grid-column: 1 / -1; } #talk p { margin: 0; font-size: 20px; line-height: 1.35; text-wrap: pretty; } #talk .told { font-style: italic; color: var(--dim); }
+#talk button { background: var(--lamp); color: #1d1307; font-weight: 700; border-radius: 8px; padding: 10px 18px; min-height: 44px; }
 #board .job:hover { background: #f4f1ea2b; }
 .job b { font-size: 17px; }
 .job span:not(.stamps), .job em { grid-column: 1 / -1; font-size: 14px; color: var(--dim); font-style: normal; }
@@ -125,6 +132,7 @@ button:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
 </div>
 <div id="map" hidden><div class="sheet"><canvas></canvas></div><nav><button id="close">Back to the game</button><h2>Go to</h2><div class="places"></div></nav></div>
 <div id="board" hidden><section><h2></h2><p></p><div class="jobs"></div><footer><button data-do="close">Back to the city</button><button data-do="drop">Drop this job</button></footer></section></div>
+<div id="talk" hidden role="dialog" aria-live="polite"><section><b></b><p></p><button>Next</button></section></div>
 <div id="mixer" hidden><section role="dialog" aria-labelledby="mixing"><h2 id="mixing">Sound</h2>
   <button id="mute" aria-pressed="false">Mute everything</button>
   <label><span>Music <output></output></span><input type="range" id="music" min="0" max="100" step="5"></label>
@@ -133,9 +141,9 @@ button:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
   <button id="mixed">Back to the city</button></section></div>
 <main id="title">
   <h1>Harbourlight</h1>
-  <p>Swing across the Sydney CBD, built from the real street map, and deliver parcels against the clock.</p>
-  <div class="keys mouse"><span><b>WASD</b> move</span><span><b>Shift</b> run</span><span><b>Space</b> jump</span><span><b>Hold Space in the air, or the mouse button,</b> to swing. Let go on the way up</span><span><b>Mouse</b> look</span><span><b>Mouse button + Space</b> winch up</span><span><b>J</b> courier jobs</span><span><b>M</b> map</span><span><b>T</b> time of day</span><span><b>N</b> mute</span><span><b>R</b> unstick</span></div>
-  <div class="keys touch"><span><b>Left thumb</b> move, push further to run</span><span><b>Right thumb</b> look</span><span><b>Hold Swing</b> to fire the grapple gun, let go on the way up</span><span><b>Slide up from Swing</b> to winch up</span><span><b>Jobs</b> for courier runs</span><span><b>Tap the small map</b> to travel</span></div>
+  <p>Swing across the Sydney CBD, built from the real street map, deliver parcels against the clock, and find out who built the grapple gun.</p>
+  <div class="keys mouse"><span><b>WASD</b> move</span><span><b>Shift</b> run</span><span><b>Space</b> jump</span><span><b>Hold Space in the air, or the mouse button,</b> to swing. Let go on the way up</span><span><b>Mouse</b> look</span><span><b>Mouse button + Space</b> winch up</span><span><b>J</b> story and jobs</span><span><b>M</b> map</span><span><b>T</b> time of day</span><span><b>N</b> mute</span><span><b>R</b> unstick</span></div>
+  <div class="keys touch"><span><b>Left thumb</b> move, push further to run</span><span><b>Right thumb</b> look</span><span><b>Hold Swing</b> to fire the grapple gun, let go on the way up</span><span><b>Slide up from Swing</b> to winch up</span><span><b>Jobs</b> for the story and courier runs</span><span><b>Tap the small map</b> to travel</span></div>
   <div id="stage" role="status">Loading</div>
   <button id="play" hidden>Play</button>
   <div id="credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> · Hills © <a href="https://doi.org/10.4225/25/5652419862E23" target="_blank" rel="noopener">Geoscience Australia</a>, CC BY 4.0

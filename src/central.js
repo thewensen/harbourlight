@@ -147,11 +147,19 @@ function station(site, world) {
     if (l < 8) return; const n = Math.round(l / 5.4), step = l / n;
     for (let k = 0; k < n; k++) {
       const u = -l / 2 + (k + 0.5) * step; if (Math.hypot(...[0, 1].map((q) => f.xz(u, e)[q] - [-308, 1644.8][q])) < 6.5) continue;
-      f.opening(u, 0, 0, e, FLOOR + 0.25, 3, 6.2, 'round', { rim: TRIM }); f.opening(u, 0, 0, e, FLOOR + 9, 2, 3.1, 'square'); f.opening(u, 0, 0, e, top - 5.2, 1.9, 2.9, 'round');
+      if (Math.min(...[[-270.5, 1642.9], [-280.6, 1658.3]].map(([x, z]) => Math.hypot(f.xz(u, 0)[0] - x, f.xz(u, 0)[1] - z))) > 5.8) f.opening(u, 0, 0, e, FLOOR + 0.25, 3, 6.2, 'round', { rim: TRIM }); f.opening(u, 0, 0, e, FLOOR + 9, 2, 3.1, 'square'); f.opening(u, 0, 0, e, top - 5.2, 1.9, 2.9, 'round');
       f.box(u + step / 2, FLOOR + 8.1, e * 0.15, 0.7, top - FLOOR - 9.8, 0.3, TRIM);
     }
   });
   clockTower(site(-308, 1644.8, 57.8));
+
+  // the way through from the tram terrace to the concourse, with an arch at each end
+  const way = site(-275.55, 1650.6, -33.3), D = 18.4, R = 3.3, crown = 26.05; way.box(0, FLOOR - 0.4, 0, D + 1.6, 0.43, R * 2, '#b9b2a4').solid(0, 0, D + 1.6, R * 2, 14, FLOOR); way.box(0, crown - 0.12, 0, D - 0.1, 0.1, R * 2, '#e3dcc8');
+  for (const e of [1, -1]) { for (const o of [1, -1]) way.box((e * D) / 2, FLOOR, o * (R + 0.45), 0.5, crown - FLOOR - 0.2, 0.9, TRIM); way.box((e * D) / 2, crown - 0.35, 0, 0.5, 0.8, R * 2 + 1.8, TRIM); }
+  for (const u of [-5, 0, 5]) way.box(u, crown - 0.5, 0, 0.35, 0.4, R * 2, TRIM).box(u, crown - 0.62, 0, 1.6, 0.12, 0.3, '#fff3d6');
+
+  // a wall of luggage lockers; number 64 matters in the story
+  const k = site(-271.6, 1665.4, 56.9); k.box(0, FLOOR, 0, 7.2, 2.1, 0.7, '#3c5560').solid(0, 0, 7.2, 0.7, FLOOR - 1, FLOOR + 2.1); for (let i = 0; i < 12; i++) for (let j = 0; j < 3; j++) { const mine = i === 6 && j === 1, u = -3.3 + i * 0.6; k.box(u, FLOOR + 0.1 + j * 0.66, -0.36, 0.55, 0.6, 0.06, mine ? '#e0a83c' : (i + j) % 5 ? '#6d8a92' : '#7f9aa1').box(u + 0.18, FLOOR + 0.36 + j * 0.66, -0.41, 0.05, 0.1, 0.05, '#d9dcd8'); }
 
   // the concourse behind it: level floor, and a high arched roof with a glazed crown
   const h = site(-260.1, 1687.2, 56.9), L = 106.6, W = 25.9, sill = FLOOR + 8.4, rise = 7.4, N = 14, arc = (i, o = 0) => { const a = (i / N) * Math.PI; return [(-Math.cos(a) * (W + o)) / 2, sill + Math.sin(a) * (rise + o)]; };
