@@ -129,7 +129,7 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
     I.keys.clear(); put(56, -28); h.pos.y += 150; h.grounded = false; for (let i = 0; i < 700 && !h.grounded; i++) step(1 / 60); R.drop = [h.grounded, up()];
     return R;
   });
-  check('swings along every main street', r.runs.every(([, v, n]) => v > 12 && n > 3), JSON.stringify(r.runs)); check('claws only bite real walls', r.lines > 20 && !r.loose, `${r.lines} lines, ${r.loose} loose`);
+  check('swings along every main street', r.runs.every(([, v, n]) => v > 12 && n > 3), JSON.stringify(r.runs)); check('strands only stick to real walls', r.lines > 20 && !r.loose, `${r.lines} lines, ${r.loose} loose`);
   check('never through a wall or off the map', !r.inside && !r.out, JSON.stringify([r.inside, r.out])); check('Space works as the grapple in the air', r.space); check('speed carries on after letting go', r.keep[0] > 12 && r.keep[1] > r.keep[0] * 0.9, JSON.stringify(r.keep));
   check('a long fall ends in a safe landing', r.drop[0] && Math.abs(r.drop[1]) < 0.5, JSON.stringify(r.drop)); check('no page errors', !page.errors.length, page.errors.join('\n')); await page.close();
   }

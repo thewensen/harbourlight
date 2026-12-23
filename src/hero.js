@@ -47,7 +47,7 @@ export class Hero {
     this.heading = 0; this.air = 0; this.sinceJump = 9;
     this.safe = new THREE.Vector3();
     this.gear = new Grapple(world, scene);
-    this.hold = null; this.over = null; this.lean = new THREE.Vector3(0, 1, 0); this.landed = 9; this.look = 0; this.hand = new THREE.Vector3(); this.arm = new THREE.Vector3(); this.side = new THREE.Vector3(); this.front = new THREE.Vector3();
+    this.hold = null; this.over = null; this.lean = new THREE.Vector3(0, 1, 0); this.landed = 9; this.look = 0; this.wrists = [0, 1].map(() => ({ at: new THREE.Vector3(), along: new THREE.Vector3(), out: new THREE.Vector3() }));
     this.grounded = false; this.splashed = false;
     this.contact = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ // soft darkening where the feet meet the ground
       transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -20, uniforms: { uFade: { value: 1 } },
@@ -63,7 +63,7 @@ export class Hero {
 
   /**
    * wish: desired direction on the ground (length 0..1); run and jump are held buttons; pressed is a fresh jump press.
-   * line: { held, pressed, yaw, up } for the grapple. Jump works as the grapple button too once airborne.
+   * line: { held, pressed, yaw, up } for the strand. Jump works as the swing button too once airborne.
    */
   update(dt, wish, run, jump, pressed, line = { held: false, pressed: false, yaw: this.heading }) {
     const { pos, vel, world, gear } = this, flat = Math.hypot(vel.x, vel.z);
@@ -144,7 +144,7 @@ export class Hero {
     if (pos.y < -1.7) { this.splashed = true; this.on('splash', 1); }
     this.below = pos.y - floor;
     this.look -= dt;
-    if (this.grounded || gear.line) gear.target = null; else if (this.look <= 0) { this.look = 0.12; gear.target = this.air > 0.15 ? gear.find(pos, vel, ax, az) : null; } // show where the claw would go
+    if (this.grounded || gear.line) gear.target = null; else if (this.look <= 0) { this.look = 0.12; gear.target = this.air > 0.15 ? gear.find(pos, vel, ax, az) : null; } // show where the strand would go
 
     const speed = Math.hypot(vel.x, vel.z);
     if (speed > 0.4) {
@@ -162,7 +162,7 @@ export class Hero {
     this.sink += this.pos.y - low; this.root.position.y += this.pos.y - low;
   }
 
-  /** Winched all the way in and still climbing: throw the claw higher up, or vault over the edge if this wall ends here. */
+  /** Winched all the way in and still climbing: shoot a new strand higher up, or vault over the edge if this wall ends here. */
   #higher(ax, az) {
     const { gear, pos, vel, world } = this, { anchor: a, normal: n } = gear.line, side = gear.side, off = (pos.x - a.x) * n.x + (pos.z - a.z) * n.z, face = { x: pos.x - n.x * off, z: pos.z - n.z * off }; // the wall straight ahead
     if (off < 0 || !world.isSolid(face.x - n.x * 0.6, face.z - n.z * 0.6, a.y - 0.5)) { face.x = a.x; face.z = a.z; }
@@ -201,10 +201,10 @@ export class Hero {
     this.contact.position.set(this.pos.x, Math.max(this.world.floorAt(this.pos.x, this.pos.z, this.pos.y), -9) + 0.015, this.pos.z); this.contact.material.uniforms.uFade.value = Math.max(0, 1 - (this.pos.y - this.contact.position.y) / 2.5);
   }
 
-  /** Put the grapple gun in the right hand. Call just before drawing. */
+  /** Put the cuffs on the wrists, and draw the strands. Call just before drawing. */
   drawGear(camera) {
     this.root.updateMatrixWorld(true);
-    const { hand, arm, side, front, root } = this; this.bones.handR.localToWorld(hand.set(-0.012, -0.075, 0.02)); this.bones.forearmR.getWorldPosition(arm); arm.subVectors(hand, arm).normalize();
-    side.set(-1, 0, 0).applyQuaternion(root.quaternion); front.set(0, 0, 1).applyQuaternion(root.quaternion); this.gear.draw(hand, arm, side, front, root.visible, camera);
+    ['L', 'R'].forEach((s, i) => { const w = this.wrists[i], fore = this.bones['forearm' + s]; this.bones['hand' + s].getWorldPosition(w.at); fore.getWorldPosition(w.along); w.along.subVectors(w.at, w.along).normalize(); w.out.copy(this.pose.elbow[i]).multiplyScalar(i ? 1 : -1).applyQuaternion(fore.getWorldQuaternion(TURN)); });
+    this.gear.draw(this.wrists, this.root.visible, camera, this.vel);
   }
 }

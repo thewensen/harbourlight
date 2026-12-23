@@ -54,7 +54,7 @@ function drop(im) { if (im instanceof HTMLCanvasElement) im.width = im.height = 
 export async function upload(renderer, scene, camera, shared, phone) {
   const gl = renderer.getContext(), list = textures(scene, shared), all = meshes(scene), seen = all.map((o) => [o, o.visible, o.frustumCulled]);
   for (const t of list) { if (phone && !t.isDataTexture && !t.isDataArrayTexture && t.image.width > 1024) halve(t); renderer.initTexture(t); await settle(gl); }
-  if (!KEEP) for (const o of all) { if (o.isInstancedMesh || o.isSkinnedMesh) continue; const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); for (const a of [g.index, ...Object.values(g.attributes)]) if (a) (a.data ?? a).onUpload(gone); }
+  if (!KEEP) for (const o of all) { if (o.isInstancedMesh || o.isSkinnedMesh) continue; const g = o.geometry; if (g.attributes.position?.usage === THREE.DynamicDrawUsage) continue; if (!g.boundingSphere) g.computeBoundingSphere(); for (const a of [g.index, ...Object.values(g.attributes)]) if (a) (a.data ?? a).onUpload(gone); }
   for (const [o] of seen) { o.visible = false; o.frustumCulled = false; }
   renderer.setViewport(0, 0, 8, 8); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); let batch = [], tris = 0; // an empty picture first, as nothing draws without a shadow map
   const flush = async () => { for (const o of batch) o.visible = true; renderer.render(scene, camera); for (const o of batch) o.visible = false; batch = []; tris = 0; await settle(gl); };

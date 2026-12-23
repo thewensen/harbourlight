@@ -1,4 +1,4 @@
-// What the game sounds like: recordings of shoes, cloth, a cable reel, moving air and a park, cut by tools/build_sounds.py, under the music.
+// What the game sounds like: recordings of shoes, cloth, moving air and a park, cut by tools/build_sounds.py, under the music.
 import { Music } from './music.js';
 
 const KEY = 'harbourlight.sound', clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
@@ -39,7 +39,7 @@ export class Sound {
   }
 
   #loop() { // the four that never stop, silent until something calls for them
-    this.loops = {}; for (const name of ['air', 'reel', 'street', 'park']) {
+    this.loops = {}; for (const name of ['air', 'street', 'park']) {
       const c = this.ctx, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(), [at, length] = this.places[name][0]; s.buffer = this.clips; s.loop = true; s.loopStart = at; s.loopEnd = at + length;
       f.type = 'lowpass'; f.frequency.value = 9000; f.Q.value = 0.3; g.gain.value = 0; s.connect(f).connect(g).connect(this.fx); s.start(0, at + Math.random() * length); this.loops[name] = { gain: g.gain, low: f.frequency, rate: s.playbackRate };
     }
@@ -86,19 +86,17 @@ export class Sound {
     if (!this.live) return;
     const { pos, vel } = hero, speed = vel.length(), up = Math.max(0, pos.y - this.world.height(pos.x, pos.z)), line = hero.gear.line, L = this.loops; this.look += dt;
 
-    // the grapple: the launcher, the cable flying out, the claw biting; then a click and a swish on letting go
+    // the strand: a swish out and a soft slap as it sticks; a swish on letting go
     if (line !== this.line) {
-      if (line) { const far = 1 / (1 + (pos.distanceTo(line.anchor) / 45) ** 2); this.#play('fire', 0.2); this.#play('swish', 0.13, { rate: 1.2, at: 0.03 }); this.#play('bite', 0.1 + 0.16 * far, { at: 0.11, low: 1500 + 3500 * far }); this.reel = line.length; }
-      else { this.#play('let go', 0.13); if (!hero.grounded) this.#play('swish', 0.08 + clamp(speed / 35) * 0.16, { rate: 0.8 + Math.random() * 0.15, at: 0.04 }); }
+      if (line) { const far = 1 / (1 + (pos.distanceTo(line.anchor) / 45) ** 2); this.#play('swish', 0.2, { rate: 1.45 + Math.random() * 0.2 }); this.#play('bite', 0.05 + 0.08 * far, { at: 0.11, rate: 0.8, low: 500 + 900 * far }); }
+      else if (!hero.grounded) this.#play('swish', 0.08 + clamp(speed / 35) * 0.16, { rate: 0.8 + Math.random() * 0.15 });
       this.line = line;
     }
-    const wind = line ? clamp(((this.reel ?? line.length) - line.length) / Math.max(dt, 0.004) / 22) : 0; if (line) this.reel = line.length;
 
     if (L) {
       const air = hero.grounded ? clamp((speed - 7) / 40) * 0.25 : clamp((speed - 6) / 38), gust = 1 + 0.16 * Math.sin(this.look * 1.3) + 0.09 * Math.sin(this.look * 3.1), low = 1 / (1 + (up / 30) ** 2);
       if ((this.busy -= dt) < 0) { this.busy = 0.6; this.park = [[0, 0], [18, 0], [-18, 0], [0, 18], [0, -18]].some(([a, b]) => this.onGrass(pos.x + a, pos.z + b)); }
       this.#to(L.air.gain, (air ** 1.4 * 0.36 + clamp(up / 160) * 0.035) * gust, 0.15); this.#to(L.air.low, 600 + air * 4200, 0.2); this.#to(L.air.rate, 0.9 + air * 0.3, 0.2); // faster and higher, more of it
-      this.#to(L.reel.gain, wind > 0.03 ? 0.05 + wind * 0.1 : 0, 0.05); this.#to(L.reel.rate, 0.8 + wind * 0.45, 0.1);
       this.#to(L.street.gain, 0.012 + low * 0.05, 0.6); this.#to(L.park.gain, this.park && !night ? low * 0.11 : 0, 0.8);
     }
 
