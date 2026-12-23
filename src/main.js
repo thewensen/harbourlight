@@ -56,6 +56,13 @@ const jobs = new Jobs(world, scene, hero, {
 });
 let playing = false, last = 0, tick = 0;
 
+/** Draw the whole city once into a corner, so all of it is on the graphics chip before play. Otherwise each part goes up the first time it is seen, and frames stall: 11 MB at once from the tower deck. */
+function warm() {
+  const seen = []; scene.traverse((o) => { if (o.isMesh || o.isPoints || o.isLine) { seen.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; } });
+  renderer.setViewport(0, 0, 8, 8); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); renderer.setViewport(0, 0, innerWidth, innerHeight);
+  for (const [o, visible, culled] of seen) { o.visible = visible; o.frustumCulled = culled; }
+}
+
 function put(x, z, y = 0, heading = 3.03) {
   const p = y ? { x, y, z } : world.openSpot(x, z);
   hero.place(p.x, y ? world.floorAt(x, z, y) : world.floorAt(p.x, p.z, p.y + 0.3), p.z, heading); follow.snap(hero); traffic.fresh = people.fresh = true;
@@ -135,7 +142,7 @@ addEventListener('resize', () => { quality.apply(camera); if (!playing) draw(); 
 
 put(56, -28); setTime('golden'); quality.apply(camera); follow.pitch = 0.02; follow.update(0.1, hero, { x: 0, y: 0 }); hero.update(0.016, new THREE.Vector3(), false, false, false);
 stage('Preparing the light');
-await renderer.compileAsync(scene, camera);
+await renderer.compileAsync(scene, camera); warm();
 renderer.shadowMap.needsUpdate = true; draw();
 $('stage').hidden = true; $('play').hidden = false; $('play').focus();
 

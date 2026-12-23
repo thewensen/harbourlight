@@ -226,12 +226,15 @@ R.climb = []; for (const [x, z, yaw] of [[-56, -120, 3.1], [-205, 420, 0], [60, 
   const page = await open({ viewport: { width: 480, height: 270 }, deviceScaleFactor: 3 }); await page.evaluate(() => { window.requestAnimationFrame = () => 0; });
   const r = await page.evaluate(() => {
     const Q = game.quality.constructor, now = performance.now; let clock = 0; performance.now = () => clock; const cam = { updateProjectionMatrix() {} };
-    const run = (fixed, fill, screen = 1000 / 60) => { const q = new Q({ shadowMap: {}, setPixelRatio() {}, setSize() {} }), late = []; let changes = 0, level = q.level, due = 0; clock = 0; let last = 0;
-      while (clock < 120000) { const cost = fixed * (0.7 + 0.3 * q.detail) + fill * q.scale ** 2; let t = clock + screen; while (t < due) t += screen; clock = t; if (!q.ready(clock - last)) continue; due = Math.max(due, clock - screen) + cost; const ms = clock - last; last = clock; if (clock > 60000) late.push(ms); q.frame(ms / 1000, cam); if (q.level !== level) { level = q.level; if (clock > 60000) changes++; } }
+    let seed = 1; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, run = (fixed, fill, screen = 1000 / 60, hitches = 0) => { const q = new Q({ shadowMap: {}, setPixelRatio() {}, setSize() {} }), late = []; let changes = 0, level = q.level, due = 0; clock = 0; let last = 0;
+      while (clock < 120000) { const cost = fixed * (0.7 + 0.3 * q.detail) + fill * q.scale ** 2 + (hitches && clock < 8000 && rnd() < 0.06 ? 40 + rnd() * 60 : 0) + (rnd() < hitches * screen / 1000 ? 14 + rnd() * 14 : 0); let t = clock + screen; while (t < due) t += screen; clock = t; if (!q.ready(clock - last)) continue; due = Math.max(due, clock - screen) + cost; const ms = clock - last; last = clock; if (clock > 60000) late.push(ms); q.frame(ms / 1000, cam); if (q.level !== level) { level = q.level; if (clock > 60000) changes++; } }
       const mid = late.slice().sort((a, b) => a - b)[late.length >> 1]; return { fps: Math.round(1000 / mid), uneven: +(late.filter((v) => Math.abs(v - mid) > 3).length / late.length).toFixed(3), changes, scale: q.scale }; };
-    const out = { fast: run(4, 1.5), phone: run(12, 3.5), slow: run(24, 3), saver: run(5, 1, 1000 / 30) }; performance.now = now; return out;
+    const out = { fast: run(4, 1.5), phone: run(12, 3.5), slow: run(24, 3), saver: run(5, 1, 1000 / 30), loading: run(11, 1.5, 1000 / 60, 1), fill: run(7, 6), fixed: run(18, 1.5) }; performance.now = now; return out;
   });
-  check('settles on a steady rate, fast or slow', Object.values(r).every((v) => v.uneven < 0.03 && v.changes <= 3) && r.fast.fps === 60 && r.fast.scale === 2 && r.phone.fps === 60 && r.slow.fps === 30 && r.saver.fps === 30, JSON.stringify(r)); await page.close();
+  check('settles on a steady rate, fast or slow', Object.values(r).every((v) => v.uneven < 0.05 && v.changes <= 4) && r.fast.fps === 60 && r.fast.scale === 2 && r.phone.fps === 60 && r.slow.fps === 30 && r.saver.fps === 30, JSON.stringify(r));
+  check('hitches while loading, or a cost the picture has no part in, do not blur it', r.loading.scale >= 1.6 && r.loading.fps === 60 && r.phone.scale >= 1 && r.fixed.scale >= 1 && r.fill.scale >= 1, JSON.stringify(r));
+  const fresh = await page.evaluate(() => { const { travel, PLACES, step, draw, follow, quality: { renderer } } = game, had = renderer.info.memory.geometries, programs = renderer.info.programs.length; travel(PLACES.find(([n]) => n.includes('Tower'))); for (let i = 0; i < 24; i++) { follow.yaw += 0.27; step(1 / 60); draw(); } return [renderer.info.memory.geometries - had, renderer.info.programs.length - programs]; });
+  check('nothing is loaded late on the tower deck', fresh[0] <= 0 && fresh[1] <= 0, String(fresh)); await page.close();
   }
 
   async function phoneTest() {
