@@ -25,6 +25,7 @@ import { CityMap, PLACES } from './map.js';
 import { Jobs } from './jobs.js';
 import { slimAll, upload } from './lean.js';
 import { Story } from './story.js';
+import { Style } from './style.js';
 import { Sound } from './sound.js';
 
 THREE.DefaultLoadingManager.setURLModifier(stamped); // see tools/stamp.py
@@ -62,16 +63,17 @@ sky.set('golden', renderer);
 
 
 const TIMES = ['golden', 'day', 'night'];
-const input = new Input($('view'), { stick: $('stick'), knob: $('knob'), jump: $('jump'), swing: $('swing') });
+const input = new Input($('view'), { stick: $('stick'), knob: $('knob'), jump: $('jump'), swing: $('swing'), trick: $('trick') });
 const follow = new Follow(camera, world), quality = new Quality(renderer), map = new CityMap(data, $('minimap'), $('map'), travel);
-const sound = new Sound(world, data); hero.on = (what, k) => sound.hero(what, k, hero.pos);
+const sound = new Sound(world, data); const style = new Style(hero, { chime: (...notes) => sound.chime(...notes) }); hero.on = (what, k, name) => { sound.hero(what, k, hero.pos); style.heard(what, k, name); };
 if (quality.phone) sky.small();
 const jobs = new Jobs(world, scene, hero, {
   go: (x, z, heading) => { put(x, z, 0, heading); if (matchMedia('(pointer: fine)').matches) input.capture(); },
   time: (name) => { const old = sky.name; if (name !== old) setTime(name); return old; },
-  chime: (...notes) => sound.chime(...notes),
+  chime: (...notes) => sound.chime(...notes), bank: () => style.bank(),
   pause: (open) => { sound.pause(open); input.enabled = playing && !open; input.release(); if (open) document.exitPointerLock?.(); else if (matchMedia('(pointer: fine)').matches) input.capture(); },
 });
+style.on = (what, got) => { if (jobs.stage === 'run') jobs.points += got; }; // moves made on a run count towards its score
 const story = new Story(jobs, world, scene, { put, pause: jobs.ui.pause, rival: async () => twin(hero) });
 let playing = false, last = 0, tick = 0;
 
@@ -107,12 +109,12 @@ function step(dt) {
   if (i.presses.has('KeyN')) { mute(); jobs.say(sound.muted ? 'Muted' : 'Sound on', ''); }
   if (i.presses.has('KeyR')) put(hero.safe.x, hero.safe.z);
   const s = Math.sin(follow.yaw), c = Math.cos(follow.yaw);
-  hero.update(dt, new THREE.Vector3(s * i.y - c * i.x, 0, c * i.y + s * i.x), i.run, i.jump, i.presses.has('Space'), { held: i.swing, pressed: i.presses.has('Swing'), yaw: follow.yaw, up: i.up });
+  hero.update(dt, new THREE.Vector3(s * i.y - c * i.x, 0, c * i.y + s * i.x), i.run, i.jump, i.presses.has('Space'), { held: i.swing, pressed: i.presses.has('Swing'), yaw: follow.yaw, up: i.up, trick: i.trick, tricked: i.presses.has('Trick') || (i.presses.has('Tug') && !!hero.gear.line) });
   if (hero.splashed) hero.place(hero.safe.x, hero.safe.y + 0.1, hero.safe.z);
   const view = { x: s, z: c };
   traffic.update(dt, hero.pos, view); people.update(dt, hero.pos, view); hero.sync();
   follow.update(dt, hero, i.look);
-  env.uTime.value += dt; jobs.update(dt); story.update(dt); sound.update(dt, hero, { night: sky.name === 'night', job: jobs.stage === 'run' });
+  env.uTime.value += dt; jobs.update(dt); style.update(dt); story.update(dt); sound.update(dt, hero, { night: sky.name === 'night', job: jobs.stage === 'run' });
 }
 
 function draw() {
@@ -177,4 +179,4 @@ window.shot = (o) => {
   renderer.render(scene, camera);
   return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, hero: hero.pos.toArray(), url: renderer.domElement.toDataURL('image/jpeg', 0.92) };
 };
-window.game = { scene, traffic, people, world, hero, input, follow, step, draw, put, map, quality, data, PLACES, jobs, story, travel, sound }; window.ready = true;
+window.game = { scene, traffic, people, world, hero, input, follow, step, draw, put, map, quality, data, PLACES, jobs, story, travel, sound, style }; window.ready = true;

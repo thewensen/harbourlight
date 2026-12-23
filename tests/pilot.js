@@ -10,7 +10,7 @@ window.pilot = (job, watch) => {
       if (!line && (h.grounded || (h.vel.y < -3 && h.pos.y - w.height(h.pos.x, h.pos.z) < 45))) fire();
       else if (line && h.vel.y > 5 && (h.pos.x - line.pivot.x) * Math.sin(h.heading) + (h.pos.z - line.pivot.z) * Math.cos(h.heading) > line.length * 0.45) t.swing = false;
     } else if (J.stage === 'run') { // near the door: winch up if below it, then drop in
-      if (line) { t.up = h.pos.y < g.y + 7; if (h.pos.y >= g.y + 6 || line.length < 3) t.swing = false; }
+      if (line) { t.up = h.pos.y < g.y + 7; if (h.pos.y >= g.y + 6 || (line.length < 3 && h.pos.y > g.y)) t.swing = false; }
       else if (h.pos.y < g.y - 0.6) fire(); else t.swing = false;
       const air = Math.max(0.15, (h.vel.y + Math.sqrt(Math.max(0, h.vel.y ** 2 + 48 * (h.pos.y - g.y)))) / 24);
       if (!line && h.pos.y > g.y + 1 && speed > Math.min(far / air, 30) + 1) follow.yaw = Math.atan2(-h.vel.x, -h.vel.z); // brake

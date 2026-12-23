@@ -73,6 +73,12 @@ export class Sound {
     else if (what === 'land') { this.#play('step', 0.16 + k * 0.3, { rate: 0.86 * r }); this.#play('step', 0.12 + k * 0.24, { rate: 0.8 * r, at: 0.035 }); if (k > 0.35) { this.#play('thump', k * 0.4, { rate: r }); this.#play('cloth', k * 0.12, { at: 0.03 }); } } // one foot, then the other
     else if (what === 'jump') this.#play('cloth', 0.05 + 0.05 * k, { rate: 1.15 * r });
     else if (what === 'roll') { this.#play('cloth', 0.22, { rate: r, at: 0.04 }); this.#play('scuff', 0.09, { rate: 0.9 * r, at: 0.12 }); this.#play('step', 0.2, { rate: 0.9 * r, at: 0.42 }); }
+    else if (what === 'flip') this.#play('cloth', 0.16, { rate: 1.2 * r });
+    else if (what === 'dive') this.#play('swish', 0.1, { rate: 0.7 * r });
+    else if (what === 'boost') { this.#play('swish', 0.3, { rate: 0.9 * r }); this.#play('cloth', 0.14, { rate: r, at: 0.03 }); }
+    else if (what === 'botch') { this.#play('thump', 0.3, { rate: r }); this.#play('scuff', 0.16, { rate: r }); }
+    else if (what === 'leap') this.#play('step', 0.26, { rate: 0.9 * r });
+    else if (['trick', 'catch', 'clean', 'skim', 'empty', 'wall'].includes(what)) return;
     else if (what === 'splash') this.#play('splash', 0.45);
     else { this.#play('hand', 0.24, { rate: r }); this.#play('cloth', 0.1, { rate: 1.1 * r, at: 0.05 }); } // a hand goes down, then cloth
   }

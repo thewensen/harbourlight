@@ -14,7 +14,7 @@ export class Follow {
       const d = Math.atan2(Math.sin(hero.heading - this.yaw), Math.cos(hero.heading - this.yaw));
       if (Math.abs(d) < 2.4) this.yaw += d * (1 - Math.exp(-(1.3 + fly) * dt));
     }
-    if (this.idle > 0.7) this.pitch += ((hero.vel.y < -14 ? 0.3 : 0.1) - this.pitch) * (1 - Math.exp(-1.1 * fly * dt)); // look down into a long fall
+    if (this.idle > 0.7) this.pitch += ((hero.stunts.dive ? 0.62 : hero.vel.y < -14 ? 0.3 : 0.1) - this.pitch) * (1 - Math.exp(-(hero.stunts.dive ? 3 : 1.1) * fly * dt)); // look down into a long fall
     this.focus.x = hero.pos.x; this.focus.z = hero.pos.z;
     this.focus.y += (hero.pos.y - this.focus.y) * (1 - Math.exp(-(hero.grounded ? 14 : 22) * dt)); // smooths kerbs and steps
     const cp = Math.cos(this.pitch), fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), pace = this.pace += (speed - this.pace) * (1 - Math.exp(-(speed > this.pace ? 2.2 : 1.6) * dt)), run = Math.min(1, pace / 10), rush = fly * Math.min(1, Math.max(0, pace - 9) / 24); // rush: how fast a swing is going, smoothed so the camera drifts rather than jumps
@@ -30,7 +30,7 @@ export class Follow {
       const d = Math.atan2(Math.sin(hero.heading - this.turn), Math.cos(hero.heading - this.turn)) / dt; this.turn = hero.heading; this.roll += (Math.max(-1, Math.min(1, d * 0.5)) * fly * 0.07 - this.roll) * (1 - Math.exp(-3 * dt));
     }
     this.camera.lookAt(this.camera.position.x - this.dir.x, this.camera.position.y - this.dir.y, this.camera.position.z - this.dir.z); if (!this.calm) this.camera.rotateZ(this.roll);
-    const fov = (innerWidth < innerHeight ? 74 : 60) + run * 6 + rush * 11;
+    const fov = (innerWidth < innerHeight ? 74 : 60) + run * 6 + rush * 11 + (this.calm ? 0 : hero.stunts.kick * 7);
     if (Math.abs(fov - this.camera.fov) > 0.05) { this.camera.fov += (fov - this.camera.fov) * (1 - Math.exp(-5 * dt)); this.camera.updateProjectionMatrix(); }
     hero.root.visible = this.dist > 0.9;
   }

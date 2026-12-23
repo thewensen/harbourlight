@@ -33,7 +33,7 @@ function hoop(colour, radius) {
 }
 
 export class Jobs {
-  /** ui: { go(x, z, heading) to move the hero, time(name) to set the time of day and return the old one, pause(open) when a sheet covers the game, chime(...notes) to play a little tune }. */
+  /** ui: { go(x, z, heading) to move the hero, time(name) to set the time of day and return the old one, pause(open) when a sheet covers the game, chime(...notes) to play a little tune, bank() to add up any moves still in the air }. */
   constructor(world, scene, hero, ui) {
     this.world = world; this.hero = hero; this.ui = ui; this.job = null; this.stage = 'idle'; this.at = 0; this.time = 0; this.points = 0; this.end = null; this.wait = 0; this.armed = true; this.dusk = null; this.spin = 0;
     this.best = {}; try { this.best = JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { /* storage is off: bests last until the page closes */ }
@@ -80,7 +80,7 @@ export class Jobs {
   }
 
   finish(done) {
-    const j = this.job, time = this.time, n = done ? (time <= j.par[0] ? 3 : time <= j.par[1] ? 2 : 1) : 0, score = done ? this.points + 500 + Math.round((j.par[2] - time) * 10) : 0, old = this.best[j.id];
+    this.ui.bank(); const j = this.job, time = this.time, n = done ? (time <= j.par[0] ? 3 : time <= j.par[1] ? 2 : 1) : 0, score = done ? this.points + 500 + Math.round((j.par[2] - time) * 10) : 0, old = this.best[j.id];
     this.end = { job: j, done, time, stamps: n, score, old, record: done && !(old?.time <= time) };
     if (done && !j.story) { this.best[j.id] = { time: Math.min(time, old?.time ?? Infinity), score: Math.max(score, old?.score ?? 0), stamps: Math.max(n, old?.stamps ?? 0) }; try { localStorage.setItem(KEY, JSON.stringify(this.best)); } catch { /* storage is off */ } }
     this.drop(); this.stage = 'over'; this.wait = 1; if (done) this.ui.chime('C5', 'E5', 'G5', 'C6'); else this.ui.chime('E4', 'B3');

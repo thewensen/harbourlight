@@ -28,7 +28,7 @@ export class Pose {
     const drop = rest.forearmL; // how far the modelling pose holds the arms out
     this.armOut = Math.atan2(drop.x, -drop.y);
     this.elbow = [1, -1].map((s) => new THREE.Vector3(-Math.cos(this.armOut), -Math.sin(this.armOut) * s, 0));
-    this.phase = 0; this.time = 0; this.crouch = 0; this.dip = 0; this.sway = 0; this.aloft = 0; this.swing = 0; this.tuck = 0; this.brace = 0; this.reach = 0; this.over = 0; this.haul = 0; this.still = 0; this.climb = 0; this.step = 0; this.aim = 0;
+    this.phase = 0; this.time = 0; this.crouch = 0; this.dip = 0; this.sway = 0; this.aloft = 0; this.swing = 0; this.tuck = 0; this.brace = 0; this.reach = 0; this.over = 0; this.haul = 0; this.still = 0; this.climb = 0; this.dive = 0; this.wall = 0; this.step = 0; this.aim = 0;
     this.push = new THREE.Vector3(); this.was = new THREE.Vector3(); this.now = {}; this.rate = 1;
   }
 
@@ -39,31 +39,31 @@ export class Pose {
 
   /** h is the hero. Sets every bone, and h.lean, the way the whole body tilts. */
   update(h, dt, speed) {
-    const b = this.bones, { vel, gear } = h, run = clamp((speed - 2.2) / 5), move = clamp(speed / 1.2), line = gear.line, act = h.move; if (!line && gear.target) gear.arm = gear.target.side > 0 ? 1 : 0;
+    const b = this.bones, { vel, gear } = h, run = clamp((speed - 2.2) / 5), move = clamp(speed / 1.2), line = gear.line, act = h.move, { wall, flip, dive } = h.stunts, stuck = h.grounded || !!wall; if (!line && gear.target) gear.arm = gear.target.side > 0 ? 1 : 0;
     this.time += dt;
     const before = Math.floor(this.phase * 2); this.phase += dt * mix(speed / 1.45, 0.72 + speed * 0.085, run); // strides per second
-    if (h.grounded && !act && !h.roll && speed > 0.6 && Math.floor(this.phase * 2) !== before) h.on('step', clamp(speed / 10, 0.2, 1));
+    if (stuck && !act && !h.roll && speed > 0.6 && Math.floor(this.phase * 2) !== before) h.on('step', clamp(speed / 10, 0.2, 1));
     this.still = h.grounded && speed < 0.3 && !act ? this.still + dt : 0;
     this.crouch = ease(this.crouch, 0, h.roll ? 3 : 6, dt); this.dip = ease(this.dip, this.crouch, 26, dt); // the knees take the landing over a few frames
-    this.aloft = ease(this.aloft, h.grounded || act ? 0 : 1, 12, dt);
+    this.aloft = ease(this.aloft, stuck || act ? 0 : 1, 12, dt); this.dive = ease(this.dive, dive ? 1 : 0, 9, dt); this.wall = ease(this.wall, wall ? 1 : 0, 12, dt); if (flip) this.tuck = Math.max(this.tuck, flip.turns[1] ? 0.15 : Math.sin(Math.PI * Math.min(1, h.stunts.turn * 1.15)));
     this.swing = ease(this.swing, line ? 1 : 0, line ? 16 : 7, dt); this.climb = ease(this.climb, line && h.climb ? 1 : 0, 9, dt);
-    this.aim = ease(this.aim, !line && !h.grounded && !act && gear.target ? 1 : 0, 9, dt); // the hand reaches out when there is something to hit
+    this.aim = ease(this.aim, !line && !stuck && !act && !dive && !flip && gear.target ? 1 : 0, 9, dt); // the hand reaches out when there is something to hit
     this.tuck = ease(this.tuck, 0, 3.4, dt); // set when letting go of a line
     this.over = ease(this.over, act?.kind === 'vault' || act?.kind === 'step' ? 1 : 0, act ? 22 : 12, dt); this.haul = ease(this.haul, act?.kind === 'ledge' ? 1 : 0, act ? 24 : 12, dt);
-    const soon = !h.grounded && !line && vel.y < -3 && h.below < -vel.y * 0.4; this.reach = ease(this.reach, soon ? 1 : 0, 9, dt); // legs stretch for the ground
+    const soon = !stuck && !line && !flip && !dive && vel.y < -3 && h.below < -vel.y * 0.4; this.reach = ease(this.reach, soon ? 1 : 0, 9, dt); // legs stretch for the ground
     this.push.lerp(PULL.subVectors(vel, this.was).divideScalar(dt).setY(0).clampLength(0, 30), 1 - Math.exp(-7 * dt)); this.was.copy(vel);
     this.brace = ease(this.brace, h.grounded && speed > 1 ? clamp(-(this.push.x * vel.x + this.push.z * vel.z) / speed / 16) : 0, 10, dt); // pulling up
 
     // lean: along the line when swinging, into starts, stops and turns on foot, gently into the motion in free flight
-    if (line) { gear.hang(h.pos, AIM); AIM.y = Math.max(AIM.y, 0.25); } else if (h.grounded) AIM.copy(UP).addScaledVector(this.push, 0.0125); else AIM.set(vel.x * 0.012, 1, vel.z * 0.012);
-    h.lean.lerp(AIM.normalize(), 1 - Math.exp(-(h.grounded ? 10 : 9) * dt)).normalize();
+    if (line) { gear.hang(h.pos, AIM); AIM.y = Math.max(AIM.y, 0.25); } else if (wall) AIM.set(wall.x * 0.5, 1, wall.z * 0.5); else if (dive) AIM.set(Math.sin(h.heading) * 0.62, -0.78, Math.cos(h.heading) * 0.62); else if (h.grounded) AIM.copy(UP).addScaledVector(this.push, 0.0125); else AIM.set(vel.x * 0.012, 1, vel.z * 0.012);
+    h.lean.lerp(AIM.normalize(), 1 - Math.exp(-(stuck ? 10 : 9) * dt)).normalize();
 
     const hang = this.swing, air = this.aloft, { over, haul, brace, tuck, reach, climb } = this, roll = h.roll ? Math.sin(Math.PI * clamp(h.roll.t / h.roll.time * 1.05)) ** 0.5 : 0, crouch = this.dip;
     const drop = clamp((-vel.y - 12) / 16) * (1 - hang) * (1 - reach), kick = clamp(vel.y / 13, -1, 1), fast = clamp(speed / 26); // drop: a long fall; kick: legs lead on the way up
     const breathe = Math.sin(this.time * 1.7), rising = clamp(vel.y / 7, -1, 1), shift = clamp(this.still - 2) * Math.sin(this.time * 0.55), glance = clamp(this.still - 3) * Math.sin(this.time * 0.37) * Math.sin(this.time * 0.83 + 1);
     const gait = (joint, ph) => mix(curve(GAIT.walk[joint], ph), curve(GAIT.run[joint], ph), run) * move;
     const swing = Math.sin(this.phase * 2 * Math.PI), walk = Math.sin(this.time * 9);
-    this.rate = 1 - Math.exp(-(roll ? 26 : h.grounded ? 34 : 17) * dt);
+    this.rate = 1 - Math.exp(-(roll ? 26 : stuck ? 34 : 17) * dt);
 
     ['L', 'R'].forEach((s, i) => {
       const ph = this.phase + i * 0.5, side = i ? -1 : 1, lead = i ? 0 : 1, flail = Math.sin(this.time * 7 + i * 2.6) * 9;
@@ -76,6 +76,7 @@ export class Pose {
       hip = mix(hip, 74 + side * walk * 20, climb); knee = mix(knee, 84 + side * walk * 26, climb); // feet against the wall
       hip = mix(hip, lead ? 96 : 34, over); knee = mix(knee, lead ? 84 : 98, over); // side-on over the obstacle, one leg through first
       const hp = act?.kind === 'ledge' ? act.t / act.time : 1; hip = mix(hip, lead ? mix(16, 104, clamp(hp * 1.8 - 0.6)) : mix(4, 30, hp), haul); knee = mix(knee, lead ? mix(30, 112, clamp(hp * 1.8 - 0.6)) : 36, haul);
+      hip = mix(hip, 4 + side * 3, this.dive); knee = mix(knee, 9, this.dive); // head first, legs together
       hip = mix(hip, 118, roll); knee = mix(knee, 128, roll);
       this.#turn('thigh' + s, -hip * RAD, 0, side * (-0.045 + over * (lead ? 0.12 : -0.34) + crouch * 0.1));
       this.#turn('shin' + s, knee * RAD);
@@ -89,6 +90,8 @@ export class Pose {
       wide = mix(wide, 0.95, Math.max(reach * air * 0.7, crouch * 0.8, brace * 0.5)); raise = mix(raise, -0.55, Math.max(reach * air, crouch * 0.7)); bend = mix(bend, 0.7, crouch * 0.6); // arms out for balance
       raise = mix(raise, lead ? -0.75 : 0.5, over); wide = mix(wide, lead ? 0.28 : 0.9, over); bend = mix(bend, lead ? 0.12 : 0.7, over); // one hand plants on top
       raise = mix(raise, mix(-2.8, -0.35, clamp(hp * 1.35)), haul); wide = mix(wide, 0.2, haul); bend = mix(bend, mix(0.2, 1.3, Math.sin(Math.PI * clamp(hp * 1.2))), haul);
+      raise = mix(raise, 0.42, this.dive); wide = mix(wide, 0.34, this.dive); bend = mix(bend, 0.1, this.dive); // arms swept back
+      if (wall) { const near = Math.sign(wall.x * -Math.cos(h.heading) + wall.z * Math.sin(h.heading)) === (i ? -1 : 1); if (near) { raise = mix(raise, -1.1, this.wall); wide = mix(wide, 0.75, this.wall); bend = mix(bend, 0.35, this.wall); } } // the near hand brushes the wall
       raise = mix(raise, -1.25, roll); wide = mix(wide, 0.15, roll); bend = mix(bend, 1.9, roll);
       const aim = this.aim * 0.6; if (i === gear.arm) { raise = mix(raise, -1.75, aim); wide = mix(wide, 0.3, aim); bend = mix(bend, 0.3, aim); raise = mix(raise, -3.02, hang); wide = mix(wide, 0.06, hang); bend = mix(bend, 0.06 + climb * 0.5 + clamp(kick) * 0.1, hang); } // this arm holds the strand; which one depends on the side it went to
       else { raise = mix(raise, mix(0.35 - kick * 0.75, -2.75, climb), hang); wide = mix(wide, mix(0.95 - fast * 0.3, -0.1, climb), hang); bend = mix(bend, mix(0.5 + kick * 0.2, 0.75, climb), hang); } // the other balances, or reaches for the strand on the way up
@@ -102,6 +105,6 @@ export class Pose {
     this.#turn('spine', run * 0.1 + crouch * 0.34 + tuck * air * 0.25 - hang * kick * 0.14 + reach * air * 0.12 + roll * 0.6, swing * 0.1 * move, -over * 0.15 - shift * 0.03);
     this.#turn('chest', run * 0.06 + breathe * 0.012 + crouch * 0.1 - hang * kick * 0.1 + roll * 0.5, swing * 0.16 * move, -this.sway * 0.1 - over * 0.12);
     this.#turn('neck', -run * 0.12 - crouch * 0.2 + roll * 0.4, -swing * 0.07 * move + glance * 0.25);
-    this.#turn('head', -run * 0.12 - crouch * 0.3 - air * rising * 0.18 * (1 - hang) - hang * (0.12 - kick * 0.2) + reach * air * 0.3 - over * 0.2 + roll * 0.4, -swing * 0.05 * move + glance * 0.45, this.sway * 0.2);
+    this.#turn('head', -run * 0.12 - crouch * 0.3 - air * rising * 0.18 * (1 - hang) - hang * (0.12 - kick * 0.2) + reach * air * 0.3 - this.dive * 0.7 - over * 0.2 + roll * 0.4, -swing * 0.05 * move + glance * 0.45, this.sway * 0.2);
   }
 }

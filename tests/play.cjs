@@ -15,7 +15,7 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
     return page;
   };
   const only = process.argv[3];
-  for (const [name, run] of [['desktop', desktop], ['traffic', trafficTest], ['swing', swingTest], ['jobs', jobsTest], ['story', storyTest], ['solid', solidTest], ['cliffs', cliffsTest], ['moves', movesTest], ['sound', soundTest], ['pacing', pacingTest], ['phone', phoneTest], ['memory', memoryTest]]) if (!only || only === name) await run();
+  for (const [name, run] of [['desktop', desktop], ['traffic', trafficTest], ['swing', swingTest], ['stunts', stuntsTest], ['jobs', jobsTest], ['story', storyTest], ['solid', solidTest], ['cliffs', cliffsTest], ['moves', movesTest], ['sound', soundTest], ['pacing', pacingTest], ['phone', phoneTest], ['memory', memoryTest]]) if (!only || only === name) await run();
   await browser.close(); server.close(); process.exit(failures ? 1 : 0);
 
   async function desktop() {
@@ -175,6 +175,27 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
   check('standing still loses the race, and it can be run again', lost[0] > 60 && lost[0] < 190 && /again/.test(lost[1]) && lost[2] && lost[3] === 'fetch', JSON.stringify(lost)); check('no errors in the story', !page.errors.length, page.errors.join('\n').slice(0, 600)); await page.context().close();
   }
 
+  async function stuntsTest() {
+  const page = await open({ viewport: { width: 480, height: 270 } }); await page.evaluate(() => { window.requestAnimationFrame = () => 0; });
+  const r = await page.evaluate(() => {
+    const { hero: h, world: w, input: I, step, put, follow, style: S } = game, R = {}, heard = [], on = h.on; h.on = (n, k, name) => { heard.push(name ?? n); on(n, k, name); }; I.enabled = true; const flat = () => Math.hypot(h.vel.x, h.vel.z);
+    const air = (up, v, x = -205, z = 330) => { put(x, z, 0, 3.05); S.reset(); h.stunts.charge = 1; h.pos.y += up; h.vel.set(...v); h.grounded = false; h.air = 0.3; h.heading = 3.05; I.keys = new Set(['KeyW', 'ShiftLeft']); I.touch.swing = I.touch.trick = false; heard.length = 0; }, go = (n, f) => { for (let i = 0; i < n; i++) { follow.yaw = 3.05; f?.(i); step(1 / 60); } }, tap = (k) => { I.presses.add(k); };
+    air(30, [0, 4, -15]); tap('Trick'); go(60); R.flip = [heard.includes('Front flip'), S.sum, h.stunts.charge]; const before = S.total; I.keys.clear(); for (let i = 0; i < 900 && S.sum; i++) go(1); R.bank = [S.total - before, S.sum, JSON.parse(localStorage.getItem('harbourlight.style')).total === S.total];
+    air(2.5, [0, -8, -12]); tap('Trick'); go(30); R.botch = [heard.includes('botch'), S.sum, flat() < 8];
+    air(60, [0, 0, -12]); tap('Trick'); I.touch.trick = true; go(45); R.dive = [heard.includes('dive'), h.vel.y]; I.touch.trick = false; go(12); const v = flat(); I.touch.swing = true; tap('Swing'); go(2); R.caught = [heard.includes('catch'), v, flat()];
+    go(10); const u = flat(), c = h.stunts.charge; tap('Tug'); go(2); R.boost = [heard.includes('boost'), u, flat(), c - h.stunts.charge]; I.touch.swing = false;
+    air(18, [0, 0, -16]); const wall = w.raycast({ x: h.pos.x, y: h.pos.y + 1, z: h.pos.z }, { x: 1, y: 0, z: 0 }, 60).point.x; air(18, [4, -2, -16], wall - 1, 330); go(90, () => { if (h.stunts.wall) R.ran = (R.ran ?? 0) + 1; if (R.ran === 30) tap('Space'); }); R.wall = [heard.includes('wall'), heard.includes('leap'), R.ran];
+    // every button at random, everywhere: never into a wall, under the ground or faster than the limit
+    let seed = 5; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647; R.inside = []; R.out = 0; R.top = 0; R.walls = 0; heard.length = 0;
+    for (const p of game.PLACES) { put(p[1], p[2], p[3]); let yaw = rnd() * 6; for (let i = 0; i < 1500; i++) { if (i % 24 === 0) { yaw += (rnd() - 0.5) * 2; const k = rnd(); if (k < 0.45) { I.touch.swing = !I.touch.swing; if (I.touch.swing) tap('Swing'); } else if (k < 0.7) { I.touch.trick = !I.touch.trick; if (I.touch.trick) tap('Trick'); } else if (k < 0.8) tap('Space'); else if (k < 0.9) tap('Tug'); I.keys = new Set(rnd() < 0.85 ? ['KeyW', 'ShiftLeft'] : ['KeyA']); }
+      follow.yaw = yaw; step(1 / 30); R.top = Math.max(R.top, flat()); if (w.isSolid(h.pos.x, h.pos.z, h.pos.y + 0.9)) R.inside.push([p[0], ...h.pos.toArray().map((q) => +q.toFixed(1)), heard.slice(-3).join()]); if (!h.pos.toArray().every(Number.isFinite) || (w.isLand(h.pos.x, h.pos.z) && h.pos.y < w.height(h.pos.x, h.pos.z) - 1)) R.out++; } }
+    R.kinds = [...new Set(heard)]; I.keys.clear(); I.release(); return R;
+  });
+  check('a flip scores and fills the boost', r.flip[0] && r.flip[1] >= 100 && r.flip[2] === 2, JSON.stringify(r.flip)); check('landing banks the points and saves them', r.bank[0] >= 100 && r.bank[1] === 0 && r.bank[2], JSON.stringify(r.bank)); check('landing mid-flip loses them', r.botch[0] && !r.botch[1] && r.botch[2], JSON.stringify(r.botch));
+  check('a dive falls fast and swings out faster', r.dive[0] && r.dive[1] < -30 && r.caught[0] && r.caught[2] > r.caught[1] + 3, JSON.stringify([r.dive, r.caught])); check('a boost adds speed and costs one', r.boost[0] && r.boost[2] > Math.min(41, r.boost[1] + 5) && r.boost[3] === 1, JSON.stringify(r.boost)); check('runs along a wall and leaps off', r.wall[0] && r.wall[1] && r.wall[2] >= 30, JSON.stringify(r.wall));
+  check('stunts never go through walls or the ground', !r.inside.length && !r.out && r.top < 60, JSON.stringify([r.inside.length, r.inside.slice(0, 5), r.out, r.top, r.kinds])); check('no page errors', !page.errors.length, page.errors.join('\n')); await page.close();
+  }
+
   async function jobsTest() {
   const page = await open({ viewport: { width: 1280, height: 720 } }); await page.addScriptTag({ path: path.join(__dirname, 'pilot.js') });
   await page.evaluate(() => { window.requestAnimationFrame = () => 0; game.input.view.requestPointerLock = () => {}; }); // headless Chrome floods itself with mouse events while the pointer is locked, until it runs out of memory
@@ -279,7 +300,7 @@ R.climb = []; for (const [x, z, yaw] of [[-56, -120, 3.1], [-205, 420, 0], [60, 
   await page.evaluate(() => { clearInterval(game.sound.timer); game.sound.ctx.close(); }); await page.evaluate(fs.readFileSync(path.join(__dirname, 'record.js'), 'utf8'));
   const r = await page.evaluate(async () => {
     const { hero: h, input: I, follow, put, sound: s } = game, level = ([l], a, b) => { let q = 0; for (let i = a * 32000; i < b * 32000; i++) q += l[i] * l[i]; return 10 * Math.log10(q / ((b - a) * 32000) + 1e-9); }, peak = (c) => c.reduce((m, d) => { for (const v of d) m = Math.max(m, Math.abs(v)); return m; }, 0); I.enabled = true; s.volume('music', 0.5);
-    const fx = await record(12, (i) => { if (i === 0) put(-107, 600, 0, 3.09); follow.yaw = 3.09; I.keys = new Set(i < 60 ? [] : ['KeyW', 'ShiftLeft']); if (i < 150) return; const l = h.gear.line; if (h.grounded) I.touch.swing = false; if (!I.touch.swing && (h.grounded || h.vel.y < -3)) { I.presses.add('Swing'); I.touch.swing = true; } else if (l && h.vel.y > 5 && (h.pos.x - l.pivot.x) * Math.sin(h.heading) + (h.pos.z - l.pivot.z) * Math.cos(h.heading) > l.length * 0.45) I.touch.swing = false; }, { music: false }); I.touch.swing = false; I.keys.clear();
+    const fx = await record(12, (i) => { if (i === 0) put(-107, 600, 0, 3.09); follow.yaw = 3.09; I.keys = new Set(i < 60 ? [] : ['KeyW', 'ShiftLeft']); if (i < 150) return; const l = h.gear.line; if (h.grounded) I.touch.swing = false; if (!I.touch.swing && (h.grounded || h.vel.y < -3)) { I.presses.add('Swing'); I.touch.swing = true; } else if (l && h.vel.y > 5 && (h.pos.x - l.pivot.x) * Math.sin(h.heading) + (h.pos.z - l.pivot.z) * Math.cos(h.heading) > l.length * 0.45) I.touch.swing = false; }, { music: false }); I.touch.swing = false; I.keys.clear(); game.style.reset();
     const one = async (what) => { const c = await record(1.2, (i) => { if (i === 0) put(-107, 600, 0, 3.09); if (i === 6) what(); }, { music: false }); return level(c, 0.2, 0.7); }, quiet = await one(() => {}), each = {}; for (const n of ['step', 'land', 'jump', 'roll', 'splash', 'vault']) each[n] = +((await one(() => s.hero(n, 0.8, h.pos))) - quiet).toFixed(1); each.chime = +((await one(() => s.chime('E4', 'B3', 'G4', 'C5', 'E5', 'G5', 'C6'))) - quiet).toFixed(1);
     const tune = await record(8, () => {}, { effects: false }); const t = performance.now(), ctx = new OfflineAudioContext(2, 32000, 32000); s.build(ctx); for (let i = 0; i < 600; i++) s.update(1 / 60, h); const cost = (performance.now() - t) / 600; s.ctx = null;
     return { stand: level(fx, 1, 2), swing: level(fx, 6, 12), each, tune: level(tune, 1, 8), peak: Math.max(peak(fx), peak(tune)), cost };

@@ -7,11 +7,12 @@ import { lit } from './sky.js';
 import { Grapple } from './grapple.js';
 import { Pose } from './pose.js';
 import { findVault, findLedge, follow } from './moves.js';
+import { Stunts } from './stunts.js';
 
 export const BODY = { radius: 0.4, height: 1.85 };
 const SPEED = { walk: 1.7, run: 10 }, GRAVITY = 24, JUMP = 10.5;
 
-const UP = new THREE.Vector3(0, 1, 0), TURN = new THREE.Quaternion(), TUMBLE = new THREE.Quaternion(), RIGHT = new THREE.Vector3(1, 0, 0), AIM = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0), TURN = new THREE.Quaternion(), TUMBLE = new THREE.Quaternion(), RIGHT = new THREE.Vector3(1, 0, 0), AIM = new THREE.Vector3(), TILT = new THREE.Euler();
 const ease = (a, b, rate, dt) => a + (b - a) * (1 - Math.exp(-rate * dt));
 
 export async function loadHero(renderer, reflect) {
@@ -42,11 +43,11 @@ export class Hero {
     this.bones = {}; this.rest = {};
     model.traverse((o) => { if (o.isBone) { this.bones[o.name] = o; this.rest[o.name] = o.position.clone(); } });
     this.pose = new Pose(this.bones, this.rest); this.move = null; this.roll = null; this.below = 0;
-    this.on = () => {}; // told about 'step', 'jump', 'land', 'roll', 'vault', 'step up', 'ledge' and 'splash', each with a strength from 0 to 1
+    this.on = () => {}; // told about 'step', 'jump', 'land', 'roll', 'vault', 'step up', 'ledge', 'splash' and the moves in stunts.js, each with a strength from 0 to 1
     this.pos = new THREE.Vector3(); this.vel = new THREE.Vector3();
     this.heading = 0; this.air = 0; this.sinceJump = 9;
-    this.safe = new THREE.Vector3();
-    this.gear = new Grapple(world, scene);
+    this.safe = new THREE.Vector3(); this.clear = new THREE.Vector3(); // the last spot on dry land, and the last one outside any wall
+    this.gear = new Grapple(world, scene); this.stunts = new Stunts(this);
     this.hold = null; this.over = null; this.lean = new THREE.Vector3(0, 1, 0); this.landed = 9; this.look = 0; this.wrists = [0, 1].map(() => ({ at: new THREE.Vector3(), along: new THREE.Vector3(), out: new THREE.Vector3() }));
     this.grounded = false; this.splashed = false;
     this.contact = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ // soft darkening where the feet meet the ground
@@ -58,12 +59,12 @@ export class Hero {
   }
 
   place(x, y, z, heading = this.heading) {
-    this.pos.set(x, y, z); this.vel.set(0, 0, 0); this.safe.copy(this.pos); this.heading = heading; this.splashed = false; this.gear.release(); this.gear.target = null; this.hold = null; this.over = null; this.move = null; this.roll = null; this.pose.swing = this.pose.crouch = 0; this.pose.was.set(0, 0, 0); this.lean.set(0, 1, 0); this.sync();
+    this.pos.set(x, y, z); this.vel.set(0, 0, 0); this.safe.copy(this.pos); this.clear.copy(this.pos); this.heading = heading; this.splashed = false; this.gear.release(); this.gear.target = null; this.hold = null; this.over = null; this.move = null; this.roll = null; this.stunts.clear(); this.pose.swing = this.pose.crouch = 0; this.pose.was.set(0, 0, 0); this.lean.set(0, 1, 0); this.sync();
   }
 
   /**
    * wish: desired direction on the ground (length 0..1); run and jump are held buttons; pressed is a fresh jump press.
-   * line: { held, pressed, yaw, up } for the strand. Jump works as the swing button too once airborne.
+   * line: { held, pressed, yaw, up, trick, tricked } for the strand and the trick button (held, and a fresh press). Jump works as the swing button too once airborne.
    */
   update(dt, wish, run, jump, pressed, line = { held: false, pressed: false, yaw: this.heading }) {
     const { pos, vel, world, gear } = this, flat = Math.hypot(vel.x, vel.z);
@@ -80,12 +81,14 @@ export class Hero {
     if (flat > 5) { ax = ax * 0.9 + vel.x / flat; az = az * 0.9 + vel.z / flat; }
     let al = Math.hypot(ax, az); if (al < 0.2) { ax = Math.sin(line.yaw); az = Math.cos(line.yaw); al = 1; } ax /= al; az /= al;
 
+    const { stunts } = this; stunts.button(dt, wish, !!line.trick, !!line.tricked, ax, az); stunts.spin(dt);
+    stunts.reach(wish); const carried = stunts.run(dt, wish, pressed); if (pressed && stunts.rest === 0.35) pressed = false; // a jump off the wall
     const low = !this.grounded && vel.y < 0 && pos.y - world.floorAt(pos.x, pos.z, pos.y) < 1.3; // about to land: a press means jump
     if (line.pressed) this.hold = 'line'; else if (pressed && !this.grounded && this.air > 0.12 && !low) { this.hold = 'jump'; pressed = false; }
     if ((this.hold === 'line' && !line.held) || (this.hold === 'jump' && !jump)) { this.hold = null; if (gear.line) this.#letGo(); }
     if (this.hold && !gear.line && gear.wait <= 0) {
       if (this.grounded) { this.on('jump', 1); this.roll = null; vel.y = JUMP; this.grounded = false; this.air = 0.2; vel.x += ax * 5; vel.z += az * 5; pos.y += 0.05; }
-      if (gear.fire(pos, vel, ax, az)) { this.air = Math.max(this.air, 0.2); gear.target = null; }
+      if (gear.fire(pos, vel, ax, az)) { stunts.caught(ax, az); this.air = Math.max(this.air, 0.2); gear.target = null; }
     }
 
     const top = run ? SPEED.run : SPEED.walk;
@@ -93,35 +96,37 @@ export class Hero {
     if (this.grounded && !this.roll) {
       const target = wish.clone().multiplyScalar(top), grip = flat > SPEED.run + 1 && this.landed < 1.2 ? 2.2 : wish.lengthSq() ? 7 : 11; // run out a fast landing
       vel.x = ease(vel.x, target.x, grip, dt); vel.z = ease(vel.z, target.z, grip, dt);
-    } else if (!this.grounded && !gear.line && wish.lengthSq()) { // steer in the air without losing speed
+    } else if (!this.grounded && !gear.line && !carried && wish.lengthSq()) { // steer in the air without losing speed
       const most = Math.max(flat, top); vel.x += wish.x * 20 * dt; vel.z += wish.z * 20 * dt;
       const now = Math.hypot(vel.x, vel.z); if (now > most) { vel.x *= most / now; vel.z *= most / now; }
     }
     this.sinceJump = pressed ? 0 : this.sinceJump + dt;
     if (this.sinceJump < 0.14 && this.air < 0.12 && vel.y <= 0.1) { vel.y = JUMP; this.air = 1; this.sinceJump = 9; this.grounded = false; this.roll = null; this.on('jump', 0.6); }
-    if (!gear.line && !this.over && wish.lengthSq() > 0.3) { // something to get over, straight ahead?
+    if (!gear.line && !this.over && !stunts.flip && !stunts.dive && !stunts.wall && wish.lengthSq() > 0.3) { // something to get over, straight ahead?
       const l = wish.length(), x = wish.x / l, z = wish.z / l, along = vel.x * x + vel.z * z;
       if (this.grounded && !this.roll && flat > 4.5 && along > flat * 0.8) this.move = findVault(world, pos, x, z, flat);
       else if (!this.grounded && this.air > 0.12 && vel.y < 6 && vel.y > -22 && !this.hold) this.move = findLedge(world, pos, x, z, flat);
       if (this.move) { this.on(this.move.kind === 'step' ? 'step up' : this.move.kind, 0.7); vel.y = 0; this.sync(); this.pose.update(this, dt, flat); return; }
     }
-    vel.y -= GRAVITY * (vel.y > 0 && !jump && !gear.line && !this.over && this.air < 0.9 && flat < 11 ? 2 : 1) * dt;
-    vel.y = Math.max(vel.y, -52);
+    if (!stunts.wall) vel.y -= GRAVITY * (vel.y > 0 && !jump && !gear.line && !this.over && this.air < 0.9 && flat < 11 ? 2 : 1) * dt;
+    vel.y = Math.max(vel.y, stunts.dive ? -62 : -52);
     this.climb = !!gear.line && this.hold === 'line' && !!line.up;
     if (this.climb && gear.line.length < 2.6 && gear.wait <= 0) this.#higher(ax, az);
+    this.snag = this.hold === 'line' && line.up && !this.over && !this.grounded && vel.y < 3 && world.isSolid(pos.x, pos.z, pos.y + BODY.height + 0.2) ? (this.snag ?? 0) + dt : 0; if (this.snag > 0.25) { this.snag = 0; this.#under(); }
     if (this.over?.out) { // on the way out from under an overhang
-      const o = this.over; o.left -= dt; o.out -= o.go * dt; vel.set(o.x * o.go, 1.5, o.z * o.go);
+      const o = this.over; o.left -= dt; o.out -= o.go * dt; vel.set(o.x * o.go, world.isSolid(pos.x, pos.z, pos.y + BODY.height + 0.3) ? -1.5 : 1.5, o.z * o.go);
       if (o.left < 0 || this.grounded || !line.held) this.over = null;
       else if (o.out <= 0) { this.over = null; vel.set(0, 4, 0); const hit = world.raycast({ x: pos.x, y: pos.y + 1.9, z: pos.z }, AIM.set(-o.x, (o.up + 5) / 3, -o.z).normalize(), 30); if (hit && !hit.normal.y) { gear.hook(pos, vel, -o.x, -o.z, { ...hit, along: 0, side: 0 }); gear.wait = 0.2; } }
     } else if (this.over) { const o = this.over; o.left -= dt; if (o.left < 0 || this.grounded || gear.line) this.over = null; else { vel.x = o.x * o.go; vel.z = o.z * o.go; if ((pos.x - o.ax) * o.x + (pos.z - o.az) * o.z > 1.5) this.over = null; } } // carried across until the feet are over the roof
     if (gear.line) gear.pull(dt, pos, vel, wish, ax, az, this.climb);
 
+    if (flat > 46) { const k = Math.exp(-1.5 * (1 - 46 / flat) * dt); vel.x *= k; vel.z *= k; } // the air pushes back
     const steps = Math.ceil((Math.hypot(vel.x, vel.z) * dt) / 0.25) || 1, wasFalling = vel.y, [x0, z0, x1, z1] = world.bounds;
     for (let i = 0; i < steps; i++) {
       pos.x += (vel.x * dt) / steps; pos.z += (vel.z * dt) / steps;
       if (pos.y < 49 || !(world.floorAt(pos.x, pos.z, pos.y) > 40)) { pos.x = Math.min(x1 - 3, Math.max(x0 + 3, pos.x)); pos.z = Math.min(z1 - 3, Math.max(z0 + 3, pos.z)); }
       const wall = world.pushOut(pos, BODY.radius, BODY.height);
-      if (wall) { const into = vel.x * wall.x + vel.z * wall.z; if (into < 0) { vel.x -= wall.x * into; vel.z -= wall.z * into; if (!this.grounded && into < -9) vel.y = Math.max(vel.y, Math.min(9, -into * 0.35)); } } // pushing off a wall with the feet saves some of the speed
+      if (wall) { if (stunts.wall) { stunts.hug(wall); continue; } stunts.touch(wall, wish); if (stunts.wall) break; const into = vel.x * wall.x + vel.z * wall.z; if (into < 0) { vel.x -= wall.x * into; vel.z -= wall.z * into; if (!this.grounded && into < -9) vel.y = Math.max(vel.y, Math.min(9, -into * 0.35)); } } // pushing off a wall with the feet saves some of the speed
     }
     const floor = world.floorAt(pos.x, pos.z, pos.y);
     if (vel.y > 0 && world.isSolid(pos.x, pos.z, pos.y + BODY.height + vel.y * dt) && !world.isSolid(pos.x, pos.z, pos.y + 1)) vel.y = 0; // bump the head on an overhang
@@ -131,19 +136,22 @@ export class Hero {
       if (!lid) { gear.constrain(pos, vel); if (pos.y > y && (lid = world.lid(pos.x, pos.z, y + 1, pos.y + BODY.height))) pos.y = y; } // the line can lift further than the headroom in one step
       if (lid) { pos.x += lid.out[0] * 7 * dt; pos.z += lid.out[2] * 7 * dt; vel.y = Math.min(vel.y, 0); }
     }
+    if (!world.isSolid(pos.x, pos.z, pos.y + 0.9)) this.clear.copy(pos); // squeezed through a wall between two others: back to where there was room
+    else if (!world.isSolid(this.clear.x, this.clear.z, this.clear.y + 0.9)) { pos.copy(this.clear); vel.multiplyScalar(-0.15); stunts.wall = null; if (gear.line) { gear.release(); gear.wait = 0.15; } if (this.hold === 'line' && line.up && !this.over) this.#under(); }
     const stick = this.grounded && vel.y <= 0 && pos.y - floor < 0.6; // stay on the ground down steps and ramps
     if (pos.y <= floor || stick) {
       if (!this.grounded) {
         const speed = Math.hypot(vel.x, vel.z), hit = Math.min(1, -wasFalling / 24); this.on('land', Math.max(0.12, hit));
         const ahead = (d) => ({ x: pos.x + (vel.x / speed) * d, z: pos.z + (vel.z / speed) * d }), room = [2, 4, 6].every((d) => { const q = ahead(d); return !world.isSolid(q.x, q.z, floor + 1) && world.floorAt(q.x, q.z, floor + 0.6) > floor - 1; });
         if (wasFalling < -15 && speed > 6.5 && room && wish.x * vel.x + wish.z * vel.z > speed * 0.3) { this.sink = 0; this.roll = { t: 0, time: 0.58, speed: Math.min(15, Math.max(8, speed * 0.9)), x: vel.x / speed, z: vel.z / speed }; this.pose.crouch = 0.6; this.on('roll', hit); } else this.pose.crouch = Math.max(this.pose.crouch, hit * (speed > 5 ? 0.7 : 1));
+        if (stunts.end(true)) { this.roll = null; vel.x *= 0.25; vel.z *= 0.25; this.pose.crouch = 1.3; } stunts.wall = null; stunts.dive = 0;
         this.landed = 0; if (gear.line) gear.release(); this.hold = null; }
       pos.y = floor; vel.y = 0; this.grounded = true; this.air = 0;
       if (world.isLand(pos.x, pos.z) || floor > 40) this.safe.copy(pos);
     } else { this.grounded = false; this.air += dt; }
     if (pos.y < -1.7) { this.splashed = true; this.on('splash', 1); }
     this.below = pos.y - floor;
-    this.look -= dt;
+    this.look -= dt; stunts.skim();
     if (this.grounded || gear.line) gear.target = null; else if (this.look <= 0) { this.look = 0.12; gear.target = this.air > 0.15 ? gear.find(pos, vel, ax, az) : null; } // show where the strand would go
 
     const speed = Math.hypot(vel.x, vel.z);
@@ -184,9 +192,17 @@ export class Hero {
     gear.side = side; gear.wait = 0.2;
   }
 
+  /** Climbing with something overhead: head for the nearest way out from under it, then hook its face. */
+  #under() {
+    const { pos, vel, gear, world } = this; let lip = 0; while (lip < 14 && !world.isSolid(pos.x, pos.z, pos.y + BODY.height + lip)) lip += 0.5; if (lip >= 14) return false;
+    const y = pos.y + BODY.height + lip, open = (x, z) => [0.2, 2, 4, 6].every((h) => !world.isSolid(x, z, y + h)) && !world.isSolid(x, z, pos.y + 1); let best = null;
+    for (let i = 0; i < 16; i++) { const a = (i / 16) * 6.2832, x = Math.sin(a), z = Math.cos(a); let d = 0.5; while (d < (best?.d ?? 24) && !open(pos.x + x * d, pos.z + z * d)) { if (world.isSolid(pos.x + x * d, pos.z + z * d, pos.y + 0.3)) d = 99; d += 0.5; } if (d < (best?.d ?? 24)) best = { x, z, d }; }
+    if (!best) return false; gear.release(); vel.set(0, 0, 0); this.climb = false; this.over = { x: best.x, z: best.z, go: 13, out: best.d + 2.5, up: lip, left: 3.5 }; return true;
+  }
+
   /** Let go of the line: a little kick on the way up, so well-timed releases gain height. */
   #letGo() {
-    const { vel } = this, flat = Math.hypot(vel.x, vel.z); this.gear.release(); this.gear.wait = 0.05; this.pose.tuck = vel.y > 2 ? 1 : 0.4; if (this.climb) vel.y = Math.max(vel.y, 7); this.air = Math.max(this.air, 0.2);
+    const { vel } = this, flat = Math.hypot(vel.x, vel.z); this.stunts.loosed(this.gear.age, flat, vel.y); this.gear.release(); this.gear.wait = 0.05; this.pose.tuck = vel.y > 2 ? 1 : 0.4; if (this.climb) vel.y = Math.max(vel.y, 7); this.air = Math.max(this.air, 0.2);
     if (vel.y > -4) { vel.y += 5 + flat * 0.12; if (flat > 1 && flat < 36) { vel.x *= 1.05; vel.z *= 1.05; } }
   }
 
@@ -197,6 +213,9 @@ export class Hero {
     if (this.roll) { // tumble about the middle of a tucked body that is close to the ground
       const u = Math.min(1, this.roll.t / this.roll.time), turn = u * u * (3 - 2 * u) * Math.PI * 2, k = Math.sin(Math.PI * u) ** 0.5, mid = 0.95 - k * 0.12;
       root.quaternion.multiply(TUMBLE.setFromAxisAngle(RIGHT, turn)); AIM.set(0, mid, 0).applyQuaternion(root.quaternion); root.position.set(pos.x - AIM.x, pos.y + mid + this.sink - AIM.y, pos.z - AIM.z);
+    }
+    const { flip, turn } = this.stunts; if (flip) { // round the middle of the body
+      const u = turn, k = (u < 0.5 ? 2 * u * u : 1 - 2 * (1 - u) ** 2) * 0.35 + u * 0.65; TUMBLE.setFromEuler(TILT.set(...flip.turns.map((n) => n * k * Math.PI * 2))); root.quaternion.multiply(TUMBLE); AIM.set(0, 1, 0).applyQuaternion(root.quaternion); root.position.set(pos.x - AIM.x, pos.y + 1 - AIM.y, pos.z - AIM.z);
     }
     this.contact.position.set(this.pos.x, Math.max(this.world.floorAt(this.pos.x, this.pos.z, this.pos.y), -9) + 0.015, this.pos.z); this.contact.material.uniforms.uFade.value = Math.max(0, 1 - (this.pos.y - this.contact.position.y) / 2.5);
   }
