@@ -32,6 +32,7 @@ Run it with any static server, for example `python3 -m http.server`, then open t
 - Hero body, jeans, shoes and hair: MakeHuman, CC0. The hoodie is original. Passers-by: MakeHuman, CC0. Vehicles are original.
 - Textures: Poly Haven (granite, sandstone, concrete, reflection photo) and ambientCG (asphalt), all CC0.
 - Music: original, made in code.
+- Logo: drawn for the game. The name is set in [Unbounded](https://github.com/w3f/unbounded), SIL Open Font License 1.1, as outlines, so no font file is included.
 - Sound effects: recordings released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), so no credit is required. Files were downloaded from GitHub copies; each author's own CC0 statement (on the source page, in the pack or in the file) was checked on 23 December 2026.
   - Shoes, cloth, scuffs, a hand on cloth: [Sound Effects Pack](https://opengameart.org/content/sound-effects-pack) by OwlishMedia (Natalie Kirk).
   - Cable reel, launcher, release click, swishes, thumps and moving air: the Smol Mechanisms, Organic Wooshes, Toolbox Rummaging and Fans and Drones packs by Ben Burnes (abstractionmusic.com).
