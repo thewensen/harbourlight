@@ -53,6 +53,7 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
     // hills: known high and low spots, and feet that follow the slope the whole way
     R.hills = Object.fromEntries(Object.entries({ quay: [60, -640], observatory: [-425, -910], wynyard: [-330, -170], hydePark: [155, 420], georgeKing: [-225, 130], macquarie: [290, -250] }).map(([k, [x, z]]) => [k, +(world.height(x, z) + 1.6).toFixed(1)]));
     put(-35, -189); run(0.5); R.lift = 0; R.climb = [hero.pos.y, hero.pos.y]; hold('KeyW'); for (let i = 0; i < 1500; i++) { follow.yaw = 1.137; step(1 / 30); const p = hero.pos; if (hero.grounded) R.lift = Math.max(R.lift, Math.abs(p.y - world.floorAt(p.x, p.z, p.y + 0.3))); R.climb = [Math.min(R.climb[0], p.y), Math.max(R.climb[1], p.y)]; }
+    R.wharf = [[110, -748], [156, -741], [254, -731]].map(([x, z]) => { hold(); put(x, z); run(0.3); hold('KeyW'); let low = 9; for (let i = 0; i < 600 && hero.pos.z > z - 19; i++) { follow.yaw = Math.PI + 0.14; step(1 / 30); low = Math.min(low, hero.pos.y); } return [Math.round(hero.pos.z - z), +low.toFixed(1)]; }); hold();
     const t = performance.now(); put(56, -28); hold('KeyW', 'ShiftLeft'); for (let i = 0; i < 600; i++) step(dt); R.cost = (performance.now() - t) / 600; hold();
     return R;
   });
@@ -62,6 +63,7 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
   check('camera stays out of walls', r.camera < r.frames * 0.005, `${r.camera} of ${r.frames}`);
   check('can leave every place', r.stuck.every((s) => s[1] > 20), JSON.stringify(r.stuck)); check('falling in the harbour returns you to land', !r.water[0] && r.water[1] > -2 && r.water[2], JSON.stringify(r.water));
   check('hills are where they should be', r.hills.quay < 5 && r.hills.observatory > 32 && r.hills.macquarie > r.hills.quay + 12, JSON.stringify(r.hills)); check('feet follow the slope', r.lift < 0.35 && r.climb[1] - r.climb[0] > 4, JSON.stringify([r.lift, r.climb]));
+  check('gangways lead onto the wharves', r.wharf.every(([d, low]) => d < -18 && low > -0.6), JSON.stringify(r.wharf));
   console.log('     movement cost', r.cost.toFixed(3), 'ms a step');
 
   await page.evaluate(() => { game.input.presses.add('KeyM'); game.step(0.016); });

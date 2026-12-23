@@ -90,11 +90,12 @@ void facade(inout vec3 col, vec3 n, vec3 view, float vis) {
   float style = floor(vKind.x + .01), seed = vKind.y, dist = length(vRay);
   vec2 p = vWall, fw = fwidth(vWall);
   if (style > 8.5) { col *= .55 + .7 * texel(p / 4., 3.).g; return; }
-  bool arched = style > 3.5; if (arched) style = 2.;
+  bool band = style > 4.5, arched = !band && style > 3.5; if (arched) style = 2.; if (band) style = 1.;
   bool curtain = style < .5, shop = p.y < 4.5 && fract(vKind.x + .01) < .1; // walls marked .25 have no shopfront
   vec2 cell = curtain ? vec2(1.5, 3.7) : style < 1.5 ? vec2(2.4 + floor(seed * 3.) * .8, 3.7) : style < 2.5 ? vec2(3.1, 4.1) : vec2(2.8, 3.5);
   vec2 frac = curtain ? vec2(.955, .74) : style < 1.5 ? vec2(.8, .58) : style < 2.5 ? vec2(.42, .62) : vec2(.44, .52);
   if (arched) { cell = vec2(4.2, 6.2); frac = vec2(.6, .8); }
+  if (band) { cell = vec2(2.6, 3.95); frac = vec2(.97, .46); } // long strips of steel windows
   float recess = curtain ? .07 : style < 1.5 ? .38 : .3;
   vec2 lift = vec2(0.);
   if (shop) { cell = vec2(4.6, 4.5); frac = vec2(.93, .72); recess = .3; lift.y = .42; }

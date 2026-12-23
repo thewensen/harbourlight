@@ -30,6 +30,23 @@ OPEN_AIR = ("roof", "carport", "shelter")  # a cover on posts, not a building
 SMALL = ("service", "shed", "garage", "hut", "kiosk", "toilets", "guardhouse", "greenhouse")
 # wall heights in metres; their roofs and towers are modelled in src/heritage.js
 MODELLED = {"Queen Victoria Building": 22, "Sydney Town Hall": 17, "Sydney General Post Office": 23, "St Andrews Cathedral": 10}
+# Buildings whose map tags miss what written sources say. Each entry is a point inside the outline, then
+# "only": one plain block of this height; "base": height of the part around a mapped tower; "m": material; "c": wall colour; "p": no shops.
+KNOWN = [
+    ((-44, 56), {"base": 46, "m": "sandstone", "c": "#cdb28f"}),     # 5 Martin Place, 1916
+    ((87, -21), {"only": 57, "m": "sandstone", "c": "#cbaa9d", "p": 1}),     # 48-50 Martin Place: pink terracotta
+    ((30, -14), {"only": 49.3, "m": "sandstone", "c": "#d2b384"}),   # MLC Building: buff Wondabyne sandstone
+    ((-135, -23), {"m": "sandstone"}), ((-173, -30), {"m": "arched", "c": "#bfa27c"}), ((-94, -39), {"m": "sandstone", "c": "#cbb08a"}),
+    ((157, -40), {"m": "glass", "c": "#37454f"}), ((227, 6), {"only": 139, "m": "glass", "c": "#8fb0bf"}),
+    ((220, 72), {"m": "concrete", "c": "#d9d8d4"}), ((-1, 125), {"m": "concrete", "c": "#dcd8cf"}), ((79, 61), {"m": "glass"}),
+    ((144, -587), {"only": 22.8, "m": "sandstone", "c": "#cdb792", "p": 1}),  # Customs House
+    ((125, -682), {"only": 12.4, "m": "station", "c": "#a08f84"}),    # Circular Quay station: polished granite, steel window bands
+    ((-28, -822), {"base": 20, "m": "sandstone", "c": "#cba679", "p": 1}),    # Museum of Contemporary Art
+    ((213, -598), {"m": "glass", "c": "#7fa3ad"}), ((345, -827), {"m": "concrete", "c": "#dccfb6"}), ((359, -920), {"m": "concrete", "c": "#dccfb6"}),
+]
+MARTIN = LineString([(-198, -2.6), (262, 48)])
+MALL = LineString([(-90, 155), (-99.5, 364)])
+QUAY = box(20, -1000, 330, -690)
 STONE_NAMES = ("Queen Victoria Building", "Sydney Town Hall", "General Post Office", "Museum", "Cathedral",
                "Church", "Mint", "Customs House", "State Library", "Lands", "Treasury")
 
@@ -110,8 +127,8 @@ def height_of(r, fallback=None):
 
 
 def facade(material, top, r):
-    """0 glass curtain wall, 1 concrete grid, 2 sandstone, 3 brick, 4 arched sandstone."""
-    known = {"sandstone": 2, "stone": 2, "brick": 3, "glass": 0, "concrete": 1, "arched": 4}
+    """0 glass curtain wall, 1 concrete grid, 2 sandstone, 3 brick, 4 arched sandstone, 5 long window strips."""
+    known = {"sandstone": 2, "stone": 2, "brick": 3, "glass": 0, "concrete": 1, "arched": 4, "station": 5}
     if material in known:
         return known[material]
     if top > 45:
@@ -126,16 +143,22 @@ def buildings(cache):
             parts[p["building_id"]].append(p)
     out, marks, covers = [], {}, []
 
-    def emit(g, base, top, name=None, material=None):
+    def emit(g, base, top, name=None, material=None, colour=None, plain=0):
         for p in polys(g.buffer(0).simplify(0.25)):
             if p.area < 6 or top - base < 1:
                 continue
             row = {"r": rings(p), "b": round(base, 1), "t": round(top, 1), "s": facade(material, top, seeded(p))}
             if name:
                 row["n"] = name
+            if colour:
+                row["c"] = colour
+            if plain:
+                row["p"] = 1
             out.append(row)
 
-    for b in load(cache, "building"):
+    rows = load(cache, "building")
+    station = unary_union([b["g"] for b in rows if b["class"] == "train_station" and b["g"].area > 2000]).buffer(1)
+    for b in rows:
         g, name = b["g"], b["name"]
         if b["is_underground"] or not AREA.intersects(g):
             continue
@@ -143,35 +166,46 @@ def buildings(cache):
             marks[name] = g
             continue
         if b["class"] in OPEN_AIR or (b["min_height"] or 0) > 2.5:
-            if b["class"] in OPEN_AIR and 4 < g.area < 500 and not b["level"]:
+            if b["class"] in OPEN_AIR and 4 < g.area < 1800 and (not b["level"] or QUAY.contains(g.centroid)):
                 covers.append(g)
             continue  # canopies would block footpaths as solid boxes
         if name in MODELLED and g.area > 1500:
             marks[name] = g
             emit(g, 0, MODELLED[name], name, "arched")
             continue
-        material = b["facade_material"]
+        if g.area < 2000 and station.contains(g.centroid) or b["class"] == "service" and MARTIN.distance(g) < 5:
+            continue  # inside the main station; fountain walls
+        known_as = next((k for p, k in KNOWN if g.contains(Point(p))), {})
+        colour = known_as.get("c")
+        material = known_as.get("m") or b["facade_material"]
+        if name == "Museum of Contemporary Art":
+            g = g.intersection(box(-60, -862, 20, -780))  # the newer wing is modelled in src/places.js
+        if "only" in known_as:
+            emit(g, 0, known_as["only"], name, material, colour, known_as.get("p"))
+            continue
         if name == "Strand Arcade":
             material = "arched"
         elif name and any(k in name for k in STONE_NAMES):
-            material = "sandstone"
+            material = known_as.get("m") or "sandstone"
         guess = 3.2 if g.area < 40 else 3.8 if b["class"] in SMALL or g.area < 80 else 7 + seeded(g) * (9 if g.area < 900 else 16)
         top = height_of(b, guess)
+        if QUAY.contains(g.centroid) and g.area < 250:
+            top = min(top, 3.4)  # kiosks under the wharf roofs
         known = [(p, h) for p in parts.get(b["id"], []) if (h := height_of(p))]
         if not known:
-            emit(g, 0, top, name, material)
+            emit(g, 0, top, name, material, colour, known_as.get("p"))
             continue
         whole = unary_union([p["g"].buffer(0) for p, _ in known]).area > 0.8 * g.area
-        if not whole:
+        if not whole or "base" in known_as:
             tallest = max(h for _, h in known)
-            emit(g, 0, top if top < tallest * 0.7 else min(18, tallest * 0.4), name, material)
+            emit(g, 0, known_as.get("base") or (top if top < tallest * 0.7 else min(18, tallest * 0.4)), name, material, colour, known_as.get("p"))
         for p, h in known:
             if p["name"] == "Sydney Tower":
                 marks["Sydney Tower"] = p["g"]
             if p["name"] == "Sydney Tower" or h > 280:
                 continue  # modelled by hand in the game
             base = p["min_height"] or (p["min_floor"] or 0) * STOREY
-            emit(p["g"], base if base < h else 0, h, name if whole else None, p["facade_material"] or material)
+            emit(p["g"], base if base < h else 0, h, name if whole else None, p["facade_material"] or material, colour, known_as.get("p"))
     return out, marks, covers
 
 
@@ -281,7 +315,7 @@ def shop_awnings(blds, solid, road, plaza):
     out = []
     for b in blds:
         shape = Polygon(zip(b["r"][0][::2], b["r"][0][1::2]))
-        if b["b"] > 0 or b["t"] < 9 or (b["s"] == 4 and b["n"] not in ("Queen Victoria Building", "Strand Arcade")) or seeded(shape, 3) < 0.35:
+        if b["b"] > 0 or b["t"] < 9 or b.get("p") or (b["s"] == 4 and b.get("n") not in ("Queen Victoria Building", "Strand Arcade")) or seeded(shape, 3) < 0.35 and MALL.distance(shape) > 14:
             continue
         pts = [(x / 10, z / 10) for x, z in shape.exterior.coords]
         sign = 1 if shape.exterior.is_ccw else -1
@@ -367,6 +401,7 @@ def main(cache, out):
     coast = unary_union([r["g"].buffer(0) for r in load(cache, "farland") if r["subtype"] == "land" and is_area(r)]).intersection(FAR.buffer(100))
     coast = coast.difference(unary_union([r["g"].buffer(0) for r in load(cache, "farwater") if is_area(r) and r["g"].area > 20000]))
     piers = unary_union([r["g"].buffer(0 if is_area(r) else 2) for r in infra if r["class"] in ("pier", "breakwater", "quay")])
+    piers = unary_union([piers] + [r["g"].buffer(0.3) for r in infra if r["class"] == "bridge" and is_area(r) and r["g"].area < 200 and QUAY.contains(r["g"].centroid)])  # and gangways
     land = unary_union([coast.intersection(near), piers.intersection(near), opera.buffer(4)]).buffer(0.4).buffer(-0.4).simplify(0.3)
     farland = coast.intersection(FAR).difference(near).simplify(4)
     solid = unary_union([Polygon([(x / 10, z / 10) for x, z in zip(b["r"][0][::2], b["r"][0][1::2])]).buffer(0) for b in blds])
@@ -388,6 +423,8 @@ def main(cache, out):
     for s in stops:  # platforms tagged only with a number take the name of the nearest stop
         if s["n"].isdigit() or not s["n"]:
             s["n"] = min((o for o in stops if o["n"] and not o["n"].isdigit()), key=lambda o: math.dist(o["s"][:2], s["s"][:2]))["n"]
+    wharves = [slab(g) for g in covers if g.area > 400 and QUAY.contains(g.centroid)]
+    covers = [g for g in covers if g.area < 500 and not (g.area > 400 and QUAY.contains(g.centroid))]
     bronze = [slab(g) for g in covers if g.distance(rail) < 7]
     for s in sorted(stops, key=lambda s: -s["s"][3]):  # every stop has the same canopy, mapped or not
         if all(math.dist(s["s"][:2], b[:2]) > 60 for b in bronze):
@@ -396,9 +433,21 @@ def main(cache, out):
     bed = rail.buffer(1.45, cap_style="flat").intersection(land).difference(unary_union([road, apron]))
     granite = unary_union([george, rail.intersection(mall)]).buffer(17, cap_style="flat").intersection(land).difference(unary_union([road.buffer(0.3), bed, apron]))
     grass = unary_union(green).intersection(land).difference(unary_union([road.buffer(2.5), plaza, paths, granite, bed, apron])).simplify(0.4)
+    martin = MARTIN.buffer(18.5, cap_style="flat").intersection(land).difference(unary_union([road.buffer(0.3), granite, grass]))
+    mall_floor = MALL.buffer(11.5, cap_style="flat").intersection(land).difference(road.buffer(0.3))
     # one surface per spot, so that nothing overlaps on the slopes
-    plaza = plaza.difference(unary_union([granite, bed, apron]))
-    pave = land.difference(unary_union([road, kerb, plaza, grass, granite, bed, apron]))
+    plaza = plaza.difference(unary_union([granite, bed, apron, martin, mall_floor]))
+    pave = land.difference(unary_union([road, kerb, plaza, grass, granite, bed, apron, martin, mall_floor]))
+    pontoons = piers.intersection(QUAY).intersection(land).difference(coast.buffer(-0.5)).buffer(0.08)
+    edge = land.buffer(-0.45).boundary.intersection(box(0, -900, 330, -690)).difference(unary_union([piers.buffer(1.2), solid.buffer(0.5)]))
+    seawall = [flat(l.simplify(0.2).coords) for l in getattr(linemerge(edge), "geoms", [edge]) if l.length > 3]
+    viaduct = []
+    for s in segs:
+        if s["class"] == "standard_gauge":
+            for a, b, level, tunnel, _ in spans({**s, "road_flags": s["rail_flags"]}):
+                line = substring(s["g"], a, b, normalized=True).intersection(box(-215, -760, 420, -600))
+                if level == 1 and not tunnel:
+                    viaduct += [flat(l.segmentize(6).coords) for l in getattr(line, "geoms", [line]) if l.geom_type == "LineString" and l.length > 5]
     farpark = unary_union([r["g"].buffer(0) for r in load(cache, "farpark") if r["class"] == "park" and is_area(r)])
 
     streets, lanes, by_name = defaultdict(list), [], defaultdict(list)
@@ -458,9 +507,9 @@ def main(cache, out):
         "land": [rings(p) for p in polys(land)], "pave": cells(pave), "kerbLines": [flat(l.coords) for l in getattr(road.boundary, "geoms", [road.boundary])],
         "road": cells(road), "kerb": cells(kerb), "plaza": cells(plaza), "grass": cells(grass),
         "lanes": lanes, "streets": streets, "routes": [r for ls in by_name.values() for r in joined(ls, 140)],
-        "trams": joined(rails, 60), "trees": trees, "zelkovas": zelkovas, "stops": stops, "bronze": bronze, "shelters": shelters, "granite": cells(granite), "bed": cells(bed), "lamps": street_lamps(ground, free),
+        "trams": joined(rails, 60), "trees": trees, "zelkovas": zelkovas, "stops": stops, "bronze": bronze, "shelters": shelters, "granite": cells(granite), "bed": cells(bed), "martin": cells(martin), "mall": cells(mall_floor), "wharves": wharves, "pontoons": [rings(p) for p in polys(pontoons)], "seawall": seawall, "viaduct": viaduct, "lamps": street_lamps(ground, free),
         "benches": points(infra, "bench"), "bins": points(infra, "waste_basket"), "signals": points(infra, "traffic_signals", True),
-        "awnings": shop_awnings(blds, solid, road, plaza), "far": skyline(cache),
+        "awnings": shop_awnings(blds, solid, road, unary_union([plaza, mall_floor, martin])), "far": skyline(cache),
         "farLand": [rings(p) for p in polys(farland)], "farPark": [rings(p) for p in polys(farpark.intersection(farland).simplify(5))],
         "marks": {"opera": [rings(p)[0] for p in polys(opera)], "tower": [dm(tower.x), dm(tower.y)],
                   "pylons": [[dm(p.centroid.x), dm(p.centroid.y)] for p in polys(pylons)]},

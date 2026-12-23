@@ -52,6 +52,11 @@ const GROUND = {
   plaza: `vec2 u = ${STREET_TURN} * p / 3.6; col = mix(vec3(dot(texel(u, 1.), vec3(.4))), texel(u, 1.), .4) * vec3(2.5, 2.3, 2.05) * (.8 + .4 * noise(p * .2)); bump = texelNormal(u, 1., .7); gloss = .5;`,
   granite: `vec2 u = ${STREET_TURN} * p; vec3 t = texel(u / 3., 1.); vec2 g = u / vec2(1.2, .6); g.x += .5 * floor(g.y); vec2 id = floor(g), fw = fwidth(u) / vec2(1.2, .6); // Austral Black granite slabs
     float slab = cover(g.x, .992, fw.x) * cover(g.y, .985, fw.y); col = (vec3(dot(t, vec3(.33))) * .3 + .045) * vec3(1.02, 1., .99) * (.82 + .36 * hash(id)) * mix(.55, 1., slab) * (.88 + .24 * noise(p * .25)); bump = texelNormal(u / 3., 1., .5); gloss = .7;`,
+  martin: `vec2 u = vec2(.994 * p.x + .1092 * p.y, -.1092 * p.x + .994 * p.y); vec3 t = texel(u / 3., 1.); vec2 g = u / vec2(.9, .45); g.x += .5 * floor(g.y); vec2 fw = fwidth(u) / vec2(.9, .45); // grey granite with darker bands across the slope
+    float slab = cover(g.x, .99, fw.x) * cover(g.y, .98, fw.y), band = cover(u.x / 7.2, .14, fwidth(u.x) / 7.2); col = (vec3(dot(t, vec3(.33))) * 1.05 + .13) * mix(vec3(1.04, 1., .97), vec3(.56, .55, .56), band) * (.85 + .3 * hash(floor(g))) * mix(.62, 1., slab) * (.86 + .28 * noise(p * .2)); bump = texelNormal(u / 3., 1., .5); gloss = .55;`,
+  mall: `float a = p.x + .0454 * p.y + 82.97, l = p.y, s = abs(a); vec2 u = vec2(a, l); vec3 t = texel(u / 3., 1.); vec2 g = u.yx / vec2(1.2, .6); g.x += .5 * floor(g.y); vec2 fw = fwidth(u.yx) / vec2(1.2, .6); // a dark runner down the middle, paler edges, one drain
+    float slab = cover(g.x, .992, fw.x) * cover(g.y, .985, fw.y), aa = fwidth(a) + .01; vec3 shade = mix(vec3(.4, .4, .41), vec3(.95, .93, .9), smoothstep(5.5 - aa, 5.5 + aa, s)); shade = mix(shade, vec3(1.35, 1.27, 1.15), smoothstep(aa, 0., abs(s - 5.5) - .16)); shade = mix(shade, vec3(.62, .61, .61), step(s, 5.3) * smoothstep(.6, .7, hash(floor(g) + 3.)));
+    col = (vec3(dot(t, vec3(.33))) * .75 + .1) * shade * (.86 + .28 * hash(floor(g))) * mix(.6, 1., slab) * (.88 + .24 * noise(p * .22)); float drain = smoothstep(aa, 0., s - .16); col = mix(col, vec3(.05, .048, .045) + .12 * step(.5, fract(l / .06 + sin(a * 30.) * .4)) * smoothstep(.06, .01, fwidth(l)), drain); bump = texelNormal(u / 3., 1., .5); gloss = .65;`,
   bed: `vec2 u = ${STREET_TURN} * p, g = u / vec2(.3, .15); g.x += .5 * floor(g.y); vec2 fw = fwidth(u) / vec2(.3, .15); // small granite setts between the rails
     float sett = cover(g.x, .95, fw.x) * cover(g.y, .9, fw.y); col = vec3(.115, .115, .122) * (.75 + .5 * hash(floor(g))) * mix(.6, 1., sett) * (.85 + .3 * noise(p * .3)); gloss = .5;`,
   road: 'vec2 u = p / 5.; vec3 a = texel(u, 0.), b = texel(u * .37 + .3, 0.); col = mix(a, b, .4) * (.95 + .6 * noise(p * .16)); col *= 1. - .28 * smoothstep(.62, .7, noise(p * .09 + 40.)); bump = texelNormal(u * 1.7, 0., 1.6); gloss = .3;',
@@ -100,7 +105,7 @@ export function mesh(shape, material, scene, { order = 0, cast = false, receive 
 
 function addGround(data, world, scene) {
   const layers = [ // they tile the land without overlapping, so they can share the hills
-    ['road', 'road', '#ffffff'], ['pave', 'pave', '#ffffff'], ['grass', 'grass', '#5f7a35'], ['plaza', 'plaza', '#ffffff'], ['kerb', 'kerb', '#74726e'], ['granite', 'granite', '#ffffff'], ['bed', 'bed', '#ffffff'],
+    ['road', 'road', '#ffffff'], ['pave', 'pave', '#ffffff'], ['grass', 'grass', '#5f7a35'], ['plaza', 'plaza', '#ffffff'], ['kerb', 'kerb', '#74726e'], ['granite', 'granite', '#ffffff'], ['bed', 'bed', '#ffffff'], ['martin', 'martin', '#ffffff'], ['mall', 'mall', '#ffffff'],
   ];
   for (const [key, kind, color] of layers) {
     const mat = groundMaterial(kind, color), tiles = new Map();
@@ -115,8 +120,9 @@ function addGround(data, world, scene) {
   const under = new Shape().color('#55544f'); // shows through hairline gaps
   for (const rings of data.land) under.flat(metres(rings), -0.4);
   mesh(drape(under, { tol: 0.15 }), lit(new THREE.MeshLambertMaterial({ vertexColors: true })), scene, { order: -5.8 });
-  const quay = new Shape().color('#8f7a5e');
+  const quay = new Shape().color('#6b5e4c');
   for (const rings of data.land) { const r = metres(rings); world.addLand(r); quay.walls(r, -5, 0, ringArea); }
+  for (const rings of data.pontoons) quay.color('#5c6468').walls(metres(rings), -5, 0.02, ringArea); // floating wharves
   mesh(drape(quay), lit(new THREE.MeshLambertMaterial({ vertexColors: true })), scene, { order: -6 });
 
   const kerbs = new Shape().color('#6e6c68');
@@ -156,11 +162,12 @@ function addBuildings(data, world, scene) {
   const chunks = new Map(), material = facadeMaterial();
   world.roofs = {};
   for (const b of data.buildings) {
-    const rings = metres(b.r), [x, z] = rings[0], seed = rand(x, z), tints = TINTS[b.s === 4 ? 2 : b.s], outer = rings[0];
+    const rings = metres(b.r), [x, z] = rings[0], seed = rand(x, z), tints = b.c ? [b.c] : TINTS[b.s === 4 ? 2 : b.s === 5 ? 1 : b.s], outer = rings[0];
     let lo = Infinity, hi = -Infinity, mean = 0;
     for (let i = 0; i < outer.length; i += 2) for (const t of [0, 0.5]) { const h = height(outer[i] + (outer[(i + 2) % outer.length] - outer[i]) * t, outer[i + 1] + (outer[(i + 3) % outer.length] - outer[i + 1]) * t); lo = Math.min(lo, h); hi = Math.max(hi, h); mean += h / outer.length; }
     const raised = b.b > 0, top = Math.max(mean + b.t, hi + Math.min(b.t, 4)), base = raised ? mean + b.b : lo - 1.5, small = b.t < 6;
     world.addPrism(rings, base, top);
+    if (b.n) world.roofs[b.n] = Math.max(world.roofs[b.n] ?? 0, top);
     const id = Math.floor(x / GRID) + ',' + Math.floor(z / GRID);
     if (!chunks.has(id)) chunks.set(id, new Shape(4));
     const s = chunks.get(id).color(tints[Math.floor(seed * tints.length)], 0.88 + rand(x, z, 2) * 0.24), above = hi + 4.5;
@@ -177,7 +184,7 @@ function addBuildings(data, world, scene) {
         };
         if (raised) wall(0, 1, base, top, mean, true);
         else if (b.s === 4 && b.n !== 'Queen Victoria Building' && b.n !== 'Strand Arcade') { wall(0, 1, base, hi, hi - 20, true); wall(0, 1, hi, top, hi - 6.2, true); } // no shops
-        else if (small) wall(0, 1, base, top, mean - 4.5, true);
+        else if (small || b.p) wall(0, 1, base, top, small ? mean - 4.5 : hi - 4.1, true);
         else {
           for (const [t0, t1, level] of frontages(ax, az, bx, bz)) { wall(t0, t1, base, Math.min(top, level + 4.5), level); wall(t0, t1, level + 4.5, Math.min(top, above), hi, true); }
           wall(0, 1, above, top, hi, true);
@@ -185,7 +192,7 @@ function addBuildings(data, world, scene) {
         run += d;
       }
     });
-    if (b.n in data.marks.halls && b.s === 4) { world.roofs[b.n] = top; continue; } // roofed by hand
+    if (b.n in data.marks.halls && b.s === 4) continue; // roofed by hand
     s.color(b.s === 3 ? '#8a5f4c' : '#8b8a86', 0.8 + seed * 0.35);
     s.flat(rings, top, [x, z, 9, seed]);
     const area = Math.abs(ringArea(rings[0]));

@@ -10,15 +10,15 @@ import { ringArea } from './world.js';
 const STONE = '#c4a676', TRIM = '#d3b98d', COPPER = '#6f9c88', SLATE = '#4b525b', BRONZE = '#674730';
 
 /** Local frame for a long shape [x, z, length, width, degrees]: u runs along it, v across. */
-function frame([x, z, l, w, deg]) {
+export function frame([x, z, l, w, deg]) {
   const a = (deg * Math.PI) / 180, s = Math.sin(a), c = Math.cos(a), cx = x / 10, cz = z / 10;
   return { cx, cz, l: l / 10, w: w / 10, a, xz: (u, v) => [cx + s * u + c * v, cz + c * u - s * v] };
 }
 
-const prism = (world, f, u, v, l, w, y0, y1) => world.addPrism([[[-1, -1], [1, -1], [1, 1], [-1, 1]].flatMap(([a, b]) => f.xz(u + (a * l) / 2, v + (b * w) / 2))], y0, y1);
+export const prism = (world, f, u, v, l, w, y0, y1) => world.addPrism([[[-1, -1], [1, -1], [1, 1], [-1, 1]].flatMap(([a, b]) => f.xz(u + (a * l) / 2, v + (b * w) / 2))], y0, y1);
 
 /** Surface of revolution from [radius, height] pairs. */
-function turned(s, x, y, z, profile, n = 16, twist = 0) {
+export function turned(s, x, y, z, profile, n = 16, twist = 0) {
   for (let i = 0; i + 1 < profile.length; i++) {
     const [r0, h0, hex] = profile[i], [r1, h1] = profile[i + 1], k = Math.hypot(r1 - r0, h1 - h0) || 1;
     if (hex) s.color(hex);
@@ -38,7 +38,7 @@ function cupola(s, x, y, z, r, k = 1) { // eight-sided stone drum, small copper 
 }
 
 /** A square stone tower stage with corner piers, a cornice, and arched openings on each face. */
-function stage(s, x, y, z, w, h, turn, { arches = 0, hex = STONE, open = '#2b2722' } = {}) {
+export function stage(s, x, y, z, w, h, turn, { arches = 0, hex = STONE, open = '#2b2722' } = {}) {
   s.color(hex).box(x, y, z, w, h, w, turn);
   const c = Math.cos(turn), n = Math.sin(turn), put = (u, v) => [x + u * c + v * n, z - u * n + v * c];
   for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const [px, pz] = put(i * w * 0.46, j * w * 0.46); s.color(TRIM).box(px, y, pz, w * 0.17, h, w * 0.17, turn); }
@@ -52,7 +52,7 @@ function stage(s, x, y, z, w, h, turn, { arches = 0, hex = STONE, open = '#2b272
   }
 }
 
-function clock(s, x, y, z, w, r, turn) {
+export function clock(s, x, y, z, w, r, turn) {
   for (let q = 0; q < 4; q++) {
     const a = turn + (q * Math.PI) / 2, C = Math.cos(a), N = Math.sin(a), P = (u, v, o) => [x + u * C + (w / 2 + o) * N, y + v, z - u * N + (w / 2 + o) * C];
     for (const [k, o, hex] of [[1.14, 0.1, '#5b5042'], [1, 0.14, '#efe9d8']]) { s.color(hex, 1); for (let i = 0; i < 24; i++) { const p = (i / 24) * 6.2832, e = ((i + 1) / 24) * 6.2832; s.tri(P(0, 0, o), P(Math.cos(p) * r * k, Math.sin(p) * r * k, o), P(Math.cos(e) * r * k, Math.sin(e) * r * k, o), [N, 0, C]); } }
@@ -61,7 +61,7 @@ function clock(s, x, y, z, w, r, turn) {
 }
 
 /** Hipped or gabled roof over a rectangle in a frame. */
-function pitched(s, f, u, v, l, w, y, h, hip = 0) {
+export function pitched(s, f, u, v, l, w, y, h, hip = 0) {
   const P = (a, b, k) => { const [x, z] = f.xz(u + a, v + b); return [x, y + k, z]; }, L = l / 2, W = w / 2, R = L - hip;
   s.quad(P(-L, -W, 0), P(L, -W, 0), P(R, 0, h), P(-R, 0, h)); s.quad(P(L, W, 0), P(-L, W, 0), P(-R, 0, h), P(R, 0, h));
   for (const e of [1, -1]) s.tri(P(e * L, -W, 0), P(e * L, W, 0), P(e * R, 0, h));
