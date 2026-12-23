@@ -2,7 +2,7 @@
 export const PLACES = [
   ['Martin Place', 0, 0], ['Castlereagh Street', 56, 90], ['Circular Quay', 148, -676], ['Opera House', 519, -1012], ['The Rocks', -70, -900], ['Observatory Hill', -422, -875],
   ['Barangaroo Reserve', -739, -1189], ['Royal Botanic Garden', 422, -318], ['Queen Victoria Building', -235, 480], ['Town Hall', -304, 690], ['Archibald Fountain', 230, 384],
-  ['St Mary’s Cathedral', 357, 375], ['Pyrmont Bridge', -723, 359], ['Harbour Bridge', -12, -1437, 55],
+  ['St Mary’s Cathedral', 357, 375], ['Pyrmont Bridge', -723, 359], ['Harbour Bridge', -12, -1437, 55], ['Sydney Tower deck', -21.5, 335, 288],
 ];
 const SCALE = 0.8, SMALL = 1.05;
 
@@ -18,6 +18,7 @@ export class CityMap {
     fill(data.buildings.map((b) => (Array.isArray(b.r[0]) ? b.r : [b.r])), '#596670');
     g.strokeStyle = '#8b949a'; g.lineCap = 'round';
     for (const d of data.decks) { g.lineWidth = Math.max(1.5, (d.w / 10) * 2 * SCALE); g.beginPath(); const flat = []; for (let i = 0; i < d.p.length; i += 3) flat.push(d.p[i], d.p[i + 1]); trace(flat); g.stroke(); }
+    g.strokeStyle = '#dfe6ea'; g.lineWidth = 1.2; for (const l of data.trams) { g.beginPath(); trace(l); g.stroke(); } // light rail
     this.segs = [];
     for (const [name, lines] of Object.entries(data.streets)) for (const l of lines) for (let i = 0; i + 3 < l.length; i += 2) this.segs.push([name, l[i] / 10, l[i + 1] / 10, l[i + 2] / 10, l[i + 3] / 10]);
     this.spots = big.querySelector('.places');

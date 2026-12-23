@@ -5,7 +5,7 @@ import { lit } from './sky.js';
 import { GRAIN, FACADE } from './surface.js';
 import { dressStreets } from './street.js';
 import { Forest } from './trees.js';
-import { ringArea } from './world.js';
+import { ringArea, insideRings } from './world.js';
 import { height, slope, drape, frontages } from './ground.js';
 
 const GRID = 250, KERB = 0.14;
@@ -146,11 +146,6 @@ function addGround(data, world, scene) {
       carry = Math.max(0, s - d);
     }
   }
-  for (const l of data.trams) for (let i = 0; i + 3 < l.length; i += 2) { // light-rail tracks
-    const ax = l[i] / 10, az = l[i + 1] / 10, bx = l[i + 2] / 10, bz = l[i + 3] / 10, d = Math.hypot(bx - ax, bz - az), nx = -(bz - az) / d, nz = (bx - ax) / d;
-    paint.color('#83868a');
-    for (const o of [-0.72, 0.72]) paint.quad([ax + nx * (o - 0.06), 0.03, az + nz * (o - 0.06)], [ax + nx * (o + 0.06), 0.03, az + nz * (o + 0.06)], [bx + nx * (o + 0.06), 0.03, bz + nz * (o + 0.06)], [bx + nx * (o - 0.06), 0.03, bz + nz * (o - 0.06)], [0, 1, 0]);
-  }
   mesh(drape(paint, { tol: 0.015 }), lit(new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -20 })), scene, { order: -1 });
 
   const water = new THREE.Mesh(new THREE.PlaneGeometry(14000, 14000).rotateX(-Math.PI / 2), waterMaterial());
@@ -167,7 +162,8 @@ function addBuildings(data, world, scene) {
     for (let i = 0; i < outer.length; i += 2) for (const t of [0, 0.5]) { const h = height(outer[i] + (outer[(i + 2) % outer.length] - outer[i]) * t, outer[i + 1] + (outer[(i + 3) % outer.length] - outer[i + 1]) * t); lo = Math.min(lo, h); hi = Math.max(hi, h); mean += h / outer.length; }
     const raised = b.b > 0, top = Math.max(mean + b.t, hi + Math.min(b.t, 4)), base = raised ? mean + b.b : lo - 1.5, small = b.t < 6;
     world.addPrism(rings, base, top);
-    if (b.n) world.roofs[b.n] = Math.max(world.roofs[b.n] ?? 0, top);
+    const hall = data.marks.halls[b.n], byHand = b.s === 4 && hall && Math.hypot(hall[0] / 10 - x, hall[1] / 10 - z) < 150; // two buildings share a name in the map data
+    if (b.n && (!hall || byHand)) world.roofs[b.n] = Math.max(world.roofs[b.n] ?? 0, top);
     const id = Math.floor(x / GRID) + ',' + Math.floor(z / GRID);
     if (!chunks.has(id)) chunks.set(id, new Shape(4));
     const s = chunks.get(id).color(tints[Math.floor(seed * tints.length)], 0.88 + rand(x, z, 2) * 0.24), above = hi + 4.5;
@@ -192,14 +188,15 @@ function addBuildings(data, world, scene) {
         run += d;
       }
     });
-    if (b.n in data.marks.halls && b.s === 4) continue; // roofed by hand
     s.color(b.s === 3 ? '#8a5f4c' : '#8b8a86', 0.8 + seed * 0.35);
     s.flat(rings, top, [x, z, 9, seed]);
     const area = Math.abs(ringArea(rings[0]));
-    if (b.t > 22 && area > 250 && rings.length === 1) { // plant room, inset from the edge
+    if (b.t > 22 && area > 250 && rings.length === 1 && b.s !== 4) { // plant room, inset from the edge
       let cx = 0, cz = 0; const r = rings[0], n = r.length / 2;
       for (let i = 0; i < r.length; i += 2) { cx += r[i] / n; cz += r[i + 1] / n; }
-      const inner = [r.map((v, i) => (i % 2 ? cz : cx) + (v - (i % 2 ? cz : cx)) * 0.5)], h = 3 + seed * 4;
+      const inset = (k) => r.map((v, i) => (i % 2 ? cz : cx) + (v - (i % 2 ? cz : cx)) * k), fits = (q) => q.every((_, i) => i % 2 || [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9].every((t) => insideRings(rings, q[i] + (q[(i + 2) % q.length] - q[i]) * t, q[i + 1] + (q[(i + 3) % q.length] - q[i + 1]) * t)));
+      const k = [0.5, 0.38, 0.26].find((v) => fits(inset(v))); if (!k) continue; // no room on an L-shaped roof
+      const inner = [inset(k)], h = 3 + seed * 4; world.addPrism(inner, top, top + h);
       const before = s.p.length / 3;
       s.color('#77787a', 0.8 + seed * 0.4);
       const save = s.infoSize; s.infoSize = 0; s.walls(inner, top, top + h, ringArea); s.infoSize = save;
@@ -291,7 +288,7 @@ export function buildCity(data, world, scene) {
   addGround(data, world, scene);
   addBuildings(data, world, scene);
   addDecks(data, world, scene);
-  const forest = new Forest(data, world, scene), street = dressStreets(data, scene, forest.trees), culled = [...forest.culled, ...street.culled];
+  const forest = new Forest(data, world, scene), street = dressStreets(data, scene, forest.trees, world), culled = [...forest.culled, ...street.culled];
   return {
     /** Hide small things that are too far away to matter, and pick the level of detail. */
     cull(eye, night) {

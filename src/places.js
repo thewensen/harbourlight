@@ -77,20 +77,25 @@ function martinPlace(data, world, scene, mats) {
   }
   // giant columns, attics and corner towers of the banks
   const bank = front([-71, 25], [-8, 32], [0, -1]), b0 = Math.max(height(-71, 25), height(-8, 32)), stone = '#cdb28f', pale = '#dcc7a6';
-  colonnade(s, bank, 10, 53, 10, b0 + 10.5, b0 + 36, 0.95, pale, '#d6bd98');
+  const first = s.p.length; colonnade(s, bank, 10, 53, 10, b0 + 10.5, b0 + 36, 0.95, pale, '#d6bd98');
   const savings = front([62, 7], [106, 12], [0, 1]), v0 = Math.max(height(62, 7), height(106, 12)), pink = '#cfb0a3';
-  colonnade(s, savings, 8.5, 35.5, 8, v0 + 11, v0 + 36, 0.95, pink, '#d8bbad');
+  colonnade(s, savings, 8.5, 35.5, 8, v0 + 11, v0 + 36, 0.95, pink, '#d8bbad'); const fronts = s.p.slice(first);
   { const m = savings.P(savings.d / 2, 0.35, 0); s.color('#6e4540').box(m[0], v0 - 1.5, m[2], savings.d - 4, 11, 0.5, savings.turn); s.color('#241d1a'); for (const u of [-9, -3, 3, 9]) { const q = savings.P(savings.d / 2 + u, 0.62, 0); s.box(q[0], v0, q[2], 3, 8, 0.06, savings.turn); } }
   const roof = (name) => world.roofs[name] ?? 0, yS = roof('50 Martin Place');
+  let from = s.p.length;
   if (yS) for (let i = 0; i < 6; i++) for (let j = 0; j < 24; j++) { // glass dome, a flattened oval
     const Q = (a, b) => { const t = (a / 6) * 1.5708, p = (b / 24) * 6.2832; return [87 + Math.cos(t) * Math.cos(p) * 10, yS + 0.3 + Math.sin(t) * 6.5, -21 + Math.cos(t) * Math.sin(p) * 15]; }, q = [Q(i, j), Q(i, j + 1), Q(i + 1, j + 1), Q(i + 1, j)], m = [q[0][0] - 87, 4, q[0][2] + 21], l = Math.hypot(...m);
     s.color((i + j) % 2 ? '#87a5b0' : '#7593a0').quad(...q, m.map((v) => v / l));
   }
+  if (yS) world.addRelief(s.p.slice(from), { base: yS, above: yS });
   const yM = roof('MLC Building');
   if (yM) { // stepped corner tower
+    from = s.p.length;
     const [x, z] = [37.5, 0.2], a = 0.11; s.color('#c9a877').box(x, yM - 1, z, 9.5, 9, 9.5, a).box(x, yM + 8, z, 8, 6, 8, a).color('#d9bd90').box(x, yM + 14, z, 8.6, 0.7, 8.6, a).box(x, yM + 14.7, z, 5, 2.4, 5, a, 0.8);
     for (let q = 0; q < 4; q++) for (const u of [-2.4, 0, 2.4]) { const t = a + (q * Math.PI) / 2; s.color('#4a4034').box(x + u * Math.cos(t) + 4.76 * Math.sin(t), yM + 1, z - u * Math.sin(t) + 4.76 * Math.cos(t), 1.1, 6, 0.06, t); }
+    world.addRelief(s.p.slice(from), { base: yM - 1, above: yM });
   }
+  world.addRelief(fronts);
   mesh(s, mats.solid, scene, { cast: true }); mesh(glass, mats.glass, scene, { order: 5 });
 
   // outdoor tables under umbrellas
@@ -125,6 +130,7 @@ function quay(data, world, scene, mats) {
   for (const box of data.wharves) {
     const f = frame(box), afloat = f.cz < -750, eave = afloat ? 3.9 : 5, y = height(f.cx, f.cz), L = f.l / 2, W = f.w / 2, rise = f.w * 0.09, P = (u, v, h) => { const [x, z] = f.xz(u, v); return [x, y + h, z]; }, o = f.xz(0, 0), dir = (u, v) => { const q = f.xz(u, v); return [q[0] - o[0], q[1] - o[1]]; };
     const slope = (v0, v1, h0, h1, hex) => { const d = dir(0, Math.sign(v0 + v1)), k = [d[0] * 0.18, 1, d[1] * 0.18]; s.color(hex).quad(P(-L, v0, h0), P(L, v0, h0), P(L, v1, h1), P(-L, v1, h1), k); s.color('#cfd3d1').quad(P(-L, v0, h0 - 0.22), P(L, v0, h0 - 0.22), P(L, v1, h1 - 0.22), P(-L, v1, h1 - 0.22), [0, -1, 0]); };
+    const from = s.p.length;
     for (const e of [-1, 1]) { // shallow gable with a raised, glazed lantern along the ridge
       slope(e * W, e * W * 0.22, eave, eave + rise, '#b7bfbf'); slope(e * W * 0.3, 0, eave + rise + 0.85, eave + rise + 1.15, '#c6cdcc');
       glass.color('#b8d3d8').quad(P(-L, e * W * 0.22, eave + rise), P(L, e * W * 0.22, eave + rise), P(L, e * W * 0.22, eave + rise + 0.85), P(-L, e * W * 0.22, eave + rise + 0.85));
@@ -133,6 +139,7 @@ function quay(data, world, scene, mats) {
       s.color('#dfe3e1').tri(P(e * L, -W, eave), P(e * L, W, eave), P(e * L, 0, eave + rise + 1.1), [g[0], 0, g[1]]);
       glow.color('#ffeccd', 1.8).quad(P(-L + 1, e * W * 0.55, eave + rise * 0.4 - 0.2), P(L - 1, e * W * 0.55, eave + rise * 0.4 - 0.2), P(L - 1, e * W * 0.55 + 0.12, eave + rise * 0.4 - 0.2), P(-L + 1, e * W * 0.55 + 0.12, eave + rise * 0.4 - 0.2), [0, -1, 0]);
     }
+    world.addRelief(s.p.slice(from), { cell: 1 });
     const n = Math.max(3, Math.round(f.l / 7.5));
     for (let i = 0; i < n; i++) for (const v of [-1, 1]) { const u = (i / (n - 1) - 0.5) * (f.l - 1.6), [x, z] = f.xz(u, v * (W - 0.7)); turned(s, x, y - 0.3, z, [[0.2, 0, '#8b9194'], [0.2, 0.7], [0.13, 0.7, STEEL], [0.13, eave - 0.1]], 8); world.addPost(x, z, 0.16, eave); }
     const land = f.xz(1, 0)[1] > f.xz(-1, 0)[1] ? 1 : -1, face = dir(land, 0);
@@ -156,6 +163,7 @@ function quay(data, world, scene, mats) {
       s.color('#5b5a57').quad(P(0, -W, Y), P(1, -W, Y), P(1, W, Y), P(0, W, Y), [0, 1, 0]).color('#7f7b74').quad(P(0, -W, Y - 0.9), P(1, -W, Y - 0.9), P(1, W, Y - 0.9), P(0, W, Y - 0.9), [0, -1, 0]);
       for (const o of [-W, W]) for (const k of [1, -1]) s.color('#6d7f7b').quad(P(0, o + k * 0.12, Y - 1.3), P(1, o + k * 0.12, Y - 1.3), P(1, o + k * 0.12, Y + 0.9), P(0, o + k * 0.12, Y + 0.9), [n[0] * k, 0, n[1] * k]).color('#5f706c').quad(P(0, o - 0.25, Y + 0.9), P(1, o - 0.25, Y + 0.9), P(1, o + 0.25, Y + 0.9), P(0, o + 0.25, Y + 0.9), [0, 1, 0]);
       for (const o of [-0.72, 0.72]) s.color('#a9a39b').quad(P(0, o - 0.05, Y + 0.08), P(1, o - 0.05, Y + 0.08), P(1, o + 0.05, Y + 0.08), P(0, o + 0.05, Y + 0.08), [0, 1, 0]);
+      for (const o of [-W, W]) world.addPrism([[P(0, o - 0.25, 0), P(1, o - 0.25, 0), P(1, o + 0.25, 0), P(0, o + 0.25, 0)].flatMap((q) => [q[0], q[2]])], Y - 1.3, Y + 0.9);
       since += d;
       if (since > 26) { since = 0; const g = height(ax, az); if (Y - g > 3.4 && world.kind(ax, az) === 'path' && !world.isSolid(ax, az)) { turned(s, ax, g - 0.5, az, [[0.85, 0, '#a39d92'], [0.85, Y - g - 1.4], [1.25, Y - g - 1], [1.25, Y - g - 0.7]], 14); world.addPost(ax, az, 0.85, Y - g - 1); } }
     }
@@ -181,18 +189,19 @@ function quay(data, world, scene, mats) {
   { // Customs House: columned centre, clock and tiled roof
     const y = world.roofs['Customs House'], f = front([132, -606], [159, -604], [0, -1]), g = height(146, -606);
     if (y) {
+      const from = s.p.length;
       colonnade(s, f, 4, f.d - 4, 6, g + 6.2, g + 12.6, 0.42, '#d8bf94', '#dcc49b'); colonnade(s, f, 4, f.d - 4, 6, g + 15.2, g + 20, 0.36, '#d8bf94', '#dcc49b');
       const b = frame([1438, -5862, 420, 330, 87]); s.color('#9a5b45'); pitched(s, b, 0, 0, 42, 33, y + 0.6, 4.6, 12);
       const m = f.P(f.d / 2, -0.8, 0); stage(s, m[0], y - 0.6, m[2], 5.4, 5.2, f.turn, { hex: '#cdb084' }); clock(s, m[0], y + 2, m[2], 5.4, 1.35, f.turn);
-      s.color('#d3b98d').box(144, y - 0.2, -607.5, 46, 0.9, 1.2, f.turn);
+      s.color('#d3b98d').box(144, y - 0.2, -607.5, 46, 0.9, 1.2, f.turn); world.addRelief(s.p.slice(from), { base: y - 0.6, above: y - 0.1 });
     }
   }
   { // the sandstone Museum of Contemporary Art, its clock tower, and the newer wing of stacked boxes
-    const f = front([-20.5, -801], [-16.8, -844], [1, 0]), g = height(-14, -822), hex = '#c9a474';
+    const f = front([-20.5, -801], [-16.8, -844], [1, 0]), g = height(-14, -822), hex = '#c9a474', from = s.p.length;
     for (let i = 0; i <= 17; i++) { const [x, , z] = f.P((i / 17) * f.d, 0.3, 0); s.color(hex).box(x, g - 1, z, 0.9, 22.5, 1, f.turn); }
     const m = f.P(f.d / 2, 0.8, 0); s.color('#c09a6a').box(m[0], g - 1, m[2], 8.6, 32, 3.4, f.turn); stage(s, m[0] - 2.4, g + 31, m[2], 7.4, 4.5, f.turn, { hex }); clock(s, m[0] - 2.4, g + 33.2, m[2], 7.4, 1.6, f.turn); s.color(hex).box(m[0] - 2.4, g + 35.6, m[2], 4.6, 3.4, 4.6, f.turn, 0.9);
     s.color('#2b2520').box(m[0], g, m[2], 4.4, 5.6, 3.5, f.turn); turned(s, m[0] - 2.4, g + 39, m[2], [[0.06, 0, '#d8d8d4'], [0.04, 7]], 5);
-    s.color('#94635c').box(...[-18, g - 1, -822.5], 1.6, 2.4, 43, 0.086);
+    s.color('#94635c').box(...[-18, g - 1, -822.5], 1.6, 2.4, 43, 0.086); world.addRelief(s.p.slice(from), { base: g - 1 });
     for (const [x, z, w, d, y0, y1, c] of [[-20, -871, 38, 15, 0, 6.5, '#2a2a2c'], [-6, -884, 17, 16, 0, 12, '#e9e6df'], [-27, -870, 26, 14, 6.5, 14, '#e9e6df'], [-14, -876, 18, 17, 12, 18.5, '#33302e'], [-30, -872, 20, 14, 14, 21, '#5b463a'], [-12, -870, 15, 11, 18.5, 23.5, '#e9e6df']]) {
       const y = g + y0; s.color(c).box(x, y0 ? y : y - 2, z, w, y1 - y0 + (y0 ? 0 : 2), d, 0.086); const a = 0.086, S = Math.sin(a), C = Math.cos(a);
       world.addPrism([[[-1, -1], [1, -1], [1, 1], [-1, 1]].flatMap(([i, j]) => { const u = (i * w) / 2, v = (j * d) / 2; return [x + u * C + v * S, z - u * S + v * C]; })], y0 ? y : y - 2, g + y1);

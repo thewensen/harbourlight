@@ -17,12 +17,12 @@ Run it with any static server, for example `python3 -m http.server`, then open t
 - `tools/build_people.py <same two folders> assets/people.json`: the passers-by.
 
 ## Tests
-`node tests/play.cjs [screenshot folder] [desktop|traffic|phone]` plays the game in headless Chromium.
+`node tests/play.cjs [screenshot folder] [desktop|traffic|swing|jobs|solid|phone]` plays the game in headless Chromium.
 
 ## Credits
 - Map data © OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright), via Overture Maps Foundation. Some heights are estimated.
 - Hills: Geoscience Australia 2015, Digital Elevation Model (DEM) of Australia derived from LiDAR 5 Metre Grid, [doi 10.4225/25/5652419862E23](https://doi.org/10.4225/25/5652419862E23), © Commonwealth of Australia (Geoscience Australia), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Resampled and smoothed.
-- Facts about George Street, Martin Place, Pitt Street Mall and Circular Quay (materials, tree types, layout, building sizes) come from written sources: City of Sydney design documents (George Street, Martin Place Urban Design Study), Tony Caro Architecture's notes on Pitt Street Mall, Grimshaw's notes on the light-rail stops, the NSW heritage register and Wikipedia. The wharf roofs and some facade details are approximations. Public artworks are left out. No photos or street-level imagery were copied or traced.
+- Facts about George Street, Martin Place, Pitt Street Mall and Circular Quay (materials, tree types, layout, building sizes) come from written sources: City of Sydney design documents (George Street, Martin Place Urban Design Study), Tony Caro Architecture's notes on Pitt Street Mall, Grimshaw's notes on the light-rail stops, the NSW heritage register and Wikipedia. The wharf roofs and some facade details are approximations. Public artworks are left out. Light rail: grooved rails with a ground-level power strip north of Bathurst Street and overhead wires south of it, as on the real line. Sydney Tower follows published dimensions (309 m, 6.7 m shaft, 56 cables). `tests/audit.js` compares what is drawn with what can be stood on across the whole map. No photos or street-level imagery were copied or traced.
 - Hero body, jeans, shoes and hair: MakeHuman, CC0. The hoodie is original. Passers-by: MakeHuman, CC0. Vehicles are original.
 - Textures: Poly Haven (granite, sandstone, concrete, reflection photo) and ambientCG (asphalt), all CC0.
 - Three.js, MIT.

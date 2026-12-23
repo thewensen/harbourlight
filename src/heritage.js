@@ -68,13 +68,13 @@ export function pitched(s, f, u, v, l, w, y, h, hip = 0) {
 }
 
 /** Stone balustrade and cornice around the top of a rectangular block. */
-function parapet(s, f, y, inset = 0) {
+function parapet(s, world, f, y, inset = 0) {
   const l = f.l - inset * 2, w = f.w - inset * 2;
-  for (const [u, v, a, b] of [[0, w / 2, l + 0.8, 0.8], [0, -w / 2, l + 0.8, 0.8], [l / 2, 0, 0.8, w], [-l / 2, 0, 0.8, w]]) { const [x, z] = f.xz(u, v); s.color(TRIM).box(x, y - 0.5, z, b, 0.55, a, f.a).color(STONE).box(x, y + 0.05, z, b * 0.45, 1.1, a - 0.4, f.a).color(TRIM).box(x, y + 1.15, z, b * 0.6, 0.18, a - 0.3, f.a); }
+  for (const [u, v, a, b] of [[0, w / 2, l + 0.8, 0.8], [0, -w / 2, l + 0.8, 0.8], [l / 2, 0, 0.8, w], [-l / 2, 0, 0.8, w]]) { const [x, z] = f.xz(u, v); prism(world, f, u, v, a, 0.5 * b, y - 0.5, y + 1.33); s.color(TRIM).box(x, y - 0.5, z, b, 0.55, a, f.a).color(STONE).box(x, y + 0.05, z, b * 0.45, 1.1, a - 0.4, f.a).color(TRIM).box(x, y + 1.15, z, b * 0.6, 0.18, a - 0.3, f.a); }
 }
 
 function queenVictoria(s, world, f, y, cupolas) {
-  parapet(s, f, y);
+  parapet(s, world, f, y);
   s.color('#6e757a'); const [cx, cz] = f.xz(0, 0); s.box(cx, y, cz, f.w - 2, 0.3, f.l - 2, f.a);
   for (const e of [1, -1]) { // glazed barrel roof either side of the dome, and raised end pavilions
     const from = 12, to = f.l / 2 - 14, P = (u, t) => { const [x, z] = f.xz(e * u, Math.cos(t) * 5.4); return [x, y + 0.3 + Math.sin(t) * 4.2, z]; };
@@ -90,11 +90,10 @@ function queenVictoria(s, world, f, y, cupolas) {
     s.color('#5f8b78').quad(P(r0, h0 + 0.06, -0.14), P(r0, h0 + 0.06, 0.14), P(r1, h1 + 0.06, 0.12), P(r1, h1 + 0.06, -0.12), [Math.sin(a), 0.8, Math.cos(a)]);
   }
   cupola(s, cx, y + 25.6, cz, 1.9, 1.5);
-  world.addPrism([Array.from({ length: 12 }, (_, i) => [cx + Math.cos(i * 0.5236) * 9.4, cz + Math.sin(i * 0.5236) * 9.4]).flat()], y, y + 20);
 }
 
 function townHall(s, world, f, y, street, tower) {
-  parapet(s, f, y);
+  parapet(s, world, f, y);
   s.color(SLATE); pitched(s, f, 0, 0, f.l * 0.62, 25, y + 0.2, 7, 5);
   const [fx, fz] = f.xz(0, 0), east = f.xz(1, 0)[0] > fx ? 1 : -1; // George Street is on the east
   for (const e of [1, -1]) for (const v of [1, -1]) { // square-domed pavilions at the corners
@@ -105,22 +104,20 @@ function townHall(s, world, f, y, street, tower) {
   stage(s, x, y - 1, z, 11, g + 25 - y + 1, f.a, { arches: 2 }); stage(s, x, g + 25, z, 9.4, 9, f.a, { arches: 1 }); stage(s, x, g + 34, z, 8.4, 7.4, f.a); clock(s, x, g + 37.4, z, 8.4, 2.1, f.a);
   for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) turned(s, x + i * 4.1, g + 41.4, z + j * 4.1, [[0.75, 0, TRIM], [0.6, 1.8], [0.05, 3.6]], 8);
   turned(s, x, g + 41.4, z, [[4.1, 0, TRIM], [4.1, 0.8], [3.6, 0.8, SLATE], ...dome(3.9, 6.5, 0.8, SLATE, 7, 0.8), [1.1, 7.2, TRIM], [1.1, 9.8], [1.4, 9.8], [1.1, 10.3, SLATE], [0.15, 12.6], [0.05, 15.6]], 12);
-  world.addPrism([[[-5, -5], [5, -5], [5, 5], [-5, 5]].flatMap(([a, b]) => [x + a, z + b])], y, g + 42);
   // portico and stairs to George Street
   const gate = (u, v) => f.xz(east * (f.l / 2 + u), v), [gx, gz] = gate(2.4, 0), low = Math.min(height(...gate(6, 0)), height(gx, gz));
   for (let v = -7.5; v <= 7.6; v += 3) { const [px, pz] = gate(4.2, v); turned(s, px, low - 0.2, pz, [[0.62, 0, TRIM], [0.62, 0.5], [0.46, 0.6, STONE], [0.4, 6.1], [0.62, 6.3, TRIM], [0.62, 6.8]], 12); world.addPost(px, pz, 0.45, 6); }
-  s.color(TRIM).box(gx, low + 6.6, gz, 17.5, 1.1, 5.6, f.a + Math.PI / 2).color(STONE).box(gx, low + 7.7, gz, 16.6, 0.9, 4.8, f.a + Math.PI / 2);
+  s.color(TRIM).box(gx, low + 6.6, gz, 17.5, 1.1, 5.6, f.a).color(STONE).box(gx, low + 7.7, gz, 16.6, 0.9, 4.8, f.a); prism(world, f, east * (f.l / 2 + 2.4), 0, 5.6, 17.5, low + 6.6, low + 8.6);
 }
 
 function postOffice(s, world, f, y) {
-  parapet(s, f, y);
+  parapet(s, world, f, y);
   s.color(SLATE); pitched(s, f, 0, 0, f.l - 8, f.w - 8, y + 0.2, 6, 8);
   const north = f.xz(0, 1)[1] < f.cz ? 1 : -1, [x, z] = f.xz(0, north * (f.w / 2 - 5.2)), g = height(x, z); // the tower stands over Martin Place
   stage(s, x, y - 1, z, 10.4, g + 33 - y + 1, f.a, { arches: 2 }); stage(s, x, g + 33, z, 9, 10, f.a, { arches: 2 }); stage(s, x, g + 43, z, 8.2, 7.6, f.a); clock(s, x, g + 46.6, z, 8.2, 2.2, f.a);
   stage(s, x, g + 50.6, z, 6.6, 7, f.a, { arches: 1 });
   turned(s, x, g + 57.6, z, [[4.6, 0, COPPER], [4.2, 1.6], [2.8, 4], [1.3, 5.6], [1.3, 5.6, TRIM], [1.3, 8], [1.6, 8.1, COPPER], [0.2, 11], [0.05, 15.4]], 8, 0.39);
   for (const e of [1, -1]) { const [px, pz] = f.xz(e * (f.l / 2 - 6), north * (f.w / 2 - 6)); stage(s, px, y - 0.3, pz, 11, 3.4, f.a, { arches: 3 }); s.color(SLATE); turned(s, px, y + 3.1, pz, [[7.2, 0, SLATE], [5, 5], [5, 5.01], [0.1, 5.3]], 4, 0.7854 - f.a); }
-  world.addPrism([[[-5, -5], [5, -5], [5, 5], [-5, 5]].flatMap(([a, b]) => [x + a, z + b])], y, g + 57);
 }
 
 function cathedral(s, world, f, y, towers) {
@@ -132,7 +129,6 @@ function cathedral(s, world, f, y, towers) {
   for (const [x, z] of [a, b]) {
     const g = height(x, z); stage(s, x, y - 1, z, 5.8, g + 20 - y + 1, turn, { arches: 1 }); stage(s, x, g + 20, z, 5.4, 6.5, turn, { arches: 2 });
     for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) turned(s, x + i * 2.4, g + 26.4, z + j * 2.4, [[0.5, 0, TRIM], [0.42, 1.2], [0.03, 4.4]], 6);
-    world.addPrism([[[-2.8, -2.8], [2.8, -2.8], [2.8, 2.8], [-2.8, 2.8]].flatMap(([p, q]) => [x + p, z + q])], y, g + 26);
   }
   for (let k = 0; k < 8; k++) for (const v of [-11.4, 11.4]) { const [x, z] = nave.xz(-L / 2 + 5 + k * 5.3, v); s.color(TRIM).box(x, y - 6, z, 0.9, 7.4, 0.9, turn); turned(s, x, y + 1.4, z, [[0.42, 0, TRIM], [0.03, 2.6]], 6); }
 }
@@ -164,6 +160,7 @@ function stops(data, world, scene) {
     s.color('#755238').quad(P(-L + 0.4, -W + 0.4, top), P(L - 0.4, -W + 0.4, top), P(L - 0.4, W - 0.4, top), P(-L + 0.4, W - 0.4, top), up);
     s.color(BRONZE); for (const v of [1, -1]) { s.quad(P(-L, v * W, lip), P(L, v * W, lip), P(L - 0.4, v * (W - 0.4), top), P(-L + 0.4, v * (W - 0.4), top), out(v)); s.quad(P(-L, v * W, lip - 0.14), P(L, v * W, lip - 0.14), P(L, v * W, lip), P(-L, v * W, lip), out(v)); }
     for (const e of [1, -1]) { const q = f.xz(e, 0), n = [q[0] - f.cx, 0.2, q[1] - f.cz]; s.quad(P(e * L, -W, lip), P(e * L, W, lip), P(e * (L - 0.4), W - 0.4, top), P(e * (L - 0.4), -W + 0.4, top), n).quad(P(e * L, -W, lip - 0.14), P(e * L, W, lip - 0.14), P(e * L, W, lip), P(e * L, -W, lip), n); }
+    world.addRelief([[-L, -W, lip - 0.14], [L, -W, lip - 0.14], [L, W, lip - 0.14], [-L, -W, lip - 0.14], [L, W, lip - 0.14], [-L, W, lip - 0.14], [-L, -W, top], [L, -W, top], [L, W, top], [-L, -W, top], [L, W, top], [-L, W, top]].flatMap((q) => P(...q)));
     s.color('#cfc3ae').quad(P(-L, -W, lip - 0.14), P(L, -W, lip - 0.14), P(L, W, lip - 0.14), P(-L, W, lip - 0.14), [0, -1, 0]);
     for (const v of [-W * 0.45, W * 0.45]) lamp.color('#ffe7c4', 3).quad(P(-L + 1, v - 0.05, lip - 0.155), P(L - 1, v - 0.05, lip - 0.155), P(L - 1, v + 0.05, lip - 0.155), P(-L + 1, v + 0.05, lip - 0.155), [0, -1, 0]);
     const bays = Math.max(2, Math.round(f.l / 6)), cols = Array.from({ length: bays }, (_, i) => (i - (bays - 1) / 2) * (f.l / bays));
@@ -179,7 +176,7 @@ function stops(data, world, scene) {
   }
   for (const box of data.shelters) { // bus shelters and other small covers
     const f = frame(box), y = height(f.cx, f.cz), big = f.l * f.w > 60, h = big ? 3.3 : 2.5;
-    s.color(big ? '#5b6165' : '#33383b').box(f.cx, y + h, f.cz, f.w, 0.14, f.l, f.a);
+    s.color(big ? '#5b6165' : '#33383b').box(f.cx, y + h, f.cz, f.w, 0.14, f.l, f.a); world.addPrism([[[-1, -1], [1, -1], [1, 1], [-1, 1]].flatMap(([a, b]) => f.xz((a * f.l) / 2, (b * f.w) / 2))], y + h, y + h + 0.14, true);
     const n = Math.max(2, Math.round(f.l / (big ? 6 : 3)) + 1), rows = f.w > 3 ? [-1, 1] : [-1];
     for (let i = 0; i < n; i++) for (const r of rows) { const [x, z] = f.xz((i / (n - 1) - 0.5) * (f.l - 0.4), r * (f.w / 2 - 0.2)); s.color('#3b4043').box(x, height(x, z) - 0.2, z, 0.1, h + y - height(x, z) + 0.2, 0.1, f.a); world.addPost(x, z, 0.1, h); }
     if (!big && f.l > 2) { const P = (u, k) => { const [x, z] = f.xz(u, -f.w / 2 + 0.2); return [x, y + k, z]; }; glass.color('#9fb7bd').quad(P(-f.l / 2 + 0.3, 0.3), P(f.l / 2 - 0.3, 0.3), P(f.l / 2 - 0.3, 2.3), P(-f.l / 2 + 0.3, 2.3)); const [bx, bz] = f.xz(0, -f.w / 2 + 0.55); s.color('#7a5a3c').box(bx, y + 0.42, bz, 0.4, 0.06, f.l * 0.6, f.a).color('#33363a').box(bx, y, bz, 0.08, 0.42, f.l * 0.4, f.a); }
@@ -196,6 +193,6 @@ export function buildHeritage(data, world, scene) {
   stops(data, world, scene);
   const s = new Shape(), { halls = {}, cupolas = [], clockTower, spires = [] } = data.marks;
   const roofs = { 'Queen Victoria Building': (f, y) => queenVictoria(s, world, f, y, cupolas), 'Sydney Town Hall': (f, y) => townHall(s, world, f, y, data, clockTower), 'Sydney General Post Office': (f, y) => postOffice(s, world, f, y), 'St Andrews Cathedral': (f, y) => cathedral(s, world, f, y, spires) };
-  for (const [name, box] of Object.entries(halls)) { const y = world.roofs[name]; if (y) { const f = frame(box), [x, z] = f.xz(0, 0); s.color('#77736a'); if (name !== 'Queen Victoria Building') s.box(x, y - 0.3, z, f.w - 0.6, 0.3, f.l - 0.6, f.a); roofs[name](f, y); } }
+  for (const [name, box] of Object.entries(halls)) { const y = world.roofs[name]; if (y) { const f = frame(box), from = s.p.length; roofs[name](f, y); world.addRelief(s.p.slice(from), { base: y - 0.5, above: y + 0.1 }); } }
   mesh(s, lit(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })), scene, { cast: true });
 }

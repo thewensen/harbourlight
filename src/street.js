@@ -37,7 +37,7 @@ const tube = (s, x, y0, z, r0, y1, r1, hex, n = 12) => {
 const TILE = 200, DETAIL = 260;
 
 /** Shop awnings for one tile of the city: a detailed set, and a plain one for the distance. */
-function awnings(list, mats, scene) {
+function awnings(list, mats, scene, world) {
   const s = new Shape(), plain = new Shape(), lightsShape = new Shape(), signs = { p: [], n: [], uv: [] };
   const signQuad = (c, t, n, w, h, row, both) => {
     for (const side of both ? [1, -1] : [1]) {
@@ -51,6 +51,7 @@ function awnings(list, mats, scene) {
     const l = Math.hypot(ox, oz), n = [ox / l, 0, oz / l], d = Math.hypot(bx - ax, bz - az), t = [(bx - ax) / d, 0, (bz - az) / d], y = level + 3.72;
     const right = n[2] * t[0] - n[0] * t[2] > 0 ? t : t.map((v) => -v); // reading direction seen from the street
     const at = (u, out, h) => [ax + t[0] * u + n[0] * out, h, az + t[2] * u + n[2] * out];
+    world.addAwning([at(0, 0, 0), at(d, 0, 0), at(d, l, 0), at(0, l, 0)].flatMap((p) => [p[0], p[2]]), y - 0.12, y + 0.46, n);
     plain.color('#2b2e31').quad(at(0, 0, y + 0.5), at(d, 0, y + 0.5), at(d, l, y + 0.42), at(0, l, y + 0.42), [0, 1, 0]).quad(at(0, l, y - 0.12), at(d, l, y - 0.12), at(d, l, y + 0.45), at(0, l, y + 0.45), n);
     s.color('#2b2e31').quad(at(0, 0, y + 0.5), at(d, 0, y + 0.5), at(d, l, y + 0.42), at(0, l, y + 0.42), [0, 1, 0]);
     s.color('#24272a').quad(at(0, l, y - 0.12), at(d, l, y - 0.12), at(d, l, y + 0.45), at(0, l, y + 0.45), n);
@@ -82,12 +83,12 @@ function awnings(list, mats, scene) {
 }
 
 /** Awnings, lamps, signals and street furniture for the whole city. Returns the instanced pieces and awning tiles for distance culling. */
-export function dressStreets(data, scene, trees) {
+export function dressStreets(data, scene, trees, world) {
   const out = [], tiles = new Map();
   for (const a of data.awnings) { const id = Math.floor(a[0] / 10 / TILE) + ',' + Math.floor(a[1] / 10 / TILE); (tiles.get(id) ?? tiles.set(id, []).get(id)).push(a); }
   const map = signTexture(), solid = lit(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
   const mats = { solid, glow: lit(new THREE.MeshBasicMaterial({ vertexColors: true })), sign: lit(new THREE.MeshLambertMaterial({ map, emissiveMap: map, emissive: '#ffffff', emissiveIntensity: 0.28 })) };
-  const shops = [...tiles.values()].map((list) => awnings(list, mats, scene));
+  const shops = [...tiles.values()].map((list) => awnings(list, mats, scene, world));
   for (const t of shops) { t.detail[0].geometry.computeBoundingSphere(); t.at = t.detail[0].geometry.boundingSphere; }
   const mat = lit(new THREE.MeshLambertMaterial({ vertexColors: true }));
 

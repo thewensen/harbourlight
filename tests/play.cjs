@@ -1,4 +1,4 @@
-// Plays the game in headless Chromium: node tests/play.cjs   (needs Playwright; writes screenshots to the folder in argv[2], if given; argv[3] = desktop, traffic, swing, jobs or phone runs just that part)
+// Plays the game in headless Chromium: node tests/play.cjs   (needs Playwright; writes screenshots to the folder in argv[2], if given; argv[3] = desktop, traffic, swing, jobs, solid or phone runs just that part)
 const { chromium, devices } = require('playwright'), fs = require('fs'), http = require('http'), path = require('path');
 const root = path.join(__dirname, '..'), out = process.argv[2], types = { '.js': 'text/javascript', '.html': 'text/html', '.json': 'application/json' };
 let failures = 0;
@@ -15,7 +15,7 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
     return page;
   };
   const only = process.argv[3];
-  for (const [name, run] of [['desktop', desktop], ['traffic', trafficTest], ['swing', swingTest], ['jobs', jobsTest], ['phone', phoneTest]]) if (!only || only === name) await run();
+  for (const [name, run] of [['desktop', desktop], ['traffic', trafficTest], ['swing', swingTest], ['jobs', jobsTest], ['solid', solidTest], ['phone', phoneTest]]) if (!only || only === name) await run();
   await browser.close(); server.close(); process.exit(failures ? 1 : 0);
 
   async function desktop() {
@@ -158,6 +158,24 @@ R.climb = []; for (const [x, z, yaw] of [[-56, -120, 3.1], [-205, 420, 0], [60, 
   await page.evaluate(() => { const J = game.jobs; J.begin(J.jobs[0]); for (let i = 0; i < 10; i++) game.step(1 / 60); }); await snap('jobs-parcel');
   await page.evaluate(() => { pilot(game.jobs.jobs[0]); for (let i = 0; i < 70; i++) game.step(1 / 60); }); check('the result opens after a delivery', await page.evaluate(() => game.jobs.open)); await snap('jobs-result');
   check('no page errors', !page.errors.length, page.errors.join('\n')); await page.close();
+  }
+
+  async function solidTest() {
+  const page = await open({ viewport: { width: 640, height: 360 } }); await page.evaluate(() => { window.requestAnimationFrame = () => 0; });
+  const audit = await page.evaluate(fs.readFileSync(path.join(__dirname, 'audit.js'), 'utf8'));
+  check('what you see on the roofs is what you stand on', audit.ghost < 700, JSON.stringify(audit)); check('rails lie on the ground along the whole line', audit.rails.n > 300 && audit.rails.low > -0.01, JSON.stringify(audit.rails));
+  const r = await page.evaluate(() => {
+    const { hero: h, world: w, input: I, step, put, follow, data } = game, R = {}; I.enabled = true; const [x, z] = data.marks.tower.map((v) => v / 10), g = w.height(x, z);
+    // the winch climbs Sydney Tower past the overhang of its turret
+    const roof = w.floorAt(x + 7, z, 200); h.place(x + 7, roof, z, 0); h.grounded = true; follow.yaw = -1.57; I.presses.add('Swing'); I.touch.swing = I.touch.up = true; let i = 0; for (; i < 2400 && !(h.grounded && h.pos.y > g + 260); i++) step(1 / 60); I.touch.swing = I.touch.up = false; R.climb = [h.grounded, Math.round(h.pos.y - g), Math.round(i / 60)];
+    game.travel(game.PLACES.find((p) => p[0].startsWith('Sydney Tower'))); for (let k = 0; k < 30; k++) step(1 / 60); R.deck = [h.grounded, Math.round(h.pos.y - g)];
+    // drop onto domes, sails, pitched roofs, awnings and canopies, and walk about: never inside one
+    R.drops = []; for (const [name, dx, dz] of [['QVB dome', -241.7, 473.6], ['Town Hall roof', -288, 633], ['cathedral nave', -281, 716], ['Opera House sail', 517, -1155], ['wharf roof', 154, -742], ['post office', -149, 32]]) { const top = w.floorAt(dx, dz, 1e4); h.place(dx, top + 12, dz, 1); h.grounded = false; let inside = 0, met = null; I.keys = new Set(['KeyW']); for (let k = 0; k < 400; k++) { if (h.grounded) met = true; const y = h.pos.y; if (k === 200) follow.yaw += 2; step(1 / 60); if (w.isSolid(h.pos.x, h.pos.z, h.pos.y + 0.9) || (w.floorAt(h.pos.x, h.pos.z, y + 0.3) > h.pos.y + 0.1)) inside++; } I.keys.clear(); R.drops.push([name, !!met, inside]); }
+    { const a = data.awnings.map((v) => v.map((q) => q / 10)).find(([ax, az, bx, bz]) => Math.hypot(ax, az) < 300 && Math.hypot(bx - ax, bz - az) > 12), [ax, az, bx, bz, ox, oz] = a, px = (ax + bx + ox) / 2, pz = (az + bz + oz) / 2; put(px, pz); h.place(px, w.floorAt(px, pz, w.height(px, pz) + 1), pz, 0); const y0 = h.pos.y; follow.yaw = Math.atan2(ox, oz); for (let k = 0; k < 10; k++) step(1 / 60); I.presses.add('Swing'); I.touch.swing = I.touch.up = true; let top = 0; for (let k = 0; k < 240; k++) { step(1 / 60); top = Math.max(top, h.pos.y - y0); } I.touch.swing = I.touch.up = false; R.under = top; h.place(px, y0 + 12, pz, 0); h.grounded = false; for (let k = 0; k < 90; k++) step(1 / 60); R.awning = h.pos.y - y0; }
+    return R;
+  });
+  check('the winch climbs Sydney Tower to its deck', r.climb[0] && r.climb[1] >= 266, JSON.stringify(r.climb)); check('you can travel to the deck', r.deck[0] && r.deck[1] === 268, JSON.stringify(r.deck)); check('roofs of every kind hold you up', r.drops.every((d) => d[1] && d[2] < 3), JSON.stringify(r.drops));
+  check('you can swing out from under an awning', r.under > 8, r.under.toFixed(1)); check('awnings hold you up', r.awning > 3, r.awning.toFixed(1)); check('no page errors', !page.errors.length, page.errors.join('\n')); await page.close();
   }
 
   async function phoneTest() {

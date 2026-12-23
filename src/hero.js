@@ -99,11 +99,15 @@ export class Hero {
     }
     this.sinceJump = pressed ? 0 : this.sinceJump + dt;
     if (this.sinceJump < 0.14 && this.air < 0.12 && vel.y <= 0.1) { vel.y = JUMP; this.air = 1; this.sinceJump = 9; this.grounded = false; }
-    vel.y -= GRAVITY * (vel.y > 0 && !jump && !gear.line && this.air < 0.9 && flat < 11 ? 2 : 1) * dt;
+    vel.y -= GRAVITY * (vel.y > 0 && !jump && !gear.line && !this.over && this.air < 0.9 && flat < 11 ? 2 : 1) * dt;
     vel.y = Math.max(vel.y, -52);
     this.climb = !!gear.line && this.hold === 'line' && !!line.up;
     if (this.climb && gear.line.length < 2.6 && gear.wait <= 0) this.#higher(ax, az);
-    if (this.over) { const o = this.over; o.left -= dt; if (o.left < 0 || this.grounded || gear.line) this.over = null; else { vel.x = o.x * o.go; vel.z = o.z * o.go; if ((pos.x - o.ax) * o.x + (pos.z - o.az) * o.z > 1.5) this.over = null; } } // carried across until the feet are over the roof
+    if (this.over?.out) { // on the way out from under an overhang
+      const o = this.over; o.left -= dt; o.out -= o.go * dt; vel.set(o.x * o.go, 1.5, o.z * o.go);
+      if (o.left < 0 || this.grounded || !line.held) this.over = null;
+      else if (o.out <= 0) { this.over = null; vel.set(0, 4, 0); const hit = world.raycast({ x: pos.x, y: pos.y + 1.9, z: pos.z }, AIM.set(-o.x, (o.up + 5) / 3, -o.z).normalize(), 30); if (hit && !hit.normal.y) { gear.hook(pos, vel, -o.x, -o.z, { ...hit, along: 0, side: 0 }); gear.wait = 0.2; } }
+    } else if (this.over) { const o = this.over; o.left -= dt; if (o.left < 0 || this.grounded || gear.line) this.over = null; else { vel.x = o.x * o.go; vel.z = o.z * o.go; if ((pos.x - o.ax) * o.x + (pos.z - o.az) * o.z > 1.5) this.over = null; } } // carried across until the feet are over the roof
     if (gear.line) gear.pull(dt, pos, vel, wish, ax, az, this.climb);
 
     const steps = Math.ceil((Math.hypot(vel.x, vel.z) * dt) / 0.25) || 1, wasFalling = vel.y, [x0, z0, x1, z1] = world.bounds;
@@ -116,7 +120,11 @@ export class Hero {
     const floor = world.floorAt(pos.x, pos.z, pos.y);
     if (vel.y > 0 && world.isSolid(pos.x, pos.z, pos.y + BODY.height + vel.y * dt) && !world.isSolid(pos.x, pos.z, pos.y + 1)) vel.y = 0; // bump the head on an overhang
     pos.y += vel.y * dt;
-    if (gear.line) gear.constrain(pos, vel);
+    if (gear.line) { // pulled up under an awning: slide out from beneath it first
+      const y = pos.y; let lid = world.lid(pos.x, pos.z, y + 1, y + BODY.height + 0.4);
+      if (!lid) { gear.constrain(pos, vel); if (pos.y > y && (lid = world.lid(pos.x, pos.z, y + 1, pos.y + BODY.height))) pos.y = y; } // the line can lift further than the headroom in one step
+      if (lid) { pos.x += lid.out[0] * 7 * dt; pos.z += lid.out[2] * 7 * dt; vel.y = Math.min(vel.y, 0); }
+    }
     const stick = this.grounded && vel.y <= 0 && pos.y - floor < 0.6; // stay on the ground down steps and ramps
     if (pos.y <= floor || stick) {
       if (!this.grounded) { this.crouch = Math.min(1, -wasFalling / 24); this.landed = 0; if (gear.line) gear.release(); this.hold = null; }
@@ -138,11 +146,18 @@ export class Hero {
 
   /** Winched all the way in and still climbing: throw the claw higher up, or vault over the edge if this wall ends here. */
   #higher(ax, az) {
-    const { gear, pos, vel, world } = this, { anchor: a, normal: n } = gear.line, side = gear.side, x = a.x - n.x * 0.6, z = a.z - n.z * 0.6;
+    const { gear, pos, vel, world } = this, { anchor: a, normal: n } = gear.line, side = gear.side, off = (pos.x - a.x) * n.x + (pos.z - a.z) * n.z, face = { x: pos.x - n.x * off, z: pos.z - n.z * off }; // the wall straight ahead
+    if (off < 0 || !world.isSolid(face.x - n.x * 0.6, face.z - n.z * 0.6, a.y - 0.5)) { face.x = a.x; face.z = a.z; }
+    const x = face.x - n.x * 0.6, z = face.z - n.z * 0.6;
     let top = a.y; while (top < a.y + 12 && world.isSolid(x, z, top)) top += 0.25;
     if (top < a.y + 12) { // the roof is close: up and over
-      const d = Math.hypot(a.x - pos.x, a.z - pos.z) || 1, up = Math.sqrt(48 * (Math.max(1, top - pos.y) + 1.6 + d * 0.1)), go = Math.min(24, (d + 2) / (up / 24)); gear.release(); this.hold = null; this.climb = false;
-      vel.y = up; this.over = { x: (a.x - pos.x) / d, z: (a.z - pos.z) / d, ax: a.x, az: a.z, go, left: 2.5 }; return;
+      const d = Math.hypot(face.x - pos.x, face.z - pos.z) || 1, up = Math.sqrt(48 * (Math.max(1, top - pos.y) + 1.6 + d * 0.1)), go = Math.min(24, (d + 2) / (up / 24)); gear.release(); this.hold = null; this.climb = false;
+      vel.y = up; this.over = { x: (face.x - pos.x) / d, z: (face.z - pos.z) / d, ax: face.x, az: face.z, go, left: 2.5 }; return;
+    }
+    let lip = 0; while (lip < 14 && !world.isSolid(pos.x, pos.z, pos.y + BODY.height + lip)) lip += 0.5;
+    if (lip < 14) { // something juts out overhead: swing out past its edge, then hook its face
+      let d = 0; while (d < 24 && world.isSolid(pos.x + n.x * d, pos.z + n.z * d, pos.y + BODY.height + lip + 4)) d += 0.5;
+      if (d < 24) { gear.release(); vel.set(0, 3, 0); this.climb = false; this.over = { x: n.x, z: n.z, go: 13, out: d + 2.5, up: lip, left: 3.5 }; return; }
     }
     // same wall, further up; falls back to anywhere in reach
     const hit = world.raycast({ x: pos.x, y: pos.y + 1.9, z: pos.z }, AIM.set(a.x - n.x * 0.3 - pos.x, Math.min(24, top - a.y + 10), a.z - n.z * 0.3 - pos.z).normalize(), 40);
