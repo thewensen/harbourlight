@@ -4,27 +4,14 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { lit } from './sky.js';
 import { Grapple } from './grapple.js';
+import { Pose } from './pose.js';
+import { findVault, findLedge, follow } from './moves.js';
 
 export const BODY = { radius: 0.4, height: 1.85 };
-const SPEED = { walk: 1.7, run: 10 }, GRAVITY = 24, JUMP = 10.5, RAD = Math.PI / 180;
+const SPEED = { walk: 1.7, run: 10 }, GRAVITY = 24, JUMP = 10.5;
 
-// Joint angles in degrees through one stride, starting as the foot lands: [phase, angle].
-const GAIT = {
-  run: { hip: [[0, 36], [0.15, 16], [0.36, -22], [0.5, -8], [0.7, 44], [0.85, 54]], knee: [[0, 22], [0.13, 40], [0.36, 16], [0.5, 72], [0.68, 112], [0.86, 58]], ankle: [[0, 4], [0.16, 20], [0.37, -28], [0.5, -20], [0.75, 0]] },
-  walk: { hip: [[0, 25], [0.25, 6], [0.5, -13], [0.65, 4], [0.82, 26]], knee: [[0, 5], [0.13, 18], [0.36, 7], [0.52, 32], [0.7, 58], [0.88, 18]], ankle: [[0, 2], [0.1, -6], [0.42, 11], [0.58, -16], [0.78, 2]] },
-};
-
-function curve(keys, phase) {
-  const t = phase - Math.floor(phase);
-  let i = keys.findIndex(([k]) => k > t);
-  if (i < 0) i = keys.length;
-  const [a, va] = keys[i - 1], [b, vb] = i < keys.length ? keys[i] : [1, keys[0][1]], u = (t - a) / (b - a);
-  return va + (vb - va) * (u * u * (3 - 2 * u));
-}
-
-const UP = new THREE.Vector3(0, 1, 0), TURN = new THREE.Quaternion(), AIM = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0), TURN = new THREE.Quaternion(), TUMBLE = new THREE.Quaternion(), RIGHT = new THREE.Vector3(1, 0, 0), AIM = new THREE.Vector3();
 const ease = (a, b, rate, dt) => a + (b - a) * (1 - Math.exp(-rate * dt));
-const mix = (a, b, t) => a + (b - a) * t;
 
 export async function loadHero(renderer, reflect) {
   const gltf = await new GLTFLoader().loadAsync('./assets/hero/hero.glb'), pmrem = new THREE.PMREMGenerator(renderer);
@@ -48,14 +35,13 @@ export class Hero {
     scene.add(model);
     this.bones = {}; this.rest = {};
     model.traverse((o) => { if (o.isBone) { this.bones[o.name] = o; this.rest[o.name] = o.position.clone(); } });
-    const drop = this.rest.forearmL; // how far the modelling pose holds the arms out
-    this.armOut = Math.atan2(drop.x, -drop.y);
-    this.elbow = [1, -1].map((s) => new THREE.Vector3(-Math.cos(this.armOut), -Math.sin(this.armOut) * s, 0));
+    this.pose = new Pose(this.bones, this.rest); this.move = null; this.roll = null; this.below = 0;
+    this.on = () => {}; // told about 'step', 'jump', 'land', 'roll', 'vault', 'step up', 'ledge' and 'splash', each with a strength from 0 to 1
     this.pos = new THREE.Vector3(); this.vel = new THREE.Vector3();
-    this.heading = 0; this.phase = 0; this.air = 0; this.sinceJump = 9; this.crouch = 0; this.sway = 0; this.time = 0; this.aloft = 0;
+    this.heading = 0; this.air = 0; this.sinceJump = 9;
     this.safe = new THREE.Vector3();
     this.gear = new Grapple(world, scene); this.bones.spine.add(this.gear.pack); this.gear.pack.position.set(0, 0.17, -0.165);
-    this.hold = null; this.over = null; this.swing = 0; this.spin = 0; this.lean = new THREE.Vector3(0, 1, 0); this.landed = 9; this.look = 0; this.hands = [new THREE.Vector3(), new THREE.Vector3()];
+    this.hold = null; this.over = null; this.lean = new THREE.Vector3(0, 1, 0); this.landed = 9; this.look = 0; this.hands = [new THREE.Vector3(), new THREE.Vector3()];
     this.grounded = false; this.splashed = false;
     this.contact = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ // soft darkening where the feet meet the ground
       transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -20, uniforms: { uFade: { value: 1 } },
@@ -66,7 +52,7 @@ export class Hero {
   }
 
   place(x, y, z, heading = this.heading) {
-    this.pos.set(x, y, z); this.vel.set(0, 0, 0); this.safe.copy(this.pos); this.heading = heading; this.splashed = false; this.gear.release(); this.gear.target = null; this.hold = null; this.swing = 0; this.lean.set(0, 1, 0); this.sync();
+    this.pos.set(x, y, z); this.vel.set(0, 0, 0); this.safe.copy(this.pos); this.heading = heading; this.splashed = false; this.gear.release(); this.gear.target = null; this.hold = null; this.over = null; this.move = null; this.roll = null; this.pose.swing = this.pose.crouch = 0; this.pose.was.set(0, 0, 0); this.lean.set(0, 1, 0); this.sync();
   }
 
   /**
@@ -76,6 +62,13 @@ export class Hero {
   update(dt, wish, run, jump, pressed, line = { held: false, pressed: false, yaw: this.heading }) {
     const { pos, vel, world, gear } = this, flat = Math.hypot(vel.x, vel.z);
     this.landed += dt; gear.wait -= dt;
+    if (this.move) { // hands on a wall or ledge: finish that first
+      const m = this.move; if (line.pressed) this.hold = 'line'; else if (this.hold === 'line' && !line.held) this.hold = null;
+      const done = follow(m, dt, pos); this.heading += Math.atan2(Math.sin(Math.atan2(m.dir.x, m.dir.z) - this.heading), Math.cos(Math.atan2(m.dir.x, m.dir.z) - this.heading)) * (1 - Math.exp(-14 * dt));
+      vel.set(m.dir.x * m.out, 0, m.dir.z * m.out); gear.target = null;
+      if (done) { this.move = null; const floor = world.floorAt(pos.x, pos.z, pos.y + 0.1); this.grounded = pos.y - floor < 0.3; if (this.grounded) pos.y = floor; this.air = this.grounded ? 0 : 0.2; this.landed = 0.5; }
+      this.sync(); this.pose.update(this, dt, Math.hypot(vel.x, vel.z)); return;
+    }
     // which way the next swing should go: where we are moving, bent towards where the player steers or looks
     let ax = wish.lengthSq() > 0.04 ? wish.x : Math.sin(line.yaw), az = wish.lengthSq() > 0.04 ? wish.z : Math.cos(line.yaw);
     if (flat > 5) { ax = ax * 0.9 + vel.x / flat; az = az * 0.9 + vel.z / flat; }
@@ -85,20 +78,27 @@ export class Hero {
     if (line.pressed) this.hold = 'line'; else if (pressed && !this.grounded && this.air > 0.12 && !low) { this.hold = 'jump'; pressed = false; }
     if ((this.hold === 'line' && !line.held) || (this.hold === 'jump' && !jump)) { this.hold = null; if (gear.line) this.#letGo(); }
     if (this.hold && !gear.line && gear.wait <= 0) {
-      if (this.grounded) { vel.y = JUMP; this.grounded = false; this.air = 0.2; vel.x += ax * 5; vel.z += az * 5; pos.y += 0.05; }
+      if (this.grounded) { this.on('jump', 1); this.roll = null; vel.y = JUMP; this.grounded = false; this.air = 0.2; vel.x += ax * 5; vel.z += az * 5; pos.y += 0.05; }
       if (gear.fire(pos, vel, ax, az)) { this.air = Math.max(this.air, 0.2); gear.target = null; }
     }
 
     const top = run ? SPEED.run : SPEED.walk;
-    if (this.grounded) {
+    if (this.roll) { const r = this.roll; r.t += dt; if (r.t > r.time || !this.grounded) this.roll = null; else { vel.x = r.x * r.speed + wish.x * 2; vel.z = r.z * r.speed + wish.z * 2; } } // over the shoulder and back up, keeping the speed
+    if (this.grounded && !this.roll) {
       const target = wish.clone().multiplyScalar(top), grip = flat > SPEED.run + 1 && this.landed < 1.2 ? 2.2 : wish.lengthSq() ? 7 : 11; // run out a fast landing
       vel.x = ease(vel.x, target.x, grip, dt); vel.z = ease(vel.z, target.z, grip, dt);
-    } else if (!gear.line && wish.lengthSq()) { // steer in the air without losing speed
+    } else if (!this.grounded && !gear.line && wish.lengthSq()) { // steer in the air without losing speed
       const most = Math.max(flat, top); vel.x += wish.x * 20 * dt; vel.z += wish.z * 20 * dt;
       const now = Math.hypot(vel.x, vel.z); if (now > most) { vel.x *= most / now; vel.z *= most / now; }
     }
     this.sinceJump = pressed ? 0 : this.sinceJump + dt;
-    if (this.sinceJump < 0.14 && this.air < 0.12 && vel.y <= 0.1) { vel.y = JUMP; this.air = 1; this.sinceJump = 9; this.grounded = false; }
+    if (this.sinceJump < 0.14 && this.air < 0.12 && vel.y <= 0.1) { vel.y = JUMP; this.air = 1; this.sinceJump = 9; this.grounded = false; this.roll = null; this.on('jump', 0.6); }
+    if (!gear.line && !this.over && wish.lengthSq() > 0.3) { // something to get over, straight ahead?
+      const l = wish.length(), x = wish.x / l, z = wish.z / l, along = vel.x * x + vel.z * z;
+      if (this.grounded && !this.roll && flat > 4.5 && along > flat * 0.8) this.move = findVault(world, pos, x, z, flat);
+      else if (!this.grounded && this.air > 0.12 && vel.y < 6 && vel.y > -22 && !this.hold) this.move = findLedge(world, pos, x, z, flat);
+      if (this.move) { this.on(this.move.kind === 'step' ? 'step up' : this.move.kind, 0.7); vel.y = 0; this.sync(); this.pose.update(this, dt, flat); return; }
+    }
     vel.y -= GRAVITY * (vel.y > 0 && !jump && !gear.line && !this.over && this.air < 0.9 && flat < 11 ? 2 : 1) * dt;
     vel.y = Math.max(vel.y, -52);
     this.climb = !!gear.line && this.hold === 'line' && !!line.up;
@@ -127,11 +127,16 @@ export class Hero {
     }
     const stick = this.grounded && vel.y <= 0 && pos.y - floor < 0.6; // stay on the ground down steps and ramps
     if (pos.y <= floor || stick) {
-      if (!this.grounded) { this.crouch = Math.min(1, -wasFalling / 24); this.landed = 0; if (gear.line) gear.release(); this.hold = null; }
+      if (!this.grounded) {
+        const speed = Math.hypot(vel.x, vel.z), hit = Math.min(1, -wasFalling / 24); this.on('land', Math.max(0.12, hit));
+        const ahead = (d) => ({ x: pos.x + (vel.x / speed) * d, z: pos.z + (vel.z / speed) * d }), room = [2, 4, 6].every((d) => { const q = ahead(d); return !world.isSolid(q.x, q.z, floor + 1) && world.floorAt(q.x, q.z, floor + 0.6) > floor - 1; });
+        if (wasFalling < -15 && speed > 6.5 && room && wish.x * vel.x + wish.z * vel.z > speed * 0.3) { this.sink = 0; this.roll = { t: 0, time: 0.58, speed: Math.min(15, Math.max(8, speed * 0.9)), x: vel.x / speed, z: vel.z / speed }; this.pose.crouch = 0.6; this.on('roll', hit); } else this.pose.crouch = Math.max(this.pose.crouch, hit * (speed > 5 ? 0.7 : 1));
+        this.landed = 0; if (gear.line) gear.release(); this.hold = null; }
       pos.y = floor; vel.y = 0; this.grounded = true; this.air = 0;
       if (world.isLand(pos.x, pos.z) || floor > 40) this.safe.copy(pos);
     } else { this.grounded = false; this.air += dt; }
-    if (pos.y < -1.7) this.splashed = true;
+    if (pos.y < -1.7) { this.splashed = true; this.on('splash', 1); }
+    this.below = pos.y - floor;
     this.look -= dt;
     if (this.grounded || gear.line) gear.target = null; else if (this.look <= 0) { this.look = 0.12; gear.target = this.air > 0.15 ? gear.find(pos, vel, ax, az) : null; } // show where the claw would go
 
@@ -139,9 +144,16 @@ export class Hero {
     if (speed > 0.4) {
       const want = Math.atan2(vel.x, vel.z), diff = Math.atan2(Math.sin(want - this.heading), Math.cos(want - this.heading));
       this.heading += diff * (1 - Math.exp(-11 * dt));
-      this.sway = ease(this.sway, diff * Math.min(1, speed / 8), 8, dt);
-    } else this.sway = ease(this.sway, 0, 8, dt);
-    this.sync(); this.animate(dt, speed);
+      this.pose.sway = ease(this.pose.sway, diff * Math.min(1, speed / 8), 8, dt);
+    } else this.pose.sway = ease(this.pose.sway, 0, 8, dt);
+    this.sync(); this.pose.update(this, dt, speed); if (this.roll) this.#settle();
+  }
+
+  /** Mid-roll, rest whatever part of the body is lowest on the ground. */
+  #settle() {
+    this.root.updateMatrixWorld(true); let low = Infinity;
+    for (const [n, r] of [['head', 0.05], ['neck', 0.1], ['chest', 0.17], ['spine', 0.15], ['hips', 0.14], ['shinL', 0.07], ['shinR', 0.07], ['footL', 0.08], ['footR', 0.08]]) low = Math.min(low, AIM.setFromMatrixPosition(this.bones[n].matrixWorld).y - r);
+    this.sink += this.pos.y - low; this.root.position.y += this.pos.y - low;
   }
 
   /** Winched all the way in and still climbing: throw the claw higher up, or vault over the edge if this wall ends here. */
@@ -168,7 +180,7 @@ export class Hero {
 
   /** Let go of the line: a little kick on the way up, so well-timed releases gain height. */
   #letGo() {
-    const { vel } = this, flat = Math.hypot(vel.x, vel.z); this.gear.release(); this.gear.wait = 0.05; if (this.climb) vel.y = Math.max(vel.y, 7); this.air = Math.max(this.air, 0.2);
+    const { vel } = this, flat = Math.hypot(vel.x, vel.z); this.gear.release(); this.gear.wait = 0.05; this.pose.tuck = vel.y > 2 ? 1 : 0.4; if (this.climb) vel.y = Math.max(vel.y, 7); this.air = Math.max(this.air, 0.2);
     if (vel.y > -4) { vel.y += 5 + flat * 0.12; if (flat > 1 && flat < 36) { vel.x *= 1.05; vel.z *= 1.05; } }
   }
 
@@ -176,6 +188,10 @@ export class Hero {
     const { root, pos, lean } = this; // tilt about the waist, so the body hangs from the line
     root.quaternion.setFromUnitVectors(UP, lean).multiply(TURN.setFromAxisAngle(UP, this.heading));
     root.position.set(pos.x - lean.x, pos.y + 1 - lean.y, pos.z - lean.z);
+    if (this.roll) { // tumble about the middle of a tucked body that is close to the ground
+      const u = Math.min(1, this.roll.t / this.roll.time), turn = u * u * (3 - 2 * u) * Math.PI * 2, k = Math.sin(Math.PI * u) ** 0.5, mid = 0.95 - k * 0.12;
+      root.quaternion.multiply(TUMBLE.setFromAxisAngle(RIGHT, turn)); AIM.set(0, mid, 0).applyQuaternion(root.quaternion); root.position.set(pos.x - AIM.x, pos.y + mid + this.sink - AIM.y, pos.z - AIM.z);
+    }
     this.contact.position.set(this.pos.x, Math.max(this.world.floorAt(this.pos.x, this.pos.z, this.pos.y), -9) + 0.015, this.pos.z); this.contact.material.uniforms.uFade.value = Math.max(0, 1 - (this.pos.y - this.contact.position.y) / 2.5);
   }
 
@@ -185,47 +201,5 @@ export class Hero {
     ['L', 'R'].forEach((s, i) => this.bones['hand' + s].localToWorld(this.hands[i].set(i ? -0.02 : 0.02, -0.05, 0.05)));
     if (!this.gear.line) { this.bones.spine.localToWorld(this.gear.bar.position.set(0, 0.06, -0.24)); this.root.getWorldQuaternion(this.gear.bar.quaternion); } // clipped to the pack
     this.gear.draw(this.hands[0], this.hands[1], this.root.visible, camera);
-  }
-
-  animate(dt, speed) {
-    const b = this.bones, run = Math.min(1, Math.max(0, (speed - 2.2) / 5)), move = Math.min(1, speed / 1.2);
-    this.time += dt;
-    this.phase += dt * mix(speed / 1.45, 0.72 + speed * 0.085, run); // strides per second
-    this.crouch = ease(this.crouch, 0, 7, dt);
-    this.aloft = ease(this.aloft, this.grounded ? 0 : 1, 12, dt);
-    // swinging: hang from the bar along the line; in free flight lean gently into the motion
-    this.swing = ease(this.swing, this.gear.line ? 1 : 0, this.gear.line ? 16 : 7, dt);
-    if (this.gear.line) { this.gear.hang(this.pos, AIM); AIM.y = Math.max(AIM.y, 0.25); AIM.normalize(); } else if (this.grounded) AIM.copy(UP); else AIM.set(this.vel.x * 0.012, 1, this.vel.z * 0.012).normalize();
-    this.lean.lerp(AIM, 1 - Math.exp(-(this.grounded ? 14 : 9) * dt)).normalize();
-    const hang = this.swing, drop = Math.min(1, Math.max(0, (-this.vel.y - 12) / 16)) * (1 - hang), kick = Math.max(-1, Math.min(1, this.vel.y / 13)); // drop: a long fall; kick: legs lead on the way up
-    const air = this.aloft, breathe = Math.sin(this.time * 1.7), rising = Math.max(-1, Math.min(1, this.vel.y / 7));
-    const gait = (joint, ph) => mix(curve(GAIT.walk[joint], ph), curve(GAIT.run[joint], ph), run) * move;
-    const swing = Math.sin(this.phase * 2 * Math.PI);
-
-    ['L', 'R'].forEach((s, i) => {
-      const ph = this.phase + i * 0.5, side = i ? -1 : 1, lead = i ? 0 : 1;
-      const leap = { hip: lead ? mix(58, 40, -rising) : mix(-14, 12, -rising), knee: lead ? 78 : mix(28, 44, -rising), ankle: -24 };
-      let hip = mix(gait('hip', ph) + this.crouch * 62, leap.hip, air), knee = mix(gait('knee', ph) + this.crouch * 95 + 3, leap.knee, air);
-      const flail = Math.sin(this.time * 7 + i * 2.6) * 9;
-      hip = mix(mix(hip, 24 + side * 14 + flail, drop * air), 24 + kick * 46 + side * 7, hang); knee = mix(mix(knee, 58 - flail, drop * air), 46 - kick * 30 + side * 9, hang);
-      b['thigh' + s].rotation.set(-hip * RAD, 0, side * -0.045);
-      b['shin' + s].rotation.set(knee * RAD, 0, 0);
-      const toe = gait('ankle', ph);
-      b['foot' + s].rotation.set(-mix(toe + this.crouch * 30, leap.ankle, air) * RAD, 0, 0);
-      b['toe' + s].rotation.x = -Math.max(0, -toe - 6) * RAD * 1.1 * (1 - air);
-      const back = swing * side, reach = mix(back * mix(20, 34, run) * move + run * 14, mix(-10, -46, rising * 0.5 + 0.5), air) * RAD; // arms oppose the legs
-      const wide = mix(mix(mix(0.1 + run * 0.06, mix(1.15, 0.5, rising * 0.5 + 0.5), air), 1.25 + flail * 0.012, drop * air), 0.17, hang);
-      b['arm' + s].rotation.set(mix(mix(reach, -0.5 + flail * 0.02, drop * air), -2.95, hang), 0, side * -(this.armOut - wide));
-      const bend = mix(-6 + run * (84 - back * 12) + breathe, 32, air) * (1 - hang) * RAD + hang * 0.1;
-      b['forearm' + s].quaternion.setFromAxisAngle(this.elbow[i], bend);
-      b['clavicle' + s].rotation.set(0, back * 0.12 * move, side * (breathe * 0.008 + run * 0.03 + hang * 0.3));
-    });
-    const bob = Math.cos(this.phase * 4 * Math.PI + 0.9) * mix(0.014, 0.042, run) * move;
-    b.hips.position.y = this.rest.hips.y - 0.012 * move - run * 0.045 - this.crouch * 0.34 + bob * (1 - air);
-    b.hips.rotation.set(run * 0.1 + this.crouch * 0.25 + air * 0.08, -swing * 0.13 * move, -this.sway * 0.3);
-    b.spine.rotation.set(run * 0.1 + this.crouch * 0.3, swing * 0.1 * move, 0);
-    b.chest.rotation.set(run * 0.06 + breathe * 0.01, swing * 0.16 * move, -this.sway * 0.1);
-    b.neck.rotation.set(-run * 0.12, -swing * 0.07 * move, 0);
-    b.head.rotation.set(-run * 0.12 - air * rising * 0.18 * (1 - hang) - hang * 0.12, -swing * 0.05 * move, this.sway * 0.2);
   }
 }

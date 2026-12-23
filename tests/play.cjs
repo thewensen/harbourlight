@@ -1,4 +1,4 @@
-// Plays the game in headless Chromium: node tests/play.cjs   (needs Playwright; writes screenshots to the folder in argv[2], if given; argv[3] = desktop, traffic, swing, jobs, solid or phone runs just that part)
+// Plays the game in headless Chromium: node tests/play.cjs   (needs Playwright; writes screenshots to the folder in argv[2], if given; argv[3] = desktop, traffic, swing, jobs, solid, moves, sound or phone runs just that part)
 const { chromium, devices } = require('playwright'), fs = require('fs'), http = require('http'), path = require('path');
 const root = path.join(__dirname, '..'), out = process.argv[2], types = { '.js': 'text/javascript', '.html': 'text/html', '.json': 'application/json' };
 let failures = 0;
@@ -15,7 +15,7 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
     return page;
   };
   const only = process.argv[3];
-  for (const [name, run] of [['desktop', desktop], ['traffic', trafficTest], ['swing', swingTest], ['jobs', jobsTest], ['solid', solidTest], ['phone', phoneTest]]) if (!only || only === name) await run();
+  for (const [name, run] of [['desktop', desktop], ['traffic', trafficTest], ['swing', swingTest], ['jobs', jobsTest], ['solid', solidTest], ['moves', movesTest], ['sound', soundTest], ['phone', phoneTest]]) if (!only || only === name) await run();
   await browser.close(); server.close(); process.exit(failures ? 1 : 0);
 
   async function desktop() {
@@ -176,6 +176,50 @@ R.climb = []; for (const [x, z, yaw] of [[-56, -120, 3.1], [-205, 420, 0], [60, 
   });
   check('the winch climbs Sydney Tower to its deck', r.climb[0] && r.climb[1] >= 266, JSON.stringify(r.climb)); check('you can travel to the deck', r.deck[0] && r.deck[1] === 268, JSON.stringify(r.deck)); check('roofs of every kind hold you up', r.drops.every((d) => d[1] && d[2] < 3), JSON.stringify(r.drops));
   check('you can swing out from under an awning', r.under > 8, r.under.toFixed(1)); check('awnings hold you up', r.awning > 3, r.awning.toFixed(1)); check('no page errors', !page.errors.length, page.errors.join('\n')); await page.close();
+  }
+
+  async function movesTest() {
+  const page = await open({ viewport: { width: 480, height: 270 } }); await page.evaluate(() => { window.requestAnimationFrame = () => 0; });
+  const r = await page.evaluate(() => {
+    const { hero: h, world: w, input: I, step, put, follow, data } = game, R = {}, heard = []; I.enabled = true; const on = h.on; h.on = (n, k) => { heard.push(n); on(n, k); };
+    const start = (x, z, keys, yaw = Math.PI) => { put(x, z, 0, yaw); I.keys = new Set(); for (let i = 0; i < 20; i++) step(1 / 60); follow.yaw = yaw; I.keys = new Set(keys); heard.length = 0; }, go = (n, yaw = Math.PI) => { let bad = 0; for (let i = 0; i < n; i++) { follow.yaw = yaw; step(1 / 60); if (w.isSolid(h.pos.x, h.pos.z, h.pos.y + 0.9)) bad++; } return bad; };
+    const X = -107, wall = (z0, z1, t) => { const y = w.height(X, z0); w.addPrism([[X - 4, z0, X + 4, z0, X + 4, z1, X - 4, z1]], y - 1, y + t); return y + t; };
+    wall(589.7, 590, 1.1); start(X, 598, ['KeyW', 'ShiftLeft']); R.vault = [go(90), heard.includes('vault'), h.pos.z < 588, h.grounded];
+    const top = wall(560, 566, 1.2); start(X, 573, ['KeyW', 'ShiftLeft']); R.step = [go(62), heard.includes('step up'), Math.abs(h.pos.y - top) < 0.1];
+    const ledge = wall(536, 544, 3.6); start(X, 547, ['KeyW', 'ShiftLeft', 'Space']); I.presses.add('Space'); R.ledge = [go(70), heard.includes('ledge'), Math.abs(h.pos.y - ledge) < 0.1];
+    // a parapet at the edge of a roof stops a runner
+    const roof = wall(500, 520, 12); w.addPrism([[X - 4, 500, X + 4, 500, X + 4, 500.3, X - 4, 500.3]], roof - 0.5, roof + 0.9); h.place(X, roof, 512, Math.PI); h.grounded = true; follow.yaw = Math.PI; I.keys = new Set(['KeyW', 'ShiftLeft']); R.edge = [go(150), h.pos.y - roof];
+    put(X, 620, 0, Math.PI); h.pos.y += 12; h.vel.set(0, -14, -12); h.grounded = false; heard.length = 0; const far = follow.dist; go(100); R.roll = [heard.includes('roll'), Math.hypot(h.vel.x, h.vel.z) > 8, h.roll === null];
+    // the camera draws back on a fast swing, and the body never jumps between frames
+    start(X, 480, ['KeyW', 'ShiftLeft']); R.back = 0; R.jerk = 0; let last = null; for (let i = 0; i < 500; i++) { const l = h.gear.line; follow.yaw = Math.PI; if (h.grounded) I.touch.swing = false; if (!I.touch.swing && (h.grounded || h.vel.y < -3)) { I.presses.add('Swing'); I.touch.swing = true; } else if (l && h.vel.y > 5 && (h.pos.x - l.pivot.x) * Math.sin(h.heading) + (h.pos.z - l.pivot.z) * Math.cos(h.heading) > l.length * 0.45) I.touch.swing = false; step(1 / 60); R.back = Math.max(R.back, follow.dist); const q = h.bones.thighL.rotation.x; if (last !== null) R.jerk = Math.max(R.jerk, Math.abs(q - last)); last = q; } I.touch.swing = false; I.keys.clear();
+    // every upper storey in the map rests on something
+    const boxes = data.buildings.map((b) => { const p = b.r[0]; let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); z0 = Math.min(z0, p[i + 1]); z1 = Math.max(z1, p[i + 1]); } return [x0, z0, x1, z1]; });
+    R.float = data.buildings.filter((b, i) => b.b > 0 && !data.buildings.some((o, j) => j !== i && o.b < b.b && o.t >= b.b - 1.5 && boxes[j][0] < boxes[i][2] && boxes[j][2] > boxes[i][0] && boxes[j][1] < boxes[i][3] && boxes[j][3] > boxes[i][1])).map((b) => [b.n, b.r[0][0] / 10, b.r[0][1] / 10, b.b]);
+    return R;
+  });
+  check('vaults a low wall on the run', !r.vault[0] && r.vault[1] && r.vault[2] && r.vault[3], JSON.stringify(r.vault)); check('steps up onto a block', !r.step[0] && r.step[1] && r.step[2], JSON.stringify(r.step)); check('pulls up onto a ledge', !r.ledge[0] && r.ledge[1] && r.ledge[2], JSON.stringify(r.ledge));
+  check('never vaults off a roof', !r.edge[0] && Math.abs(r.edge[1]) < 0.1, JSON.stringify(r.edge)); check('rolls out of a fast landing', r.roll.every(Boolean), JSON.stringify(r.roll)); check('camera draws back on a swing', r.back > 6.5, r.back.toFixed(1)); check('joints move smoothly', r.jerk < 0.5, r.jerk.toFixed(2)); check('no building part floats', !r.float.length, JSON.stringify(r.float));
+  check('no page errors', !page.errors.length, page.errors.join('\n')); await page.close();
+  }
+
+  async function soundTest() {
+  const page = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+  check('silent before the first tap', await page.evaluate(() => !game.sound.ctx)); await page.tap('#play');
+  check('sound starts from the tap', await page.waitForFunction(() => game.sound.ctx?.state === 'running' && game.sound.ctx.currentTime > 0.1, null, { timeout: 20000 }).then(() => true, () => false)); await page.evaluate(() => { window.requestAnimationFrame = () => 0; });
+  await page.tap('#sound', { force: true, noWaitAfter: true }); check('sound panel opens', await page.isVisible('#mixer')); if (out) await page.screenshot({ path: `${out}/mixer.jpg` });
+  await page.evaluate(() => { const m = document.getElementById('music'); m.value = 0; m.dispatchEvent(new Event('input')); }); await page.dispatchEvent('#mute', 'click'); await page.waitForTimeout(300);
+  check('mute silences everything and is remembered', await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('harbourlight.sound')); return game.sound.ctx.state === 'suspended' && s.muted && s.music === 0 && s.effects > 0; }));
+  await page.dispatchEvent('#mute', 'click'); check('unmute brings it back', await page.waitForFunction(() => game.sound.ctx.state === 'running', null, { timeout: 5000 }).then(() => true, () => false)); await page.dispatchEvent('#mixed', 'click'); check('panel closes', !(await page.isVisible('#mixer')));
+  await page.evaluate(() => { clearInterval(game.sound.timer); game.sound.ctx.close(); }); await page.evaluate(fs.readFileSync(path.join(__dirname, 'record.js'), 'utf8'));
+  const r = await page.evaluate(async () => {
+    const { hero: h, input: I, follow, put, traffic, sound: s } = game, level = ([l], a, b) => { let q = 0; for (let i = a * 32000; i < b * 32000; i++) q += l[i] * l[i]; return 10 * Math.log10(q / ((b - a) * 32000) + 1e-9); }, peak = (c) => c.reduce((m, d) => { for (const v of d) m = Math.max(m, Math.abs(v)); return m; }, 0); I.enabled = true; s.volume('music', 0.5);
+    const fx = await record(12, (i) => { if (i === 0) put(-107, 600, 0, 3.09); follow.yaw = 3.09; I.keys = new Set(i < 60 ? [] : ['KeyW', 'ShiftLeft']); if (i < 150) return; const l = h.gear.line; if (h.grounded) I.touch.swing = false; if (!I.touch.swing && (h.grounded || h.vel.y < -3)) { I.presses.add('Swing'); I.touch.swing = true; } else if (l && h.vel.y > 5 && (h.pos.x - l.pivot.x) * Math.sin(h.heading) + (h.pos.z - l.pivot.z) * Math.cos(h.heading) > l.length * 0.45) I.touch.swing = false; }, { music: false }); I.touch.swing = false; I.keys.clear();
+    const T = traffic.trams[0], tram = await record(5, (i) => { if (i === 0) { T.s = T.stops[1] + 30; T.v = 8; T.wait = 0; const [x, z] = T.path.point(T.s - 20); put(x + 6, z); } }, { music: false });
+    const tune = await record(8, () => {}, { effects: false }); const t = performance.now(), ctx = new OfflineAudioContext(2, 32000, 32000); s.build(ctx); for (let i = 0; i < 600; i++) s.update(1 / 60, h, traffic, 0); const cost = (performance.now() - t) / 600; s.ctx = null;
+    return { stand: level(fx, 1, 2), swing: level(fx, 6, 12), tram: level(tram, 1, 4), tune: level(tune, 1, 8), peak: Math.max(peak(fx), peak(tram), peak(tune)), cost };
+  });
+  check('swinging is louder than standing still', r.swing > r.stand + 4, JSON.stringify(r)); check('trams and music can be heard, and nothing clips', r.tram > -38 && r.tune > -40 && r.peak > 0.05 && r.peak < 0.99); console.log('     sound cost', r.cost.toFixed(3), 'ms a step');
+  check('no page errors', !page.errors.length, page.errors.join('\n')); await page.close();
   }
 
   async function phoneTest() {

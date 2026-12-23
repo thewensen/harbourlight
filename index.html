@@ -35,6 +35,19 @@ button:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
 #fps { font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; }
 #time { background: var(--glass); border-radius: 6px; padding: 6px 12px; font-size: 14px; margin-top: 8px; }
 #jobs { background: var(--lamp); color: #1d1307; font-weight: 650; border-radius: 6px; padding: 6px 12px; font-size: 14px; margin: 8px 0 0 6px; }
+#sound { background: var(--glass); border-radius: 6px; padding: 6px 12px; font-size: 14px; margin: 8px 0 0 6px; }
+#sound.off { text-decoration: line-through; color: var(--dim); }
+#mixer { position: fixed; inset: 0; display: flex; overflow: auto; background: #0b1721d9; padding: 20px; }
+#mixer section { width: min(380px, 100%); margin: auto; display: grid; gap: 14px; }
+#mixer h2 { margin: 0; font-size: 28px; line-height: 1.1; }
+#mixer p { margin: 0; font-size: 14px; color: var(--dim); }
+#mixer label { display: grid; gap: 2px; font-weight: 650; }
+#mixer label span { display: flex; justify-content: space-between; }
+#mixer output { font-weight: 400; color: var(--dim); font-variant-numeric: tabular-nums; }
+#mixer input { width: 100%; height: 40px; margin: 0; accent-color: var(--lamp); touch-action: none; }
+#mixer button { min-height: 48px; border-radius: 8px; padding: 10px 14px; background: #f4f1ea1f; font-weight: 650; }
+#mute[aria-pressed=true] { background: #f4f1ea; color: #10202c; }
+#mixer #mixed { background: var(--lamp); color: #1d1307; }
 #job { position: fixed; left: max(20px, env(safe-area-inset-left)); top: max(16px, env(safe-area-inset-top)); text-shadow: 0 1px 4px #000c; line-height: 1.25; }
 #left { font-size: 44px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
 #left.low { color: #ff9a7a; }
@@ -84,14 +97,15 @@ button:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
   .playing #swing { display: block; position: fixed; right: calc(100px + max(28px, env(safe-area-inset-right))); bottom: calc(24px + env(safe-area-inset-bottom)); width: 84px; height: 84px; border-radius: 50%; background: var(--glass); border: 2px solid #ffc266a6; font-weight: 650; user-select: none; -webkit-user-select: none; touch-action: none; }
   #jump.held, #swing.held { background: #f4f1ea4d; }
   #minimap { width: 104px; height: 104px; }
-  #time, #jobs { position: absolute; right: 116px; top: 0; margin: 0; padding: 10px 14px; }
+  #time, #jobs, #sound { position: absolute; right: 116px; top: 0; margin: 0; padding: 10px 14px; }
   #jobs { top: 50px; }
+  #sound { top: 100px; }
   #left { font-size: 36px; }
   #say { bottom: 16px; max-width: min(calc(100vw - 420px), 460px); }
   #say b { font-size: 18px; }
   #say span { font-size: 14px; }
 }
-@media (pointer: fine) { .keys.touch { display: none; } }
+@media (pointer: fine) { .keys.touch, #mixer .touch { display: none; } }
 @media (max-width: 600px) { #say { bottom: 190px; max-width: 80vw; } }
 @media (max-width: 700px) { #map { flex-direction: column; } #map .sheet { min-height: 0; } #map nav { width: auto; max-height: 40%; } .places { display: grid; grid-template-columns: 1fr 1fr; } }
 </style>
@@ -99,18 +113,24 @@ button:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
 <body>
 <canvas id="view" tabindex="-1"></canvas>
 <div class="hud">
-  <div id="corner"><canvas id="minimap" width="300" height="300" title="Open the map"></canvas><div id="street"></div><div id="fps"></div><button id="time" title="Change the time of day">Sunset</button><button id="jobs" title="Courier jobs">Jobs</button></div>
+  <div id="corner"><canvas id="minimap" width="300" height="300" title="Open the map"></canvas><div id="street"></div><div id="fps"></div><button id="time" title="Change the time of day">Sunset</button><button id="jobs" title="Courier jobs">Jobs</button><button id="sound" title="Sound and music">Sound</button></div>
   <div id="job" hidden><div id="left"></div><div id="load"></div><div id="count"></div></div>
   <div id="goal" hidden><svg viewBox="0 0 30 30" aria-hidden="true"><path d="M15 3 26 25 15 19 4 25Z" fill="currentColor" stroke="#10202c" stroke-width="1.5"/></svg><span></span></div>
   <div id="say" role="status" hidden></div>
   <div id="stick"><div id="knob"></div></div><button id="jump">Jump</button><button id="swing">Swing</button>
 </div>
 <div id="map" hidden><div class="sheet"><canvas></canvas></div><nav><button id="close">Back to the game</button><h2>Go to</h2><div class="places"></div></nav></div>
-<div id="board" hidden><section><h2></h2><p></p><div class="jobs"></div><footer><button data-do="close">Back to the city</button><button data-do="drop">Drop this job</button><button data-do="sound">Sound on</button></footer></section></div>
+<div id="board" hidden><section><h2></h2><p></p><div class="jobs"></div><footer><button data-do="close">Back to the city</button><button data-do="drop">Drop this job</button></footer></section></div>
+<div id="mixer" hidden><section role="dialog" aria-labelledby="mixing"><h2 id="mixing">Sound</h2>
+  <button id="mute" aria-pressed="false">Mute everything</button>
+  <label><span>Music <output></output></span><input type="range" id="music" min="0" max="100" step="5"></label>
+  <label><span>Effects <output></output></span><input type="range" id="effects" min="0" max="100" step="5"></label>
+  <p class="touch">No sound on an iPhone? Check the silent switch and the volume buttons.</p>
+  <button id="mixed">Back to the city</button></section></div>
 <main id="title">
   <h1>Harbourlight</h1>
   <p>Swing across the Sydney CBD, built from the real street map, and deliver parcels against the clock.</p>
-  <div class="keys mouse"><span><b>WASD</b> move</span><span><b>Shift</b> run</span><span><b>Space</b> jump</span><span><b>Hold Space in the air, or the mouse button,</b> to swing. Let go on the way up</span><span><b>Mouse</b> look</span><span><b>Mouse button + Space</b> winch up</span><span><b>J</b> courier jobs</span><span><b>M</b> map</span><span><b>T</b> time of day</span><span><b>R</b> unstick</span></div>
+  <div class="keys mouse"><span><b>WASD</b> move</span><span><b>Shift</b> run</span><span><b>Space</b> jump</span><span><b>Hold Space in the air, or the mouse button,</b> to swing. Let go on the way up</span><span><b>Mouse</b> look</span><span><b>Mouse button + Space</b> winch up</span><span><b>J</b> courier jobs</span><span><b>M</b> map</span><span><b>T</b> time of day</span><span><b>N</b> mute</span><span><b>R</b> unstick</span></div>
   <div class="keys touch"><span><b>Left thumb</b> move, push further to run</span><span><b>Right thumb</b> look</span><span><b>Hold Swing</b> to grapple, let go on the way up</span><span><b>Slide up from Swing</b> to winch up</span><span><b>Jobs</b> for courier runs</span><span><b>Tap the small map</b> to travel</span></div>
   <div id="stage" role="status">Loading</div>
   <button id="play" hidden>Play</button>

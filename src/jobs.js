@@ -33,9 +33,9 @@ function hoop(colour, radius) {
 }
 
 export class Jobs {
-  /** ui: { go(x, z, heading) to move the hero, time(name) to set the time of day and return the old one, pause(open) when a sheet covers the game }. */
+  /** ui: { go(x, z, heading) to move the hero, time(name) to set the time of day and return the old one, pause(open) when a sheet covers the game, chime(...notes) to play a little tune }. */
   constructor(world, scene, hero, ui) {
-    this.world = world; this.hero = hero; this.ui = ui; this.job = null; this.stage = 'idle'; this.at = 0; this.time = 0; this.points = 0; this.end = null; this.wait = 0; this.armed = true; this.dusk = null; this.spin = 0; this.sound = true; this.audio = null;
+    this.world = world; this.hero = hero; this.ui = ui; this.job = null; this.stage = 'idle'; this.at = 0; this.time = 0; this.points = 0; this.end = null; this.wait = 0; this.armed = true; this.dusk = null; this.spin = 0;
     this.best = {}; try { this.best = JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { /* storage is off: bests last until the page closes */ }
     const place = ([x, z, y = 0]) => ({ x, z, y: world.floorAt(x, z, y ? world.height(x, z) + y : world.height(x, z) + 0.3) });
     this.jobs = JOBS.map((j) => ({ ...j, from: place(this.kerb(...j.from)), stops: [...j.via.map((p) => ({ ...place(p), pass: true })), place(j.to)] }));
@@ -44,7 +44,7 @@ export class Jobs {
     this.carried = new THREE.Mesh(box(1), card); this.carried.position.set(0, 0.2, -0.19); this.carried.castShadow = true; this.carried.frustumCulled = false; this.carried.visible = false; hero.bones.spine.add(this.carried);
     this.pass = beacon(AMBER, 1.8, 60); this.then = beacon(AMBER, 0.7, 60); this.door = beacon(MINT, 1.8, 60); this.ring = hoop(AMBER, 6); this.pad = hoop(MINT, PAD);
     scene.add(this.pass, this.then, this.door, this.ring, this.pad);
-    $('board').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b?.dataset.job) this.begin(this.jobs.find((j) => j.id === b.dataset.job)); else if (b?.dataset.do === 'drop') { this.drop(); this.close(); } else if (b?.dataset.do === 'sound') { this.sound = !this.sound; b.textContent = this.sound ? 'Sound on' : 'Sound off'; } else if (b) this.close(); });
+    $('board').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b?.dataset.job) this.begin(this.jobs.find((j) => j.id === b.dataset.job)); else if (b?.dataset.do === 'drop') { this.drop(); this.close(); } else if (b) this.close(); });
   }
 
   /** The nearest clear spot on a footpath, away from traffic. */
@@ -63,7 +63,7 @@ export class Jobs {
     this.drop(); this.job = job; this.stage = 'fetch'; this.armed = true; this.wait = 0; const a = job.from, b = job.stops[0], h = Math.atan2(b.x - a.x, b.z - a.z);
     const [x, z] = this.kerb(a.x - Math.sin(h) * 9, a.z - Math.cos(h) * 9); this.ui.go(x, z, Math.atan2(a.x - x, a.z - z)); this.close(); this.say('Grab the parcel', 'The clock starts when you do');
   }
-  collect(job) { this.job = job; this.stage = 'run'; this.at = 0; this.time = 0; this.points = 0; this.carried.visible = true; if (job.time === 'night') this.dusk = this.ui.time('night'); this.say(`For ${job.who}`, job.stops.at(-1).y > this.world.height(job.stops.at(-1).x, job.stops.at(-1).z) + 3 ? 'Land on the green pad on the roof' : 'Land on the green pad'); this.chime(392, 523); }
+  collect(job) { this.job = job; this.stage = 'run'; this.at = 0; this.time = 0; this.points = 0; this.carried.visible = true; if (job.time === 'night') this.dusk = this.ui.time('night'); this.say(`For ${job.who}`, job.stops.at(-1).y > this.world.height(job.stops.at(-1).x, job.stops.at(-1).z) + 3 ? 'Land on the green pad on the roof' : 'Land on the green pad'); this.ui.chime(392, 523); }
   drop() { this.job = null; this.stage = 'idle'; this.carried.visible = false; this.wait = 1; this.armed = false; if (this.dusk) this.ui.time(this.dusk); this.dusk = null; }
 
   update(dt) {
@@ -75,7 +75,7 @@ export class Jobs {
     if (this.stage === 'idle' || this.stage === 'fetch') { if (this.wait === 0 && this.armed) for (const j of this.stage === 'fetch' ? [this.job] : this.jobs) if (near(j.from, GRAB) && Math.abs(pos.y - j.from.y) < 3) return this.collect(j); return; }
     this.time += dt; const g = this.goal, limit = this.job.par[2];
     if (g.pass ? near(g, PASS) : grounded && near(g, PAD) && Math.abs(pos.y - g.y) < 1.5) {
-      if (g.pass) { this.points += grounded ? 100 : 150; this.at++; this.chime(523, 659); this.say(grounded ? '+100' : '+150 in the air', ''); } else return this.finish(true);
+      if (g.pass) { this.points += grounded ? 100 : 150; this.at++; this.ui.chime(523, 659); this.say(grounded ? '+100' : '+150 in the air', ''); } else return this.finish(true);
     } else if (this.time >= limit) this.finish(false);
   }
 
@@ -83,18 +83,11 @@ export class Jobs {
     const j = this.job, time = this.time, n = done ? (time <= j.par[0] ? 3 : time <= j.par[1] ? 2 : 1) : 0, score = done ? this.points + 500 + Math.round((j.par[2] - time) * 10) : 0, old = this.best[j.id];
     this.end = { job: j, done, time, stamps: n, score, old, record: done && !(old?.time <= time) };
     if (done) { this.best[j.id] = { time: Math.min(time, old?.time ?? Infinity), score: Math.max(score, old?.score ?? 0), stamps: Math.max(n, old?.stamps ?? 0) }; try { localStorage.setItem(KEY, JSON.stringify(this.best)); } catch { /* storage is off */ } }
-    this.drop(); this.stage = 'over'; this.wait = 1; if (done) this.chime(523, 659, 784, 1047); else this.chime(330, 247);
+    this.drop(); this.stage = 'over'; this.wait = 1; if (done) this.ui.chime(523, 659, 784, 1047); else this.ui.chime(330, 247);
     this.say(done ? 'Delivered' : 'Too late', '');
   }
 
   say(big, small) { $('say').hidden = false; $('say').replaceChildren(make('b', '', big), make('span', '', small)); this.said = 2.6; }
-
-  chime(...notes) {
-    if (!this.sound || !this.audio) return;
-    const t = this.audio.currentTime; notes.forEach((f, i) => { const o = this.audio.createOscillator(), g = this.audio.createGain(), s = t + i * 0.1; o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(0.12, s + 0.01); g.gain.exponentialRampToValueAtTime(0.001, s + 0.35); o.connect(g).connect(this.audio.destination); o.start(s); o.stop(s + 0.4); });
-  }
-  /** Browsers only allow sound after a click, so call this from one. */
-  unmute() { try { this.audio ??= new (window.AudioContext ?? window.webkitAudioContext)(); this.audio.resume?.(); } catch { /* no sound here */ } }
 
   /** The job sheet: every run with its best, or how the last one went. */
   sheet() {

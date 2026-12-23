@@ -17,6 +17,7 @@ import { Traffic } from './traffic.js';
 import { People } from './people.js';
 import { CityMap, PLACES } from './map.js';
 import { Jobs } from './jobs.js';
+import { Sound } from './sound.js';
 
 const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('view'), antialias: true, powerPreference: 'high-performance' });
 renderer.toneMapping = THREE.CustomToneMapping;
@@ -44,10 +45,12 @@ sky.set('golden', renderer);
 const TIMES = ['golden', 'day', 'night'];
 const input = new Input($('view'), { stick: $('stick'), knob: $('knob'), jump: $('jump'), swing: $('swing') });
 const follow = new Follow(camera, world), quality = new Quality(renderer), map = new CityMap(data, $('minimap'), $('map'), travel);
+const sound = new Sound(world, data); hero.on = (what, k) => sound.hero(what, k, hero.pos);
 const jobs = new Jobs(world, scene, hero, {
   go: (x, z, heading) => { put(x, z, 0, heading); if (matchMedia('(pointer: fine)').matches) input.capture(); },
   time: (name) => { const old = sky.name; if (name !== old) setTime(name); return old; },
-  pause: (open) => { input.enabled = playing && !open; input.release(); if (open) document.exitPointerLock?.(); else if (matchMedia('(pointer: fine)').matches) input.capture(); },
+  chime: (...notes) => sound.chime(...notes),
+  pause: (open) => { sound.pause(open); input.enabled = playing && !open; input.release(); if (open) document.exitPointerLock?.(); else if (matchMedia('(pointer: fine)').matches) input.capture(); },
 });
 let playing = false, last = 0, tick = 0;
 
@@ -57,11 +60,22 @@ function put(x, z, y = 0, heading = 3.03) {
 }
 function travel([, x, z, y]) { jobs.drop(); put(x, z, y); showMap(false); if (matchMedia('(pointer: fine)').matches) input.capture(); }
 function showMap(open) {
-  $('map').hidden = !open; input.enabled = playing && !open; input.release();
+  $('map').hidden = !open; sound.pause(open); input.enabled = playing && !open; input.release();
   if (open) { document.exitPointerLock?.(); map.drawBig(hero.pos, hero.heading, jobs); }
 }
 function setTime(name) { sky.set(name, renderer); $('time').textContent = { golden: 'Sunset', day: 'Midday', night: 'Night' }[name]; }
 const nextTime = () => setTime(TIMES[(TIMES.indexOf(sky.name) + 1) % 3]);
+
+/** The sound panel: mute, music and effects. */
+function mixer(open) {
+  $('mixer').hidden = !open; sound.pause(false); input.enabled = playing && !open; input.release(); showSound();
+  if (open) { document.exitPointerLock?.(); $('mute').focus(); } else if (matchMedia('(pointer: fine)').matches) input.capture();
+}
+function showSound() {
+  $('sound').classList.toggle('off', sound.muted); $('mute').setAttribute('aria-pressed', sound.muted); $('mute').textContent = sound.muted ? 'Muted. Tap to unmute' : 'Mute everything';
+  for (const n of ['music', 'effects']) { const v = Math.round(sound[n] * 100); $(n).value = v; $(n).previousElementSibling.querySelector('output').textContent = v ? `${v}%` : 'Off'; }
+}
+function mute() { sound.mute(); showSound(); }
 
 /** Advance the game by dt seconds; drawing is separate so tests can run it without a screen. */
 function step(dt) {
@@ -69,6 +83,7 @@ function step(dt) {
   if (i.presses.has('KeyM')) showMap(true);
   if (i.presses.has('KeyT')) nextTime();
   if (i.presses.has('KeyJ')) jobs.sheet();
+  if (i.presses.has('KeyN')) { mute(); jobs.say(sound.muted ? 'Muted' : 'Sound on', ''); }
   if (i.presses.has('KeyR')) put(hero.safe.x, hero.safe.z);
   const s = Math.sin(follow.yaw), c = Math.cos(follow.yaw);
   hero.update(dt, new THREE.Vector3(s * i.y - c * i.x, 0, c * i.y + s * i.x), i.run, i.jump, i.presses.has('Space'), { held: i.swing, pressed: i.presses.has('Swing'), yaw: follow.yaw, up: i.up });
@@ -76,7 +91,7 @@ function step(dt) {
   const view = { x: s, z: c };
   traffic.update(dt, hero.pos, view); people.update(dt, hero.pos, view); hero.sync();
   follow.update(dt, hero, i.look);
-  env.uTime.value += dt; jobs.update(dt);
+  env.uTime.value += dt; jobs.update(dt); sound.update(dt, hero, traffic, follow.yaw, { night: sky.name === 'night', job: jobs.stage === 'run' });
 }
 
 function draw() {
@@ -93,7 +108,7 @@ function loop(now) {
   if (!playing) return;
   requestAnimationFrame(loop);
   const real = (now - last) / 1000; last = now;
-  if (!$('map').hidden || jobs.open) return;
+  if (!$('map').hidden || jobs.open || !$('mixer').hidden) return;
   let left = Math.min(0.1, Math.max(0.001, real)); // small steps keep collisions solid when frames are slow
   step(Math.min(left, 1 / 30)); left -= 1 / 30;
   while (left > 0.002) { step(Math.min(left, 1 / 30)); left -= 1 / 30; }
@@ -103,14 +118,16 @@ function loop(now) {
 function play() {
   document.body.classList.add('playing'); playing = input.enabled = true; last = performance.now();
   if (matchMedia('(pointer: fine)').matches) input.capture();
-  jobs.unmute(); $('view').focus(); requestAnimationFrame(loop);
+  sound.start(); showSound(); $('view').focus(); requestAnimationFrame(loop);
 }
 $('play').addEventListener('click', play);
 $('time').addEventListener('click', nextTime);
 $('minimap').addEventListener('click', () => showMap(true));
 $('jobs').addEventListener('click', () => jobs.sheet());
+$('sound').addEventListener('click', () => mixer(true)); $('mixed').addEventListener('click', () => mixer(false)); $('mute').addEventListener('click', mute);
+for (const n of ['music', 'effects']) $(n).addEventListener('input', () => { if (sound.muted) sound.mute(false); sound.volume(n, $(n).value / 100); showSound(); if (n === 'effects') sound.hero('land', 0.5, hero.pos); });
 $('close').addEventListener('click', () => showMap(false));
-addEventListener('keydown', (e) => { if (!$('map').hidden && (e.code === 'KeyM' || e.code === 'Escape')) { e.stopImmediatePropagation(); showMap(false); } if (jobs.open && (e.code === 'KeyJ' || e.code === 'Escape')) { e.stopImmediatePropagation(); jobs.close(); } }, true);
+addEventListener('keydown', (e) => { if (!$('mixer').hidden && e.code === 'Escape') { e.stopImmediatePropagation(); mixer(false); } if (!$('map').hidden && (e.code === 'KeyM' || e.code === 'Escape')) { e.stopImmediatePropagation(); showMap(false); } if (jobs.open && (e.code === 'KeyJ' || e.code === 'Escape')) { e.stopImmediatePropagation(); jobs.close(); } }, true);
 addEventListener('resize', () => { quality.apply(camera); if (!playing) draw(); });
 
 put(56, -28); setTime('golden'); quality.apply(camera); follow.pitch = 0.02; follow.update(0.1, hero, { x: 0, y: 0 }); hero.update(0.016, new THREE.Vector3(), false, false, false);
@@ -136,4 +153,4 @@ window.shot = (o) => {
   renderer.render(scene, camera);
   return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, hero: hero.pos.toArray(), url: renderer.domElement.toDataURL('image/jpeg', 0.92) };
 };
-window.game = { scene, traffic, people, world, hero, input, follow, step, draw, put, map, quality, data, PLACES, jobs, travel }; window.ready = true;
+window.game = { scene, traffic, people, world, hero, input, follow, step, draw, put, map, quality, data, PLACES, jobs, travel, sound }; window.ready = true;

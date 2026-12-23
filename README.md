@@ -2,11 +2,15 @@
 
 A browser game set in a real-world Sydney CBD, where you walk, run and swing between buildings as an ordinary guy in a hoodie. Work in progress.
 
-Controls: WASD or arrows to move, Shift to run, Space to jump, hold Space again in the air (or hold the mouse button or E) to swing and let go on the way up, mouse to look, M for the map and travel, T for the time of day, R if stuck. On touch, hold the Swing button. Gamepads work too: right trigger swings.
+Controls: WASD or arrows to move, Shift to run, Space to jump, hold Space again in the air (or hold the mouse button or E) to swing and let go on the way up, mouse to look, M for the map and travel, T for the time of day, N to mute, R if stuck. On touch, hold the Swing button. Gamepads work too: right trigger swings.
 
 Swinging uses an original gadget: a back-worn winch with a handlebar, a steel cable and a claw that clamps onto real building walls (`src/grapple.js`). Hold the mouse button and Space, or slide up from the Swing button, to winch up the line and over the edge of a roof.
 
 Courier runs: press J or Jobs. Collect a parcel, pass the amber beacons, and land on the green pad before the clock runs out. Up to three stamps a run; best times are kept in the browser. Runs are plain data at the top of `src/jobs.js`; `tests/pilot.js` flies each one to prove it can be finished.
+
+Moving: running into anything between knee and chest height vaults or steps onto it, a ledge just in reach is pulled up onto (`src/moves.js`), and a fast landing on the run turns into a roll. Poses are in `src/pose.js`.
+
+Sound: everything is made in code when the game runs, with no recordings. `src/sound.js` has the effects and `src/music.js` the original music, written as note data. The Sound button has mute and separate music and effects volumes; N also mutes.
 
 Run it with any static server, for example `python3 -m http.server`, then open the page. There is no build step.
 
@@ -17,7 +21,7 @@ Run it with any static server, for example `python3 -m http.server`, then open t
 - `tools/build_people.py <same two folders> assets/people.json`: the passers-by.
 
 ## Tests
-`node tests/play.cjs [screenshot folder] [desktop|traffic|swing|jobs|solid|phone]` plays the game in headless Chromium.
+`node tests/play.cjs [screenshot folder] [desktop|traffic|swing|jobs|solid|moves|sound|phone]` plays the game in headless Chromium.
 
 ## Credits
 - Map data © OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright), via Overture Maps Foundation. Some heights are estimated.
@@ -25,5 +29,6 @@ Run it with any static server, for example `python3 -m http.server`, then open t
 - Facts about George Street, Martin Place, Pitt Street Mall and Circular Quay (materials, tree types, layout, building sizes) come from written sources: City of Sydney design documents (George Street, Martin Place Urban Design Study), Tony Caro Architecture's notes on Pitt Street Mall, Grimshaw's notes on the light-rail stops, the NSW heritage register and Wikipedia. The wharf roofs and some facade details are approximations. Public artworks are left out. Light rail: grooved rails with a ground-level power strip north of Bathurst Street and overhead wires south of it, as on the real line. Sydney Tower follows published dimensions (309 m, 6.7 m shaft, 56 cables). `tests/audit.js` compares what is drawn with what can be stood on across the whole map. No photos or street-level imagery were copied or traced.
 - Hero body, jeans, shoes and hair: MakeHuman, CC0. The hoodie is original. Passers-by: MakeHuman, CC0. Vehicles are original.
 - Textures: Poly Haven (granite, sandstone, concrete, reflection photo) and ambientCG (asphalt), all CC0.
+- Sound effects and music: original, made in code.
 - Three.js, MIT.
 - Shop names are invented.
