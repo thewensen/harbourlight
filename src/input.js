@@ -15,6 +15,8 @@ export class Input {
     addEventListener('blur', () => this.release());
     document.addEventListener('visibilitychange', () => this.release());
 
+    for (const n of ['gesturestart', 'dblclick', 'contextmenu']) document.addEventListener(n, (e) => e.preventDefault()); // no pinch zoom or long-press menus on phones
+
     const drags = new Map(); // pointer id -> what it is doing
     view.addEventListener('pointerdown', (e) => {
       if (!this.enabled) return;

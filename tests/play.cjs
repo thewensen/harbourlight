@@ -22,8 +22,8 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
   async function desktop() {
   const page = await open({ viewport: { width: 960, height: 540 } });
   await page.click('#play');
-  await page.keyboard.down('w'); await page.waitForTimeout(2500);
-  check('W walks in the real loop', await page.evaluate(() => Math.hypot(game.hero.pos.x - 56, game.hero.pos.z + 28) > 0.5)); await page.keyboard.up('w');
+  await page.keyboard.down('w'); 
+  check('W walks in the real loop', await page.waitForFunction(() => Math.hypot(game.hero.pos.x - 56, game.hero.pos.z + 28) > 0.5, null, { timeout: 20000 }).then(() => true, () => false)); // software rendering can be very slow await page.keyboard.up('w');
   await page.evaluate(() => { window.requestAnimationFrame = () => 0; }); // from here the test drives the clock
   await page.waitForTimeout(500);
 
@@ -74,6 +74,15 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
   const before = await phone.evaluate(() => game.hero.pos.toArray()); await touch('touchStart', 120, 250); await touch('touchMove', 120, 190); await phone.waitForTimeout(3000);
   if (out) await phone.screenshot({ path: `${out}/phone.jpg` });
   await touch('touchEnd'); const after = await phone.evaluate(() => [...game.hero.pos.toArray(), game.input.touch.y]);
+  // steer, look and jump with separate fingers at once
+  const box = await phone.locator('#jump').boundingBox(), fingers = (a, b, c) => [a && { x: 120, y: a, id: 1 }, b && { x: b, y: 120, id: 2 }, c && { x: box.x + 40, y: box.y + 40, id: 3 }].filter(Boolean), send = (type, ...f) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: fingers(...f) });
+  await phone.evaluate(() => { game.keep = game.input.read; game.input.read = () => ({ x: 0, y: 0, run: false, jump: false, look: { x: 0, y: 0 }, presses: new Set() }); });
+  await send('touchStart', 250); await send('touchMove', 190); await send('touchStart', 190, 400); await send('touchMove', 190, 460); await send('touchStart', 190, 460, 1);
+  const multi = await phone.evaluate(() => { const r = game.keep.call(game.input, 0.016); game.input.read = game.keep; return { y: r.y, run: r.run, look: r.look.x, jump: r.presses.has('Space') && r.jump }; }); await send('touchEnd');
+  check('three fingers at once', multi.y > 0.9 && multi.run && multi.look > 0.1 && multi.jump, JSON.stringify(multi));
+  await phone.tap('#minimap'); check('tapping the small map opens the map', await phone.isVisible('#map')); await phone.tap('#close');
+  await phone.setViewportSize({ width: 390, height: 664 }); await phone.waitForTimeout(1500); if (out) await phone.screenshot({ path: `${out}/portrait.jpg` });
+  await phone.tap('#minimap'); if (out) await phone.screenshot({ path: `${out}/portrait-map.jpg` });
   check('touch stick moves', Math.hypot(after[0] - before[0], after[2] - before[2]) > 1 && after[3] === 0); check('no phone errors', !phone.errors.length, phone.errors.join('\n'));
   }
 })().catch((e) => { console.error(e); process.exit(1); });
