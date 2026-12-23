@@ -377,6 +377,118 @@ def street_lamps(ground, free):
     return lamps
 
 
+def street_kit(ground, segs, infra, road, free, solid, rail):
+    """What stands and is painted on the streets: crossings, signals at the kerb, street name signs at the corners and bus stops."""
+    ways = [(l, c, n) for l, c, n in ground if c in DRIVE and l.length > 3]
+    tree = STRtree([l for l, _, _ in ways])
+    one_way = {n for n in {s["name"] for s in segs if s["name"]} if (own := [s for s in segs if s["name"] == n and s["class"] in DRIVE]) and all(
+        any(r["access_type"] == "denied" and (r["when"] or {}).get("heading") == "backward" for r in s["access_restrictions"] or []) for s in own)}
+    shapely.prepare(road)
+
+    def across(p, reach=3.5):
+        """The street under a point: where its centre line passes, which way it runs, and the two kerbs."""
+        near = [int(i) for i in tree.query(p.buffer(reach))]
+        if not near:
+            return None
+        l, c, n = ways[min(near, key=lambda i: ways[i][0].distance(p))]
+        if l.distance(p) > reach:
+            return None
+        d = min(max(l.project(p), 0.6), l.length - 0.6)
+        a, b, m = l.interpolate(d - 0.5), l.interpolate(d + 0.5), l.interpolate(d)
+        tx, tz = b.x - a.x, b.y - a.y
+        k = math.hypot(tx, tz)
+        tx, tz = tx / k, tz / k
+        cut = LineString([(m.x + tz * 17, m.y - tx * 17), (m.x - tz * 17, m.y + tx * 17)]).intersection(road)  # from the left kerb to the right one
+        part = next((g for g in getattr(cut, "geoms", [cut]) if g.geom_type == "LineString" and g.distance(m) < 0.3), None)
+        if not part or not 3.5 < part.length < 27:
+            return None
+        return part.coords[0], part.coords[-1], (tx, tz), n, c
+
+    crossings, signals, taken = [], [], []
+    for r in infra:
+        tags = dict(r["source_tags"] or [])
+        kind = tags.get("crossing")
+        striped = tags.get("crossing:markings") in ("zebra", "ladder:skewed") or kind == "zebra"
+        if r["class"] != "crossing" or r["g"].geom_type != "Point" or not (striped or kind in ("traffic_signals", "uncontrolled", "marked")) or not AREA.contains(r["g"]) or r["g"].distance(rail) < 2:
+            continue
+        s = across(r["g"])
+        if not s or any(math.dist(r["g"].coords[0], q) < 5 for q in taken):
+            continue
+        taken.append(r["g"].coords[0])
+        (ax, az), (bx, bz), (tx, tz), name, _ = s
+        lit = kind == "traffic_signals" and not striped
+        crossings.append([dm(ax), dm(az), dm(bx), dm(bz), 0 if lit else 1, int(name in one_way)])
+        if lit:
+            for (x, z), side in (((ax, az), 1), ((bx, bz), -1)):  # each faces the traffic that keeps to its side
+                q = Point(x + tz * side * 0.7 + tx * side * 2.6, z - tx * side * 0.7 + tz * side * 2.6)
+                if not free(q):
+                    q = Point(x + tz * side * 0.7, z - tx * side * 0.7)
+                if free(q):
+                    face = -side if name not in one_way else -1
+                    signals.append([dm(q.x), dm(q.y), round(math.degrees(math.atan2(tx * face, tz * face)))])
+
+    skip = ("Expressway", "Highway", "ramp", "Distributor", "Tunnel", "Cycleway", "Station", "Walk")
+    named = defaultdict(list)
+    for l, c, n in ground:
+        if n and c != "service" and not any(k in n for k in skip):
+            named[n].append(l)
+    named = {n: unary_union(ls) for n, ls in named.items()}
+    names, signs, order = [], [], sorted(named)
+
+    def bearing(line, p):
+        d = line.project(p) if line.geom_type == "LineString" else None
+        part = line if d is not None else min(line.geoms, key=lambda g: g.distance(p))
+        d = part.project(p)
+        a, b = part.interpolate(max(0, d - 6)), part.interpolate(min(part.length, d + 6))
+        k = math.dist((a.x, a.y), (b.x, b.y)) or 1
+        return (b.x - a.x) / k, (b.y - a.y) / k
+
+    for i, n in enumerate(order):
+        for m in order[i + 1:]:
+            meet = named[n].intersection(named[m].buffer(0.5))
+            if meet.is_empty or not AREA.contains(meet.centroid):
+                continue
+            spots = []
+            for g in getattr(meet, "geoms", [meet]):
+                if all(g.distance(q) > 25 for q in spots):
+                    spots.append(g.centroid)
+            for p in spots:
+                u, v = bearing(named[n], p), bearing(named[m], p)
+                if abs(u[0] * v[1] - u[1] * v[0]) < 0.35:
+                    continue  # one street running on as another
+                put = 0
+                for su, sv in ((1, 1), (-1, -1), (1, -1), (-1, 1)):
+                    dx, dz = su * u[0] + sv * v[0], su * u[1] + sv * v[1]
+                    k = math.hypot(dx, dz)
+                    q = next((q for d in range(5, 24) if free(q := Point(p.x + dx / k * d, p.y + dz / k * d)) and q.distance(road) > 0.5 and q.distance(solid) > 0.7), None)
+                    if q and put < 2 and all(math.dist(q.coords[0], (o[0] / 10, o[1] / 10)) > 3 for o in signs):
+                        for w in (n, m):
+                            if w not in names:
+                                names.append(w)
+                        signs.append([dm(q.x), dm(q.y), names.index(n), round(math.degrees(math.atan2(u[0], u[1]))), names.index(m), round(math.degrees(math.atan2(v[0], v[1])))])
+                        put += 1
+
+    buses = []
+    for r in infra:
+        if r["class"] != "bus_stop" or r["g"].geom_type != "Point" or not AREA.contains(r["g"]):
+            continue
+        s = across(r["g"], 14)
+        if not s:
+            continue
+        a, b, (tx, tz), _, _ = s
+        side = 1 if math.dist(r["g"].coords[0], a) < math.dist(r["g"].coords[0], b) else -1
+        x, z = a if side == 1 else b
+        ox, oz = tz * side, -tx * side  # away from the road
+        q = Point(x + ox * 0.7, z + oz * 0.7)
+        if not free(q) or any(math.dist(q.coords[0], (o[0] / 10, o[1] / 10)) < 8 for o in buses):
+            continue
+        roof = Point(x + ox * 2.6 - tx * side * 4, z + oz * 2.6 - tz * side * 4)
+        room = roof.buffer(3).distance(solid) > 0.6 and free(roof) and roof.distance(road) > 1.8
+        buses.append([dm(q.x), dm(q.y), round(math.degrees(math.atan2(-ox, -oz))), (r["name"] or "").split(",")[0], int(room)])
+    print("crossings", len(crossings), "signals", len(signals), "signs", len(signs), "names", len(names), "buses", len(buses))
+    return {"crossings": crossings, "signals": signals, "names": names, "signs": signs, "buses": buses}
+
+
 def shop_awnings(blds, solid, road, plaza):
     """Awnings along ground-floor edges that face a street: [ax,az,bx,bz,outward x,outward z]."""
     street = unary_union([road, plaza]).buffer(6)
@@ -565,6 +677,14 @@ def main(cache, out):
                     taken.append(p)
                     zelkovas.append([dm(p.x), dm(p.y)])
 
+    kit = street_kit(ground, segs, infra, road, free, solid, rail)
+    for x, z, a, _, room in kit["buses"]:  # a shelter beside each stop, where the footpath is wide enough
+        a = math.radians(a)
+        cx, cz = x - 19 * math.sin(a) - 38 * math.cos(a), z - 19 * math.cos(a) + 38 * math.sin(a)
+        if room and all(math.dist((cx, cz), o[:2]) > 90 for o in shelters):
+            shelters.append([round(cx), round(cz), 42, 15, round((math.degrees(a) + 90) % 180, 1)])
+    stripes = unary_union([LineString([(a / 10, b / 10), (c / 10, d / 10)]).buffer(6.5, cap_style="flat") for a, b, c, d, *_ in kit["crossings"]])
+    lanes = [flat(g.coords) for l in lanes for r in [LineString([(x / 10, z / 10) for x, z in zip(l[::2], l[1::2])]).difference(stripes)] for g in getattr(r, "geoms", [r]) if g.geom_type == "LineString" and g.length > 12]
     parts = [p for p in load(cache, "part")]
     hall, minster = marks["Queen Victoria Building"], marks["St Andrews Cathedral"]
     spot = lambda p: [dm(p["g"].centroid.x), dm(p["g"].centroid.y)]
@@ -581,7 +701,7 @@ def main(cache, out):
         "road": cells(road), "kerb": cells(kerb), "plaza": cells(plaza), "grass": cells(grass),
         "lanes": lanes, "streets": streets, "routes": [r for ls in by_name.values() for r in joined(ls, 140)],
         "trams": joined(rails, 60), "trees": trees, "zelkovas": zelkovas, "stops": stops, "bronze": bronze, "shelters": shelters, "granite": cells(granite), "bed": cells(bed), "martin": cells(martin), "mall": cells(mall_floor), "wharves": wharves, "pontoons": [rings(p) for p in polys(pontoons)], "seawall": seawall, "viaduct": viaduct, "lamps": street_lamps(ground, free),
-        "benches": points(infra, "bench"), "bins": points(infra, "waste_basket"), "signals": points(infra, "traffic_signals", True),
+        "benches": points(infra, "bench"), "bins": points(infra, "waste_basket"), **kit,
         "awnings": shop_awnings(blds, solid, road, unary_union([plaza, mall_floor, martin])), "far": skyline(cache),
         "farLand": [rings(p) for p in polys(farland)], "farPark": [rings(p) for p in polys(farpark.intersection(farland).simplify(5))],
         "marks": {"opera": [rings(p)[0] for p in polys(opera)], "tower": [dm(tower.x), dm(tower.y)],

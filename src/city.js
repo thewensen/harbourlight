@@ -154,11 +154,30 @@ function addGround(data, world, scene) {
       carry = Math.max(0, s - d);
     }
   }
+  for (const [x0, z0, x1, z1, zebra, single] of data.crossings) { // from the left kerb to the right one, seen by traffic running along t
+    const ax = x0 / 10, az = z0 / 10, d = Math.hypot(x1 / 10 - ax, z1 / 10 - az), ux = (x1 / 10 - ax) / d, uz = (z1 / 10 - az) / d, tx = uz, tz = -ux, bar = (s0, s1, t0, t1) => { const P = (s, t) => [ax + ux * s + tx * t, road, az + uz * s + tz * t]; paint.quad(P(s0, t0), P(s1, t0), P(s1, t1), P(s0, t1), [0, 1, 0]); };
+    if (zebra) for (let s = 0.35; s + 0.5 < d; s += 1.2) bar(s, s + 0.6, -1.8, 1.8);
+    else for (const t of [-1.75, 1.6]) bar(0.15, d - 0.15, t, t + 0.15);
+    const stop = zebra ? 2.7 : 2.9; if (single) bar(0.2, d - 0.2, -stop - 0.35, -stop); else if (d > 6) { bar(0.2, d / 2 - 0.1, -stop - 0.35, -stop); bar(d / 2 + 0.1, d - 0.2, stop, stop + 0.35); }
+  }
   mesh(drape(paint, { tol: 0.015 }), lit(new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -20 })), scene, { order: -1 });
 
   const water = new THREE.Mesh(new THREE.PlaneGeometry(14000, 14000).rotateX(-Math.PI / 2), waterMaterial());
   water.position.y = -1.6; water.renderOrder = 12;
   scene.add(water);
+}
+
+const CREAM = ['#d8c9ab', '#cbb48f', '#e0d6c2', '#c7b08a'];
+
+/** The mouldings of Sydney's stone and brick buildings: a cornice under the parapet, and a string course above the shops. Shallow enough that the hero climbs past them. */
+function trim(s, ring, b, street, top, seed, x, z) {
+  const r = wound(ring, false), stone = b.s === 3 ? CREAM[Math.floor(seed * 4)] : b.c ?? TINTS[2][Math.floor(rand(x, z) * 5)], drop = b.t > 14 ? 1.5 : 0.75, bands = [[top - drop, 0.27, 0.5]]; if (b.t > 12) bands.push([street + 4.55, 0.15, 0.32]); if (b.t > 24) bands.push([top - drop - 4.3, 0.14, 0.3]);
+  s.color(stone, 0.98); bands.push([top - 0.16, 0.07, 0.17]);
+  for (let i = 0; i < r.length; i += 2) {
+    const ax = r[i], az = r[i + 1], bx = r[(i + 2) % r.length], bz = r[(i + 3) % r.length], d = Math.hypot(bx - ax, bz - az); if (d < 2.5) continue;
+    const n = [(bz - az) / d, 0, -(bx - ax) / d], ux = (bx - ax) / d, uz = (bz - az) / d;
+    for (const [y, out, tall] of bands) { const P = (e, o, h) => [ax + ux * (e ? d + o * 0.98 : -o * 0.98) + n[0] * o, h, az + uz * (e ? d + o * 0.98 : -o * 0.98) + n[2] * o], I = (p) => [p[0] + p[2], p[1], 9, seed], q = (A, B, C, D, m) => s.quad(A, B, C, D, m, [A, B, C, D].map(I)); q(P(0, 0.02, y - out * 0.6), P(1, 0.02, y - out * 0.6), P(1, out, y), P(0, out, y), [n[0] * 0.6, -0.8, n[2] * 0.6]); q(P(0, out, y), P(1, out, y), P(1, out, y + tall), P(0, out, y + tall), n); q(P(0, 0, y + tall), P(1, 0, y + tall), P(1, out, y + tall), P(0, out, y + tall), [0, 1, 0]); }
+  }
 }
 
 function addBuildings(data, world, scene) {
@@ -178,15 +197,17 @@ function addBuildings(data, world, scene) {
     if (!chunks.has(id)) chunks.set(id, new Shape(4));
     const s = chunks.get(id).color(tints[Math.floor(seed * tints.length)], 0.88 + rand(x, z, 2) * 0.24), above = hi + 4.5;
     if (b.h && buildTower(s, world, b, outer, base, raised ? mean : hi, seed)) continue;
+    const dressed = b.s > 1 && b.s < 5 && !raised && b.t > 7 && b.t < 60, parapet = dressed ? (b.t > 14 ? 1.5 : 0.75) : 0;
     rings.forEach((ring, k) => {
       const r = wound(ring, k > 0);
       let run = 0;
       for (let i = 0; i < r.length; i += 2) {
         const ax = r[i], az = r[i + 1], bx = r[(i + 2) % r.length], bz = r[(i + 3) % r.length], d = Math.hypot(bx - ax, bz - az);
         if (d < 0.05) continue;
-        const n = [(bz - az) / d, 0, -(bx - ax) / d], wall = (t0, t1, y0, y1, zero, plain) => { // zero: where this stretch counts its storeys from
+        const n = [(bz - az) / d, 0, -(bx - ax) / d], wall = (t0, t1, y0, y1, zero, plain) => {
+          if (parapet && y1 > top - parapet + 0.01 && y0 < top - parapet) { wall(t0, t1, y0, top - parapet, zero, plain); y0 = top - parapet; } // zero: where this stretch counts its storeys from
           if (y1 - y0 < 0.02) return;
-          const P = (t, y) => [ax + (bx - ax) * t, y, az + (bz - az) * t], I = (t, y) => [run + d * t, y - zero, b.s + (plain ? 0.25 : 0), seed];
+          const bare = parapet && y0 >= top - parapet - 0.01, P = (t, y) => [ax + (bx - ax) * t, y, az + (bz - az) * t], I = (t, y) => [run + d * t, y - zero, bare ? 9 : b.s + (plain ? 0.25 : 0), seed];
           s.quad(P(t0, y0), P(t1, y0), P(t1, y1), P(t0, y1), n, [I(t0, y0), I(t1, y0), I(t1, y1), I(t0, y1)]);
         };
         if (raised) wall(0, 1, base, top, mean, true);
@@ -199,6 +220,7 @@ function addBuildings(data, world, scene) {
         run += d;
       }
     });
+    if (dressed) trim(s, rings[0], b, hi, top, seed, x, z);
     s.color(b.s === 3 ? '#8a5f4c' : '#8b8a86', 0.8 + seed * 0.35);
     s.flat(rings, top, [x, z, 9, seed]);
     const area = Math.abs(ringArea(rings[0]));

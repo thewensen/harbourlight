@@ -34,6 +34,7 @@ const tube = (s, x, y0, z, r0, y1, r1, hex, n = 12) => {
   }
 };
 
+const FRONT = ['#3d4043', '#c2a57e', '#26282a', '#e3ded2', '#2f4a3f', '#6e4a35', '#8f8b86', '#b89a72', '#4a2b2a']; // painted timber, stone, tile and steel between the shop windows
 const TILE = 200, DETAIL = 260;
 
 /** Shop awnings for one tile of the city: a detailed set, and a plain one for the distance. */
@@ -72,7 +73,7 @@ function awnings(list, mats, scene, world) {
     for (let u = 0.12; u < d; u += 4.6) { // columns between shopfronts stand proud of the glass
       const p = at(u, 0.08, 0), turn = Math.atan2(n[0], n[2]);
       const g = Math.min(level, height(p[0], p[2])) - 0.1;
-      s.color('#3d4043').box(p[0], g, p[2], 0.42, y - 0.1 - g, 0.2, turn).color('#1f2123').box(p[0], g, p[2], 0.48, level + 0.32 - g, 0.26, turn);
+      s.color(FRONT[Math.floor(rand(ax, az, 3) * FRONT.length)]).box(p[0], g, p[2], 0.42, y - 0.1 - g, 0.2, turn).color('#1f2123').box(p[0], g, p[2], 0.48, level + 0.32 - g, 0.26, turn);
     }
   }
   const g = new THREE.BufferGeometry();
@@ -80,6 +81,37 @@ function awnings(list, mats, scene, world) {
   const board = new THREE.Mesh(g, mats.sign);
   board.receiveShadow = true; scene.add(board);
   return { detail: [mesh(s, mats.solid, scene, { cast: true }), mesh(lightsShape, mats.glow, scene, { receive: false }), board], plain: mesh(plain, mats.solid, scene) };
+}
+
+const SHORT = { Street: 'St', Road: 'Rd', Place: 'Pl', Lane: 'Ln', Crescent: 'Cres', Avenue: 'Ave', Parkway: 'Pkwy', Square: 'Sq' };
+
+/** Street name signs on every corner and flags at the bus stops, with the real names, in tiles so that far ones can be hidden. */
+function wayfinding(data) {
+  const names = [...data.names.map((n) => n.replace(/(\w+)$/, (w) => SHORT[w] ?? w)), ...new Set(data.buses.map((b) => b[3]).filter(Boolean))], cols = 4, rows = Math.ceil(names.length / cols), c = document.createElement('canvas'); c.width = 2048; c.height = rows * 48;
+  const g = c.getContext('2d'); g.fillStyle = '#15191c'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#f4f3ee'; g.textBaseline = 'middle'; g.textAlign = 'center'; const wide = names.map((n, i) => { g.font = '600 34px Arial, sans-serif'; const w = Math.min(490, g.measureText(n).width); g.fillText(n, (i % cols) * 512 + 256, Math.floor(i / cols) * 48 + 25, 490); return w; });
+  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8; const board = lit(new THREE.MeshLambertMaterial({ map, emissiveMap: map, emissive: '#ffffff', emissiveIntensity: 0.12 })), metal = lit(new THREE.MeshLambertMaterial({ vertexColors: true }));
+  const tiles = new Map(), at = (x, z) => { const id = Math.floor(x / 150) + ',' + Math.floor(z / 150); return tiles.get(id) ?? tiles.set(id, { s: new Shape(), p: [], n: [], uv: [] }).get(id); };
+  const blade = (t, x, y, z, a, name, h, shift) => { // both faces read left to right
+    const w = (wide[name] / 48 + 0.35) * h, ux = Math.sin(a), uz = Math.cos(a), cx = x + ux * shift * (w / 2 + 0.05), cz = z + uz * shift * (w / 2 + 0.05), u0 = ((name % cols) * 512 + 256 - (w / h) * 24) / 2048, u1 = u0 + ((w / h) * 48) / 2048, v1 = 1 - Math.floor(name / cols) / rows, v0 = v1 - 1 / rows;
+    for (const k of [1, -1]) { const P = (i, j) => [cx + ux * i * k * (w / 2) + uz * -k * 0.012, y + (j * h) / 2, cz + uz * i * k * (w / 2) + ux * k * 0.012]; for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) { t.p.push(...P(i, j)); t.n.push(-uz * k, 0, ux * k); t.uv.push(i < 0 ? u0 : u1, j < 0 ? v0 : v1); } }
+  };
+  for (const [X, Z, m, a, n, b] of data.signs) { const x = X / 10, z = Z / 10, y = height(x, z), t = at(x, z), rad = Math.PI / 180; tube(t.s, x, y, z, 0.04, y + 3.05, 0.035, '#30363a', 8); blade(t, x, y + 2.9, z, a * rad, m, 0.27, 1); blade(t, x, y + 2.6, z, b * rad, n, 0.27, 1); }
+  for (const [X, Z, deg, name] of data.buses) { const x = X / 10, z = Z / 10, y = height(x, z), t = at(x, z), a = (deg * Math.PI) / 180, f = [Math.sin(a), Math.cos(a)], P = (u, v, o) => [x - f[0] * u + f[1] * o, y + v, z - f[1] * u - f[0] * o]; tube(t.s, x, y, z, 0.04, y + 2.9, 0.04, '#8d9396', 8);
+    for (const o of [0.02, -0.02]) { const q = (hex, u0, u1, v0, v1, k = 1) => t.s.color(hex).quad(P(u0, v0, o * k), P(u1, v0, o * k), P(u1, v1, o * k), P(u0, v1, o * k), [f[1] * Math.sign(o), 0, -f[0] * Math.sign(o)]); q('#1b6fb3', 0.05, 0.57, 2.24, 2.86); q('#f5f6f4', 0.15, 0.47, 2.42, 2.76, 1.4); q('#1b6fb3', 0.18, 0.44, 2.56, 2.7, 1.8); q('#1b6fb3', 0.2, 0.25, 2.45, 2.5, 1.8); q('#1b6fb3', 0.37, 0.42, 2.45, 2.5, 1.8); }
+    const i = names.indexOf(name, data.names.length); if (name && i > 0) blade(t, x, y + 2.14, z, a + Math.PI, i, 0.13, 1); }
+  return [...tiles.values()].flatMap((t) => { const e = new THREE.BufferGeometry(); for (const [k, v, n] of [['position', t.p, 3], ['normal', t.n, 3], ['uv', t.uv, 2]]) e.setAttribute(k, new THREE.Float32BufferAttribute(v, n)); return [new THREE.Mesh(e, board), new THREE.Mesh(t.s.geometry(), metal)].map((o) => { o.geometry.computeBoundingSphere(); o.boundingSphere = o.geometry.boundingSphere; o.userData = { reach: 190, from: 0 }; o.receiveShadow = true; return o; }); });
+}
+
+/** White ibises, Sydney's bin raiders, picking about near the bins and benches in the parks. */
+function ibises(data, scene, mat) {
+  const s = new Shape(), ball = (x, y, z, rx, ry, rz, hex, tilt = 0) => { s.color(hex); const N = 10, M = 7, P = (i, j) => { const a = (i / N) * 6.2832, b = (j / M - 0.5) * 3.1416, u = Math.cos(b) * Math.cos(a), v = Math.sin(b), w = Math.cos(b) * Math.sin(a), c = Math.cos(tilt), d = Math.sin(tilt), Y = v * ry, Z = w * rz; return { p: [x + u * rx, y + Y * c - Z * d, z + Y * d + Z * c], n: [u, v * c - w * d, v * d + w * c] }; };
+    for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) { const q = [P(i, j), P(i + 1, j), P(i + 1, j + 1), P(i, j + 1)]; for (const t of [[0, 2, 1], [0, 3, 2]]) for (const k of t) { s.p.push(...q[k].p); s.n.push(...q[k].n); s.c.push(...s.rgb); } } };
+  const limb = (pts, r, hex) => { s.color(hex); for (let k = 0; k + 1 < pts.length; k++) { const a = pts[k], b = pts[k + 1], ra = r[k], rb = r[k + 1]; for (let i = 0; i < 6; i++) { const t0 = (i / 6) * 6.2832, t1 = ((i + 1) / 6) * 6.2832, up = Math.abs(b[1] - a[1]) > Math.abs(b[2] - a[2]), R = (p, t, q) => (up ? [p[0] + Math.cos(t) * q, p[1], p[2] + Math.sin(t) * q] : [p[0] + Math.cos(t) * q, p[1] + Math.sin(t) * q, p[2]]), m = (t0 + t1) / 2; s.quad(R(a, t0, ra), R(a, t1, ra), R(b, t1, rb), R(b, t0, rb), up ? [Math.cos(m), 0, Math.sin(m)] : [Math.cos(m), Math.sin(m), 0]); } } };
+  ball(0, 0.42, 0, 0.1, 0.105, 0.21, '#e4e0d4', 0.18); ball(0, 0.4, -0.2, 0.05, 0.05, 0.09, '#191a1c', 0.3); limb([[0, 0.47, 0.15], [0, 0.56, 0.25], [0, 0.63, 0.27]], [0.045, 0.026, 0.024], '#1c1c1e'); ball(0, 0.65, 0.29, 0.032, 0.034, 0.045, '#1c1c1e'); limb([[0, 0.65, 0.32], [0, 0.61, 0.42], [0, 0.53, 0.485]], [0.015, 0.011, 0.005], '#1c1c1e');
+  for (const x of [-0.045, 0.045]) { limb([[x, 0.36, 0], [x, 0.2, -0.03], [x, 0.01, 0]], [0.02, 0.011, 0.011], '#4a3b38'); limb([[x, 0.012, -0.03], [x, 0.012, 0.08]], [0.012, 0.007], '#4a3b38'); }
+  const parks = data.grass.map((r) => r[0]), near = (x, z) => parks.some((r) => { for (let i = 0; i < r.length; i += 2) if (Math.abs(r[i] - x) < 120 && Math.abs(r[i + 1] - z) < 120) return true; return false; }), spots = [];
+  for (const [list, odds] of [[data.bins, 0.75], [data.benches, 0.14]]) for (const [x, z] of list) if (rand(x, z, 5) < odds && near(x, z)) for (let k = 0, n = 1 + Math.floor(rand(x, z, 6) * 3); k < n; k++) { const a = rand(x, z, 7 + k) * 6.283, d = 1 + rand(x, z, 11 + k) * 2.4; spots.push({ x: x / 10 + Math.cos(a) * d, z: z / 10 + Math.sin(a) * d, turn: rand(x, z, 15 + k) * 6.283, size: 0.92 + rand(x, z, 19 + k) * 0.2 }); }
+  return scatter(scene, s.geometry(), mat, spots, { reach: 95 });
 }
 
 /** Awnings, lamps, signals and street furniture for the whole city. Returns the instanced pieces and awning tiles for distance culling. */
@@ -114,7 +146,10 @@ export function dressStreets(data, scene, trees, world) {
     sig.color(hex, k); for (let i = 0; i < 14; i++) { const a = (i / 14) * 6.283, b = ((i + 1) / 14) * 6.283; sig.tri([0, y, 0.275], [Math.cos(a) * 0.1, y + Math.sin(a) * 0.1, 0.275], [Math.cos(b) * 0.1, y + Math.sin(b) * 0.1, 0.275], [0, 0, 1]); }
     sig.color('#101214').box(0, y + 0.1, 0.33, 0.24, 0.02, 0.16);
   }
-  out.push(...scatter(scene, sig.geometry(), mat, data.signals.map(([x, z]) => ({ x: x / 10, z: z / 10, turn: Math.round(rand(x, z) * 4) * 1.571 + 0.1 })), { reach: 220 }));
+  out.push(...scatter(scene, sig.geometry(), mat, data.signals.map(([x, z, a]) => ({ x: x / 10, z: z / 10, turn: (a * Math.PI) / 180 })), { reach: 220 }));
+
+  for (const o of wayfinding(data)) { scene.add(o); out.push(o); }
+  out.push(...ibises(data, scene, mat));
 
   // manhole covers, no-stopping lines beside the kerb
   const paint = new Shape(), cover = new Shape().color('#3b3b3c'), covers = [];

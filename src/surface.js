@@ -66,7 +66,15 @@ vec3 room(vec2 p, vec3 r, vec3 size, float seed, bool shop, out float bright) {
   } else {
     vec2 w = t == to.z ? h.xy : h.zy;
     c = paint;
-    if (shop) { // shelves of stock
+    float trade = fract(seed * 13.7);
+    if (shop && trade > .72) { // an office lobby: pale stone, a dark desk and a lift bank
+      vec2 g = w / vec2(1.2, .8); float joint = cover(g.x, .985, .02) * cover(g.y, .98, .02), lift = step(.35, fract(w.x / 2.6)) * step(fract(w.x / 2.6), .8) * step(w.y, 2.3);
+      c = mix(vec3(.74, .75, .76), vec3(.42, .44, .47), step(.86, trade)) * (.7 + .3 * joint); c = mix(c, vec3(.5, .52, .54) * (.8 + .2 * step(.02, abs(fract(w.x / 2.6) - .575))), lift * step(h.z, size.z + .01) * step(size.z - .02, h.z));
+    } else if (shop && trade > .44) { // a cafe: timber below, warm wall and shelves of cups above
+      float board = .75 + .25 * cover(w.x / .14, .93, .1); c = w.y < 1.1 ? vec3(.3, .18, .1) * board : vec3(.62, .5, .38); vec2 g = vec2(w.x / .13, (w.y - 1.5) / .34); float cups = step(1.5, w.y) * step(w.y, 2.5) * cover(g.x, .6, .1) * cover(g.y, .45, .05) * step(.3, hash(floor(g) + seed)); c = mix(c, vec3(.85, .82, .76), cups); c = mix(c, vec3(.12, .09, .07), step(.93, fract(g.y)) * step(1.4, w.y) * step(w.y, 2.55));
+    } else if (shop && trade > .24) { // a clothes shop: plain walls and hanging rails
+      float rail = step(w.y, 1.75) * step(.45, w.y) * step(.12, fract(w.x / 2.4)); vec3 hue = .5 + .5 * cos(6.283 * (floor(w.x / 2.4) * .37 + seed + vec3(0., .1, .2))); c = mix(vec3(.66, .64, .6), mix(vec3(.2), hue, .35) * (.35 + .65 * hash(vec2(floor(w.x / .07), seed))), rail);
+    } else if (shop) { // shelves of stock
       vec2 g = w / vec2(.24, .42), id = floor(g); g.x += hash(vec2(id.y, seed * 9.)); id = floor(g); float item = step(.14, hash(id + 4.)) * cover(g.x, .55 + .4 * hash(id + 2.), .05) * cover(g.y, .55 + .35 * hash(id + 9.), .05);
       float board = 1. - cover(g.y - .02, .95, .04); vec3 hue = .5 + .5 * cos(6.283 * (hash(id + seed * 31.) * .35 + seed + vec3(0., .12, .24)));
       c = mix(paint * .5, mix(vec3(.42), hue, .4) * (.3 + .7 * hash(id + 6.)), item * step(w.y, 2.2)); c = mix(c, vec3(.3, .22, .15), board * step(w.y, 2.25));
@@ -151,7 +159,7 @@ void facade(inout vec3 col, vec3 n, vec3 view, float vis) {
   seen *= street;
   float span = curtain ? 3. : 1., b;
   vec2 rp = vec2(fract(q.x / span) * cell.x * span + v.x / v.z * recess, g.y + .5);
-  float rs = hash(vec2(floor(q.x / span), id.y) + seed * 17.);
+  float rs = hash(vec2(floor(q.x / (shop ? 2. : span)), id.y) + seed * 17.);
   vec3 inside3 = room(shop ? vec2(at.x + v.x / v.z * recess, g.y + .4) : rp, v, vec3(cell.x * span, shop ? 3.7 : cell.y - .3, shop ? 7. : 5.5), rs, shop, b);
   float lights = step(1. - (shop ? .93 : mix(.4, .5, uNight)), rs);
   float level = shop ? mix(.6, 1.25, uNight) : mix(.16, .6, uNight);
