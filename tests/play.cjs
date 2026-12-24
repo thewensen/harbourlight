@@ -1,4 +1,4 @@
-// Plays the game in headless Chromium: node tests/play.cjs   (needs Playwright; writes screenshots to the folder in argv[2], if given; argv[3] = title, desktop, traffic, swing, jobs, story, solid, cliffs, moves, sound, pacing, phone or memory runs just that part)
+// Plays the game in headless Chromium: node tests/play.cjs   (needs Playwright; writes screenshots to the folder in argv[2], if given; argv[3] = title, opening, drones, desktop, traffic, swing, jobs, story, solid, cliffs, moves, sound, pacing, phone or memory runs just that part)
 const { chromium, devices } = require('playwright'), fs = require('fs'), http = require('http'), path = require('path');
 const root = path.join(__dirname, '..'), out = process.argv[2], types = { '.js': 'text/javascript', '.html': 'text/html', '.json': 'application/json' };
 let failures = 0;
@@ -16,7 +16,7 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
     return page;
   };
   const only = process.argv[3];
-  for (const [name, run] of [['title', titleTest], ['desktop', desktop], ['traffic', trafficTest], ['swing', swingTest], ['stunts', stuntsTest], ['surprises', surprisesTest], ['rewards', rewardsTest], ['jobs', jobsTest], ['story', storyTest], ['solid', solidTest], ['cliffs', cliffsTest], ['moves', movesTest], ['sound', soundTest], ['pacing', pacingTest], ['phone', phoneTest], ['memory', memoryTest]]) if (!only || only === name) await run();
+  for (const [name, run] of [['title', titleTest], ['opening', openingTest], ['drones', dronesTest], ['desktop', desktop], ['traffic', trafficTest], ['swing', swingTest], ['stunts', stuntsTest], ['surprises', surprisesTest], ['rewards', rewardsTest], ['jobs', jobsTest], ['story', storyTest], ['solid', solidTest], ['cliffs', cliffsTest], ['moves', movesTest], ['sound', soundTest], ['pacing', pacingTest], ['phone', phoneTest], ['memory', memoryTest]]) if (!only || only === name) await run();
   await browser.close(); server.close(); process.exit(failures ? 1 : 0);
 
   async function titleTest() {
@@ -36,6 +36,51 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
   check('Eddie stands still on the roof, and the camera stays clear', r.on && r.stood > 50 && Math.abs(r.fell) < 0.1 && r.moved < 0.1 && !r.solid && /2 of 5/.test(r.saved), JSON.stringify(r)); check('Play starts in Castlereagh Street', !r.after[0] && r.after[1] < 3 && r.after[2] === 'none', JSON.stringify(r.after));
   check('no errors on the start screen', !errors.length, errors.join('\n'));
   const cut = await c.newPage(); await cut.route('**/data/city.json*', (q) => q.abort()); await cut.goto(url); check('a failed load says so and offers another try', await cut.waitForSelector('#again', { timeout: 20000 }).then(() => true, () => false)); await c.close();
+  }
+
+  // a first visit: the chase, played by someone who does just what it says, then again by someone who does nothing
+  async function openingTest() {
+  for (const idle of [false, true]) {
+    const c = await browser.newContext({ ...devices['iPhone 13'], defaultBrowserType: undefined }), page = await c.newPage(), errors = []; page.on('pageerror', (e) => errors.push(e.stack)); page.on('console', (m) => { if (m.type() === 'error' && !/favicon/.test(m.location().url)) errors.push(m.text()); });
+    await page.goto(url); await page.waitForFunction('window.ready', null, { timeout: 90000 }); await page.evaluate(() => { window.requestAnimationFrame = () => 0; document.getElementById('play').click(); game.draw(); });
+    const r = await page.evaluate((idle) => {
+      const { opening: O, hero: h, input: I, drones: D, world: w, jobs: J, story } = game, R = { on: O.on, up: h.pos.y - w.height(h.pos.x, h.pos.z), beats: [], said: [], inside: 0, drones: 0, near: 0, skip: getComputedStyle(document.getElementById('skip')).display }; let t = 0; const seen = document.getElementById('say'), z0 = h.pos.z;
+      for (; O.on && t < 7200; t++) {
+        const b = O.beat, l = h.gear.line; if (R.beats.at(-1) !== b) R.beats.push(b); const word = seen.hidden ? '' : seen.firstElementChild.textContent; if (word && R.said.at(-1) !== word) R.said.push(word);
+        if (!idle) { if ((b === 1 || b === 5 || (b > 5 && (h.grounded || h.vel.y < -3))) && !l && !I.touch.swing) { I.presses.add('Swing'); I.touch.swing = true; } if (l && (b === 3 || (b > 5 && h.vel.y > 5 && h.gear.age > 0.6))) I.touch.swing = false; if (h.grounded && !l) I.touch.swing = false; }
+        game.step(1 / 60); if (w.isSolid(h.pos.x, h.pos.z, h.pos.y + 0.9)) R.inside++; for (const d of D.flock) if (d.on && w.isSolid(d.pos.x, d.pos.z, d.pos.y)) R.drones++; if (D.hunt && O.beat > 5) R.near = Math.max(R.near, D.hunt.near);
+      }
+      I.release(); return { ...R, time: +(t / 60).toFixed(1), far: Math.round(z0 - h.pos.z), dark: O.dark, how: O.shaken, stage: J.stage };
+    }, idle);
+    check(idle ? 'the opening ends by itself if nobody plays' : 'the opening teaches a swing and runs up George Street', r.on && r.up > 25 && r.dark && r.skip !== 'none' && !r.inside && r.drones < 30 && (idle ? r.time < 101 : r.beats.join() === '0,1,2,3,4,5,6' && r.time > 15 && r.time < 70 && r.far > 250 && r.said[0] === 'Hold Swing' && r.said[1] === 'Let go'), JSON.stringify(r));
+    await page.waitForFunction(() => !game.opening.dark, null, { timeout: 15000 }); const after = await page.evaluate(() => [game.jobs.job?.id, game.story.open, game.drones.flock.some((d) => d.on || d.ray.visible), document.body.className, game.hero.gear.locked, game.jobs.carried.visible, Math.round(Math.hypot(game.hero.pos.x - game.jobs.job.from.x, game.hero.pos.z - game.jobs.job.from.z))]);
+    check('then the story starts at its first chapter', after[0] === 'locker' && after[1] && !after[2] && after[3] === 'playing' && after[4] && !after[5] && after[6] < 8, JSON.stringify(after));
+    if (idle) { await page.reload(); await page.waitForFunction('window.ready', null, { timeout: 90000 }); await page.evaluate(() => { window.requestAnimationFrame = () => 0; document.getElementById('play').click(); }); check('it only plays once', await page.evaluate(() => !game.opening.on && Math.hypot(game.hero.pos.x - 56, game.hero.pos.z + 28) < 3));
+      const again = await page.evaluate(async () => { const { opening: O, story, jobs: J } = game; story.done = 3; J.sheet(); document.querySelector('[data-do=opening]').click(); const on = O.on && !J.open; game.step(1 / 60); document.getElementById('skip').click(); await new Promise((f) => setTimeout(f, 800)); document.getElementById('cut').click(); await new Promise((f) => setTimeout(f, 50)); return [on, O.on, O.dark, J.open, J.stage]; }); check('it can be replayed and skipped later, back to the job sheet', again.join() === 'true,false,false,true,idle', JSON.stringify(again)); }
+    check('no errors in the opening', !errors.length, errors.join('\n').slice(0, 600)); await c.close();
+  }
+  }
+
+  async function dronesTest() {
+  const page = await open({ viewport: { width: 480, height: 270 } }); await page.evaluate(() => { window.requestAnimationFrame = () => 0; });
+  const r = await page.evaluate(() => {
+    const { hero: h, world: w, input: I, step, put, follow, drones: D, story, style, jobs: J, surprises: S } = game, R = { places: [], inside: [] }; I.enabled = true; const go = (n, f) => { for (let i = 0; i < n; i++) { if (f?.(i) === false) return i; step(1 / 60); } return n; }, flock = () => D.flock.filter((d) => d.on);
+    D.rest = 1; go(120); R.early = !!D.hunt; story.done = 2; D.rest = 1; go(120); R.come = [!!D.hunt, flock().length]; D.stop();
+    // they turn up almost anywhere, and never fly through a wall while the hero runs about
+    let seed = 3; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (const p of game.PLACES) { put(p[1], p[2], p[3]); go(20); if (!D.start({ keen: 0 })) { R.places.push(p[0]); continue; } let yaw = rnd() * 6, all = 0, bad = 0; go(900, (i) => { if (i % 60 === 0) { yaw += (rnd() - 0.5) * 2; I.touch.swing = !I.touch.swing; if (I.touch.swing) I.presses.add('Swing'); I.keys = new Set(['KeyW', 'ShiftLeft']); } follow.yaw = yaw; for (const d of flock()) { all++; if (w.isSolid(d.pos.x, d.pos.z, d.pos.y)) bad++; if (!d.pos.toArray().every(Number.isFinite)) bad += 1e6; } }); R.inside.push([p[0], bad, all]); I.release(); D.stop(); }
+    // standing in the open: they close in, then jam the cuffs
+    put(56, -28); I.keys.clear(); go(20); D.start(); let took = 0; const near = []; took = go(1500, () => { if (D.hunt) near.push(D.hunt.near); return !!D.hunt; }) / 60; const wait = h.gear.wait; I.presses.add('Swing'); I.touch.swing = true; go(30); const dead = !h.gear.line; go(150); R.jam = [+took.toFixed(1), Math.round(Math.min(...near)), wait > 2, dead, !!h.gear.line]; I.release(); go(400); R.gone = flock().length;
+    // out of sight for a few seconds, and they are lost; a dive blinds them; a flip shakes the lock
+    put(56, -28); go(20); D.start(); go(120); const t0 = style.total; let hid = 0; h.place(56, h.pos.y, 260); D.flock.forEach((d) => { d.look = 0; }); go(600, () => { if (D.hunt && !D.hunt.seen) hid++; return !!D.hunt; }); R.lost = [!D.hunt, style.total - t0, hid > 60];
+    put(56, -28); go(20); D.start(); go(60); D.hunt.lock = 0.5; h.pos.y += 60; h.grounded = false; h.air = 1; h.vel.set(0, 0, -12); D.heard('trick'); const flip = D.hunt.lock; I.presses.add('Trick'); I.touch.trick = true; go(35); R.dive = [+flip.toFixed(2), D.hunt.seen, D.hunt.blind > 0]; I.release(); D.stop();
+    const a = game.data.awnings.map((v) => v.map((q) => q / 10)).find(([ax, az, bx, bz]) => Math.hypot(ax, az) < 300 && Math.hypot(bx - ax, bz - az) > 12), px = (a[0] + a[2] + a[4]) / 2, pz = (a[1] + a[3] + a[5]) / 2; h.place(px, w.floorAt(px, pz, w.height(px, pz) + 1), pz, 0); R.cover = [D.covered]; put(56, -28); R.cover.push(D.covered);
+    // one thing at a time, and a courier run is left alone
+    put(56, -28); go(20); S.rest = 0.5; D.start(); go(90); R.alone = !S.now; J.begin(J.jobs[1]); go(2); R.run = !D.hunt; D.rest = 0; go(200); R.quiet = !D.hunt; J.drop(); return R;
+  });
+  check('drones come only once Eddie has met Meridian', !r.early && r.come[0] && r.come[1] === 2, JSON.stringify([r.early, r.come])); check('they can find him almost anywhere', r.places.length <= 2, r.places.join()); check('drones stay out of walls', r.inside.every((p) => p[1] < p[2] * 0.02), JSON.stringify(r.inside));
+  check('a long look jams the cuffs for two seconds', r.jam[0] > 5 && r.jam[0] < 20 && r.jam[1] > 4 && r.jam[2] && r.jam[3] && r.jam[4] && !r.gone, JSON.stringify([r.jam, r.gone])); check('staying out of sight loses them and pays', r.lost[0] && r.lost[1] === 300 && r.lost[2], JSON.stringify(r.lost)); check('a flip shakes the lock and a dive blinds them', r.dive[0] < 0.4 && !r.dive[1] && r.dive[2], JSON.stringify(r.dive));
+  check('an awning hides him and the open street does not', r.cover[0] && !r.cover[1], JSON.stringify(r.cover)); check('they come alone, and leave courier runs in peace', r.alone && r.run && r.quiet, JSON.stringify([r.alone, r.run, r.quiet])); check('no page errors', !page.errors.length, page.errors.join('\n')); await page.close();
   }
 
   async function desktop() {
