@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { Shape } from './shape.js';
 import { lit } from './sky.js';
-import { beacon, hoop, clock } from './jobs.js';
+import { beacon, hoop, painted, clock } from './jobs.js';
 
 const KEY = 'harbourlight.helped', RED = '#ff7a5c', MINT = '#8fe3c0', $ = (id) => document.getElementById(id), away = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const pick = (l) => l[Math.floor(Math.random() * l.length)];
@@ -20,7 +20,7 @@ export class Surprises {
   constructor(world, scene, hero, traffic, people, jobs, ui) {
     Object.assign(this, { world, hero, traffic, people, jobs, ui }); this.now = null; this.rest = 22; this.last = ''; this.counts = { thief: 0, tram: 0, rescue: 0 }; try { Object.assign(this.counts, JSON.parse(localStorage.getItem(KEY))); } catch { /* storage is off */ }
     const paint = lit(new THREE.MeshLambertMaterial({ vertexColors: true }), 'parcel'), mesh = (s) => { const m = new THREE.Mesh(s.geometry(), paint); m.castShadow = true; m.visible = false; scene.add(m); return m; };
-    this.light = beacon(RED, 0.8, 50); this.door = beacon(MINT, 1.8, 60); this.pad = hoop(MINT, 6); this.loot = mesh(new Shape().color('#b98a5a').box(0, 0, 0, 0.42, 0.3, 0.32).color('#e9dfca').box(0, -0.002, 0, 0.08, 0.306, 0.326)); this.cradle = mesh(cradle()); this.ropes = [0, 1].map(() => mesh(new Shape().color('#23272a').box(0, 0, 0, 0.045, 1, 0.045)));
+    this.light = beacon(RED, 0.8, 50); this.door = beacon(MINT, 1.8, 60); this.pad = painted(hoop(MINT, 6), MINT, 3.6); this.loot = mesh(new Shape().color('#b98a5a').box(0, 0, 0, 0.42, 0.3, 0.32).color('#e9dfca').box(0, -0.002, 0, 0.08, 0.306, 0.326)); this.cradle = mesh(cradle()); this.ropes = [0, 1].map(() => mesh(new Shape().color('#23272a').box(0, 0, 0, 0.045, 1, 0.045)));
     this.bar = mesh(new Shape().color('#8c9499').box(0, 0, 0, 3.6, 0.12, 0.12)); this.jib = mesh(new Shape().color('#8c9499').box(-1.6, 0, -0.9, 0.12, 0.12, 2.4).box(1.6, 0, -0.9, 0.12, 0.12, 2.4)); scene.add(this.light, this.door, this.pad); jobs.extra = this;
   }
   /** What the pointer and the small map aim at. */

@@ -40,7 +40,7 @@ renderer.toneMapping = THREE.CustomToneMapping;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.25, 7000), world = new World(height, steep);
-const $ = (id) => document.getElementById(id), stage = (t, share, creep = 0.6) => { if (!$('bar')) return; $('stage').firstElementChild.textContent = t; $('bar').style.transition = `transform ${creep}s ease-out`; $('bar').style.transform = `scaleX(${share})`; }, breathe = () => new Promise((r) => setTimeout(r, 30)); // share: how much of the wait is over once this part is done. creep: seconds to get there, for a part that lets nothing else run. A breath lets the screen show it
+const $ = (id) => document.getElementById(id), stage = (t, share, creep = 0.6) => { if (!$('bar')) return; $('stage').firstElementChild.textContent = t; for (const e of [$('bar'), $('bar').firstElementChild]) e.style.transition = `transform ${creep}s ease-out`; $('bar').style.setProperty('--k', share); }, breathe = () => new Promise((r) => setTimeout(r, 30)); // share: how much of the wait is over once this part is done. creep: seconds to get there, for a part that lets nothing else run. A breath lets the screen show it
 stage('Loading the map', 0.08);
 const data = await (await fetch(stamped('./data/city.json'))).json();
 stage('Loading textures', 0.14);

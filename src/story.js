@@ -71,7 +71,7 @@ export class Story {
   talk(lines, then, end = 'Go') { this.end = end; this.lines = lines.slice(); this.then = then; $('talk').hidden = false; this.ui.pause(true); this.next(); $('talk').querySelector('button').focus(); }
   next() {
     const l = this.lines.shift(); if (!l) { $('talk').hidden = true; this.ui.pause(false); const then = this.then; this.then = null; then?.(); return; }
-    const [who, text] = l, b = $('talk').querySelector('b'); b.textContent = who; b.hidden = !who; b.style.color = INK[who.split(',')[0]] ?? ''; $('talk').querySelector('p').textContent = text; $('talk').querySelector('p').classList.toggle('told', !who); $('talk').querySelector('button').textContent = this.lines.length ? 'Next' : this.end;
+    const [who, text] = l, b = $('talk').querySelector('b'); b.textContent = who; b.hidden = !who; b.style.setProperty('--who', INK[who.split(',')[0]] ?? ''); $('talk').querySelector('p').textContent = text; $('talk').querySelector('p').classList.toggle('told', !who); $('talk').querySelector('button').textContent = this.lines.length ? 'Next' : this.end;
   }
 
   async begin(c) {
