@@ -36,7 +36,7 @@ export class Surprises {
   #lost(big, small) { this.stop(); this.jobs.say(big, small); this.ui.chime('E4', 'B3'); }
 
   update(dt) {
-    const { jobs, hero } = this; if (jobs.stage !== 'idle' || hero.gear.locked) { this.stop(); this.rest = Math.max(this.rest, 15); return; }
+    const { jobs, hero } = this; if (jobs.stage !== 'idle' || jobs.story?.busy || hero.gear.locked) { this.stop(); this.rest = Math.max(this.rest, 15); return; }
     const n = this.now; if (!n) { if (!jobs.open && (this.rest -= dt) <= 0) { const kinds = ['thief', 'tram', 'rescue'].filter((k) => k !== this.last); if (!this.begin(pick(kinds)) && !this.begin(kinds[0]) && !this.begin(kinds[1])) this.rest = 8; } return; }
     n.time += dt; n.step(dt); if (this.now === n && away(hero.pos, n.goal) > 420) this.#lost('You left them to it', ''); // travelled away
   }

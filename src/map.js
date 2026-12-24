@@ -61,6 +61,7 @@ export class CityMap {
       const n = Math.min(1, rim / far); this.#dot(g, h + (dx * q - dz * s) * n, h + (dx * s + dz * q) * n, c.width * (goal ? 0.045 : 0.03), goal?.colour ?? (goal && !goal.pass && goal !== jobs.job.from ? '#8fe3c0' : '#ffc266'));
     }
     for (const p of jobs.rewards?.near ?? []) { const dx = (p.x - pos.x) * SCALE * k, dz = (p.z - pos.z) * SCALE * k; if (Math.hypot(dx, dz) < h * 0.95) this.#dot(g, h + dx * q - dz * s, h + dx * s + dz * q, c.width * 0.022, '#f3e2b3'); } // a rivet close by
+    for (const p of jobs.drones?.seen ?? []) { const dx = (p.x - pos.x) * SCALE * k, dz = (p.z - pos.z) * SCALE * k, n = Math.min(1, (h * 0.9) / Math.hypot(dx, dz)); this.#dot(g, h + (dx * q - dz * s) * n, h + (dx * s + dz * q) * n, c.width * 0.03, '#ff5a45'); }
     this.#arrow(g, h, h, yaw - heading, c.width * 0.05);
   }
 

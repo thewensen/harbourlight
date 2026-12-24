@@ -44,7 +44,7 @@ export class Jobs {
     this.carried = new THREE.Mesh(box(1), card); this.carried.position.set(0, 0.2, -0.19); this.carried.castShadow = true; this.carried.frustumCulled = false; this.carried.visible = false; hero.bones.spine.add(this.carried);
     this.pass = beacon(AMBER, 1.8, 60); this.then = beacon(AMBER, 0.7, 60); this.door = beacon(MINT, 1.8, 60); this.ring = hoop(AMBER, 6); this.pad = hoop(MINT, PAD);
     scene.add(this.pass, this.then, this.door, this.ring, this.pad);
-    $('board').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b?.dataset.gear) this.rewards.tap(b.dataset.gear); else if (b?.dataset.do === 'gear') this.rewards.sheet(); else if (b?.dataset.do === 'jobs') this.sheet(); else if (b?.dataset.chapter) this.story.begin(this.story.chapters[b.dataset.chapter]); else if (b?.dataset.job) this.begin(this.jobs.find((j) => j.id === b.dataset.job)); else if (b?.dataset.do === 'drop') { this.drop(); this.close(); } else if (b) this.close(); });
+    $('board').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b?.dataset.gear) this.rewards.tap(b.dataset.gear); else if (b?.dataset.do === 'gear') this.rewards.sheet(); else if (b?.dataset.do === 'jobs') this.sheet(); else if (b?.dataset.do === 'opening') this.story.opening.start(); else if (b?.dataset.chapter) this.story.begin(this.story.chapters[b.dataset.chapter]); else if (b?.dataset.job) this.begin(this.jobs.find((j) => j.id === b.dataset.job)); else if (b?.dataset.do === 'drop') { this.drop(); this.close(); } else if (b) this.close(); });
   }
 
   /** The nearest clear spot on a footpath, away from traffic. */
@@ -54,7 +54,7 @@ export class Jobs {
   }
 
   get open() { return !$('board').hidden || !!this.story?.open; }
-  get goal() { return this.stage === 'fetch' ? this.job.from : this.stage === 'run' ? this.job.stops[this.at] : this.stage === 'idle' ? this.extra?.goal ?? null : null; } // extra: see surprises.js
+  get goal() { return this.stage === 'fetch' ? this.job.from : this.stage === 'run' ? this.job.stops[this.at] : this.stage === 'idle' ? this.story?.opening?.goal ?? this.extra?.goal ?? null : null; } // extra: see surprises.js
   /** Everything still to visit, for the map. */
   get route() { return this.stage === 'fetch' ? [this.job.from, ...this.job.stops] : this.stage === 'run' ? this.job.stops.slice(this.at) : []; }
 
@@ -100,7 +100,7 @@ export class Jobs {
     }));
     if (this.story) { // the next chapter first, then any already played
       const { chapters, done } = this.story, over = done >= chapters.length, tile = (c, i, first) => { const b = make('button', first ? 'job tale' : 'job'); b.dataset.chapter = i; b.append(make('b', '', first ? `Story ${i + 1} of ${chapters.length}: ${c.name}` : c.name), make('span', '', c.note), make('em', '', first ? (i ? 'Carry on' : 'Start here') : 'Played')); return b; };
-      if (!over) list.prepend(tile(chapters[done], done, true)); if (done) { const past = document.createElement('details'), inner = make('div', 'jobs'); past.append(make('summary', '', over ? 'Story finished. Play a chapter again' : 'Play a chapter again'), inner); inner.append(...chapters.slice(0, done).map((c, i) => tile(c, i, false))); list.append(past); }
+      if (!over) list.prepend(tile(chapters[done], done, true)); if (done) { const past = document.createElement('details'), inner = make('div', 'jobs'); past.append(make('summary', '', over ? 'Story finished. Play a chapter again' : 'Play a chapter again'), inner); const chase = make('button', 'job'); chase.dataset.do = 'opening'; chase.append(make('b', '', 'The chase'), make('span', '', 'The opening: sunset, George Street, and two drones behind you.'), make('em', '', 'Played')); inner.append(chase, ...chapters.slice(0, done).map((c, i) => tile(c, i, false))); list.append(past); }
     }
     this.foot('jobs'); this.show();
   }

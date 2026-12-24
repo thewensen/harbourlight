@@ -15,19 +15,19 @@ export const CHAPTERS = [
   { id: 'line', name: 'First line', note: 'Up George Street on the end of a strand.', from: [-392, 1470], via: [[-382, 1400], [-354, 1300], [-337, 1200], [-317, 1100], [-263, 900], [-236, 800]], to: [-304, 690], par: [60, 90, 300],
     hint: ['Swing to Town Hall', 'Jump, then hold Swing. Let go on the way up'],
     before: [['Bev', 'Topside to Eddie. I’ve got a parcel for Town Hall and the trams are stuck.'], ['Eddie', 'I might have a quicker way. Give me a minute to work out which way they point.']],
-    after: [['Bev', 'You’re there already? You only just left.'], ['Eddie', 'I took the high road.'], ['Juno', 'Nice cuffs. Pity they aren’t yours.'], ['Eddie', 'Who are you?'], ['Juno', 'Juno Vale. I ride for Meridian, and Meridian says it owns every pair. Mine included. Race you to the Quay. If I win, you hand them over.']] },
+    after: [['Bev', 'You’re there already? You only just left.'], ['Eddie', 'I took the high road.'], ['Juno', 'Nice cuffs. Pity they aren’t yours.'], ['Eddie', 'Who are you?'], ['Juno', 'Juno Vale. I ride for Meridian, and Meridian says it owns every pair. Mine included. Race you to the Quay. If I win, you hand them over. Until then, mind the drones.']] },
   { id: 'race', name: 'Juno', note: 'Race her from Chinatown to Circular Quay.', rival: 'race', from: [-487, 1165], via: [[-489, 1118], [-425, 1121], [-325, 1140], [-291, 1000], [-235, 800], [-214, 650], [-214, 364], [-203, -3], [-176, -300], [-135, -600]], to: [16, -631, 30], par: [120, 160, 600],
     hint: ['Beat Juno to the Quay', 'She goes when you pick up the parcel'],
     before: [['Juno', 'Dixon Street gate to the roof at the Quay. Same parcel, same route, no trams.'], ['Eddie', 'And if I win?'], ['Juno', 'Nobody’s ever asked me that.']],
     after: [['Juno', 'Nobody beats me on George Street.'], ['Eddie', 'You were ahead till Martin Place.'], ['Juno', 'Listen. Meridian’s lawyers say they designed them. Your nan kept notebooks, didn’t she? They’re sending people to The Rocks tonight to find them first.'], ['Eddie', 'Why tell me?'], ['Juno', 'Because I looked at the date on my patent plate. It’s newer than your scratches.']] },
-  { id: 'notebooks', name: 'Nell’s notebooks', note: 'Four hiding places in The Rocks, before Meridian gets there.', time: 'night', from: [-430, -900], via: [[-364, -1012], [-281, -1110], [-152, -1192], [-168, -1036]], to: [-140, -940], par: [60, 90, 150],
+  { id: 'notebooks', name: 'Nell’s notebooks', note: 'Four hiding places in The Rocks, before Meridian gets there.', time: 'night', hunt: 2, from: [-430, -900], via: [[-364, -1012], [-281, -1110], [-152, -1192], [-168, -1036]], to: [-140, -940], par: [60, 90, 150],
     hint: ['Find the notebooks', 'Pass each light, then down to Argyle Street'],
-    before: [['Nell', '“If anyone comes asking, my notebooks are where I ate my lunch. You know the spots.”'], ['Eddie', 'Observatory Hill for the view. Then the church, Lower Fort Street, under the bridge, and the Cumberland Street stairs.'], ['Bev', 'Two white vans just pulled up on Lower Fort Street. Move, Eddie.']],
+    before: [['Nell', '“If anyone comes asking, my notebooks are where I ate my lunch. You know the spots.”'], ['Eddie', 'Observatory Hill for the view. Then the church, Lower Fort Street, under the bridge, and the Cumberland Street stairs.'], ['Bev', 'Two white vans just pulled up on Lower Fort Street, and they’ve put drones up. Stay out of sight, Eddie.']],
     after: [['Eddie', 'All four. Drawings, dates, a coffee ring on every page.'], ['Nell', '“Built 1987. Tested off the south pylon. Do not tell your mother.”'], ['Juno', 'That’s years before Meridian existed. They’ve told every courier a lie, me too.'], ['Eddie', 'Then help me tell everyone.'], ['Juno', 'Tower. Sunset. If you get there first, I’ll bring the cameras. If I do, I’ll have to think about it.']] },
   { id: 'tower', name: 'The top of the tower', note: 'One last race, from the Quay to the Sydney Tower deck.', rival: 'tower', time: 'golden', from: [52, -652], via: [[-10, -590], [-29, -433], [-48, -281], [-56, -199], [-70, -2], [-82, 80], [-90, 155], [-93, 290]], to: [-21.5, 335, 288], par: [110, 150, 600],
     hint: ['Beat Juno to the tower deck', 'At the tower, pull yourself straight up'],
-    before: [['Juno', 'Meridian’s watching. Make it look good.'], ['Eddie', 'Straight up Pitt Street?'], ['Juno', 'And then straight up.']],
-    after: [['Juno', 'You could have let me win. For the drama.'], ['Eddie', 'Nan would have haunted me.'], ['', 'Juno opens her jacket. Under the Meridian badge: a camera, a red light, and forty thousand people watching live.'], ['Juno', 'Page one, Eddie. Read them the date.'], ['Eddie', '“Built 1987, by Nell Marlow, rigger. For anyone who’d rather not wait for a ladder.”'], ['', 'Meridian drops its claim by breakfast. Topside hires a second swinger by lunch. She still says she let him win.'], ['', 'The city is yours. Courier runs are on the job sheet.']] },
+    before: [['', 'So that’s Eddie, six days after he opened a locker: two drones behind him, and Nell’s notebooks down the front of his hoodie.'], ['Juno', 'You’re late. And you brought company.'], ['Eddie', 'Lost them on George Street. Mostly.'], ['Juno', 'Then Meridian’s watching. Make it look good.'], ['Eddie', 'Straight up Pitt Street?'], ['Juno', 'And then straight up.']],
+    after: [['Juno', 'You could have let me win. For the drama.'], ['Eddie', 'Nan would have haunted me.'], ['', 'Juno opens her jacket. Under the Meridian badge: a camera, a red light, and forty thousand people watching live.'], ['Juno', 'Page one, Eddie. Read them the date.'], ['Eddie', '“Built 1987, by Nell Marlow, rigger. For anyone who’d rather not wait for a ladder.”'], ['', 'Meridian drops its claim by breakfast. Nobody remembers to call off the drones. Topside hires a second swinger by lunch. She still says she let him win.'], ['', 'The city is yours. Courier runs are on the job sheet.']] },
 ];
 
 const $ = (id) => document.getElementById(id);
@@ -62,6 +62,8 @@ export class Story {
     this.chapters = CHAPTERS.map((c) => jobs.prepare({ ...c, story: true })); jobs.story = this; const next = () => this.next();
     $('talk').addEventListener('click', next); addEventListener('keydown', (e) => { if (this.open && (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape')) { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) next(); } }, true);
   }
+  /** Is the opening playing? See opening.js. */
+  get busy() { return !!this.opening?.on || !!this.opening?.dark; }
   get open() { return !$('talk').hidden; }
   get current() { return this.chapters[Math.min(this.done, this.chapters.length - 1)]; }
 

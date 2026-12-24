@@ -30,6 +30,8 @@ import { Rewards, RIVETS } from './rewards.js';
 import { Style } from './style.js';
 import { Sound } from './sound.js';
 import { Title } from './title.js';
+import { Drones } from './drones.js';
+import { Opening } from './opening.js';
 
 THREE.DefaultLoadingManager.setURLModifier(stamped); // see tools/stamp.py
 const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('view'), antialias: true, powerPreference: 'high-performance' });
@@ -67,7 +69,7 @@ sky.set('golden', renderer);
 const TIMES = ['golden', 'day', 'night'];
 const input = new Input($('view'), { stick: $('stick'), knob: $('knob'), jump: $('jump'), swing: $('swing'), trick: $('trick') });
 const follow = new Follow(camera, world), quality = new Quality(renderer), map = new CityMap(data, $('minimap'), $('map'), travel);
-const sound = new Sound(world, data); const style = new Style(hero, { chime: (...notes) => sound.chime(...notes) }); hero.on = (what, k, name) => { sound.hero(what, k, hero.pos); style.heard(what, k, name); };
+const sound = new Sound(world, data); const style = new Style(hero, { chime: (...notes) => sound.chime(...notes) }); hero.on = (what, k, name) => { sound.hero(what, k, hero.pos); style.heard(what, k, name); drones.heard(what); };
 if (quality.phone) sky.small();
 const jobs = new Jobs(world, scene, hero, {
   go: (x, z, heading) => { put(x, z, 0, heading); if (matchMedia('(pointer: fine)').matches) input.capture(); },
@@ -79,11 +81,13 @@ style.on = (what, got) => { if (jobs.stage === 'run') jobs.points += got; }; // 
 const story = new Story(jobs, world, scene, { put, pause: jobs.ui.pause, rival: async () => twin(hero) });
 const surprises = new Surprises(world, scene, hero, traffic, people, jobs, { chime: (...notes) => sound.chime(...notes), award: (name, points) => style.award(name, points), kerb: (x, z) => jobs.kerb(x, z) });
 const rewards = new Rewards(world, scene, hero, { style, jobs, story, surprises }, { chime: (...notes) => sound.chime(...notes) });
+const drones = new Drones(world, scene, hero, { jobs, story, surprises, style, sound }); jobs.drones = drones;
+const opening = new Opening(world, hero, { story, jobs, drones, follow }, { put, time: (name) => { if (sky.name !== name) setTime(name); }, pause: jobs.ui.pause, home: () => { put(56, -28); jobs.sheet(); } });
 const title = new Title(world, scene, camera, renderer, hero, sky, traffic, quality);
 let playing = false, last = 0, tick = 0;
 
 function put(x, z, y = 0, heading = 3.03) {
-  if (title.on) title.leave();
+  if (title.on) title.leave(); drones.stop();
   const p = y ? { x, y, z } : world.openSpot(x, z);
   hero.place(p.x, y ? world.floorAt(x, z, y) : world.floorAt(p.x, p.z, p.y + 0.3), p.z, heading); follow.snap(hero); traffic.fresh = people.fresh = true;
 }
@@ -91,11 +95,12 @@ function put(x, z, y = 0, heading = 3.03) {
 function begin() { put(56, -28); tick = 0; follow.pitch = 0.02; follow.update(0.1, hero, { x: 0, y: 0 }); hero.update(0.016, new THREE.Vector3(), false, false, false); }
 function travel([, x, z, y, heading]) { jobs.drop(); put(x, z, y, heading); showMap(false); if (matchMedia('(pointer: fine)').matches) input.capture(); }
 function showMap(open) {
+  if (opening.on) return;
   $('map').hidden = !open; sound.pause(open); input.enabled = playing && !open; input.release();
   if (open) { document.exitPointerLock?.(); map.drawBig(hero.pos, hero.heading, jobs); }
 }
 function setTime(name) { sky.set(name, renderer); $('time').textContent = { golden: 'Sunset', day: 'Midday', night: 'Night' }[name]; }
-const nextTime = () => setTime(TIMES[(TIMES.indexOf(sky.name) + 1) % 3]);
+const nextTime = () => !opening.on && setTime(TIMES[(TIMES.indexOf(sky.name) + 1) % 3]);
 
 /** The sound panel: mute, music and effects. */
 function mixer(open) {
@@ -110,20 +115,20 @@ function mute() { sound.mute(); showSound(); }
 
 /** Advance the game by dt seconds; drawing is separate so tests can run it without a screen. */
 function step(dt) {
-  const i = input.read(dt);
+  const i = input.read(dt); dt *= opening.steer(i, dt);
   if (i.presses.has('KeyM')) showMap(true);
   if (i.presses.has('KeyT')) nextTime();
   if (i.presses.has('KeyJ')) jobs.sheet();
   if (i.presses.has('KeyU')) rewards.sheet();
   if (i.presses.has('KeyN')) { mute(); jobs.say(sound.muted ? 'Muted' : 'Sound on', ''); }
   if (i.presses.has('KeyR')) put(hero.safe.x, hero.safe.z);
-  const s = Math.sin(follow.yaw), c = Math.cos(follow.yaw);
-  hero.update(dt, new THREE.Vector3(s * i.y - c * i.x, 0, c * i.y + s * i.x), i.run, i.jump, i.presses.has('Space'), { held: i.swing, pressed: i.presses.has('Swing'), yaw: follow.yaw, up: i.up, trick: i.trick, tricked: i.presses.has('Trick') || (i.presses.has('Tug') && !!hero.gear.line) });
+  const yaw = i.aim ?? follow.yaw, s = Math.sin(yaw), c = Math.cos(yaw);
+  hero.update(dt, new THREE.Vector3(s * i.y - c * i.x, 0, c * i.y + s * i.x), i.run, i.jump, i.presses.has('Space'), { held: i.swing, pressed: i.presses.has('Swing'), yaw, up: i.up, trick: i.trick, tricked: i.presses.has('Trick') || (i.presses.has('Tug') && !!hero.gear.line) });
   if (hero.splashed) hero.place(hero.safe.x, hero.safe.y + 0.1, hero.safe.z);
   const view = { x: s, z: c };
   traffic.update(dt, hero.pos, view); hero.ride(traffic.riding); people.update(dt, hero.pos, view); hero.sync();
   follow.update(dt, hero, i.look); sky.adjust(dt, world, hero.pos, renderer);
-  env.uTime.value += dt; jobs.update(dt); surprises.update(dt); rewards.update(dt); style.update(dt); story.update(dt); sound.update(dt, hero, { night: sky.name === 'night', job: jobs.stage === 'run' });
+  env.uTime.value += dt; jobs.update(dt); surprises.update(dt); drones.update(dt); rewards.update(dt); style.update(dt); story.update(dt); sound.update(dt, hero, { night: sky.name === 'night', job: jobs.stage === 'run' });
 }
 
 function draw() {
@@ -132,7 +137,7 @@ function draw() {
   if (tick % 10 === 0) city.cull(camera.position, env.uNight.value > 0.5, quality.detail);
   if (tick % 15 === 0) { $('street').textContent = map.street(hero.pos.x, hero.pos.z); $('fps').textContent = quality.fps ? `${quality.fps} fps at ${Math.round(quality.scale * 100)}%` : ''; }
   if (tick++ % 3 === 1) map.draw(hero.pos, hero.heading, follow.yaw, jobs);
-  jobs.draw(camera); surprises.draw(); rewards.draw(camera.position); story.draw(camera);
+  jobs.draw(camera); surprises.draw(); drones.draw(); rewards.draw(camera.position); story.draw(camera);
   renderer.render(scene, camera);
 }
 
@@ -141,7 +146,7 @@ function loop(now) {
   requestAnimationFrame(loop);
   if (!quality.ready(now - last)) return;
   const real = (now - last) / 1000; last = now;
-  if (!$('map').hidden || (jobs.open && !story.open) || !$('mixer').hidden) return;
+  if (!$('map').hidden || (jobs.open && !story.open) || !$('mixer').hidden || opening.dark) return;
   let left = Math.min(0.1, Math.max(0.001, real)); // small steps keep collisions solid when frames are slow
   step(Math.min(left, 1 / 30)); left -= 1 / 30;
   while (left > 0.002) { step(Math.min(left, 1 / 30)); left -= 1 / 30; }
@@ -149,7 +154,7 @@ function loop(now) {
 }
 
 function play() {
-  if (title.on) begin(); for (const d of document.querySelectorAll('#title dialog[open]')) d.close();
+  if (title.on) { if (opening.seen) begin(); else opening.start(); } for (const d of document.querySelectorAll('#title dialog[open]')) d.close();
   document.body.classList.add('playing'); playing = input.enabled = true; last = performance.now();
   if (matchMedia('(pointer: fine)').matches) input.capture();
   sound.start(); showSound(); $('view').focus(); requestAnimationFrame(loop);
@@ -159,7 +164,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && pl
 $('view').addEventListener('webglcontextrestored', () => location.reload());
 $('time').addEventListener('click', nextTime);
 $('minimap').addEventListener('click', () => showMap(true));
-$('jobs').addEventListener('click', () => jobs.sheet());
+$('jobs').addEventListener('click', () => { if (!opening.on) jobs.sheet(); });
 $('sound').addEventListener('click', () => mixer(true)); $('mixed').addEventListener('click', () => mixer(false)); $('mute').addEventListener('click', mute);
 for (const n of ['music', 'effects']) $(n).addEventListener('input', () => { if (sound.muted) sound.mute(false); sound.volume(n, $(n).value / 100); showSound(); if (n === 'effects') sound.hero('land', 0.5, hero.pos); });
 $('close').addEventListener('click', () => showMap(false));
@@ -191,4 +196,4 @@ window.shot = (o) => {
   renderer.render(scene, camera);
   return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, hero: hero.pos.toArray(), url: renderer.domElement.toDataURL('image/jpeg', 0.92) };
 };
-window.game = { scene, traffic, people, world, hero, input, follow, step, draw, put, map, quality, data, PLACES, jobs, story, travel, sky, sound, style, surprises, rewards, title, begin }; window.ready = true;
+window.game = { scene, traffic, people, world, hero, input, follow, step, draw, put, map, quality, data, PLACES, jobs, story, travel, sky, sound, style, surprises, rewards, title, begin, drones, opening }; window.ready = true;
