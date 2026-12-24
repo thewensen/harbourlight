@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { Shape } from './shape.js';
 import { lit } from './sky.js';
+import { hint } from './icons.js';
 
 // via: street corners to pass at any height. to: where to land; a fourth number is the roof height to look under.
 // par: seconds for three stamps, two stamps, and the time limit.
@@ -88,7 +89,7 @@ export class Jobs {
     this.say(done ? (j.rival ? 'You win' : j.story ? 'You made it' : 'Delivered') : j.rival ? 'Juno got there first' : 'Too late', '');
   }
 
-  say(big, small) { $('say').hidden = false; $('say').replaceChildren(make('b', '', big), make('span', '', small)); this.said = 2.6; }
+  say(big, small) { $('say').hidden = false; $('say').replaceChildren(hint(make('b', '', ''), big), hint(make('span', '', ''), small)); this.said = 2.6; }
 
   /** The job sheet: every run with its best, or how the last one went. */
   sheet() {
