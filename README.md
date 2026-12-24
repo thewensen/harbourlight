@@ -2,7 +2,7 @@
 
 A browser game set in a real-world Sydney CBD, where you walk, run and swing between buildings as an ordinary guy in a hoodie. Work in progress.
 
-Controls: WASD or arrows to move, Shift to run, Space to jump, hold Space again in the air (or hold the mouse button or E) to swing and let go on the way up, mouse to look, Esc for the menu, M for the map and travel, T for the time of day, N to mute, R if stuck. On touch, hold the Swing button. Gamepads work too: right trigger swings.
+Controls: WASD or arrows to move, Shift to run, Space to jump, hold Space again in the air (or hold the mouse button or E) to swing and let go on the way up, mouse to look, Esc for the menu, M for the map and travel, T for the time of day, N to mute, R if stuck. On touch, hold the Swing button, and slide the same thumb right onto Boost for a burst of speed. The buttons are icons (`src/icons.js`); hints that name one show its icon. Gamepads work too: right trigger swings.
 
 Swinging uses an original gadget: stringers, a pair of rigger's leather cuffs that shoot a pale, stretchy fibre. It fans out and sticks to real building walls (`src/grapple.js`). In the air there are flips, dives, wall runs and boosts (`src/stunts.js`), which score points (`src/style.js`). Between jobs, small emergencies turn up on the streets (`src/surprises.js`). Points buy upgrades and outfits, and 16 brass rivets are hidden on Sydney's landmarks (`src/rewards.js`); everything is earned by playing. Hold the mouse button and Space, or slide up from the Swing button, to pull yourself up the strand and over the edge of a roof.
 
@@ -24,7 +24,7 @@ Streets: cars, vans, buses, trams and ferries are built in code and painted by s
 
 Outfits (`src/outfits.js`): each is its own small file of clothes in `assets/outfits`, worn on Eddie's skeleton and loaded only when put on. If the bones in `hero.glb` are renamed or moved, or the body is rebuilt, build the outfits again. Juno always wears her own jacket.
 
-Moving: running into anything between knee and chest height vaults or steps onto it, a ledge just in reach is pulled up onto (`src/moves.js`), and a fast landing on the run turns into a roll. Poses are in `src/pose.js`.
+Moving: running into anything between knee and chest height vaults or steps onto it, a ledge just in reach is pulled up onto (`src/moves.js`), and a fast landing on the run turns into a roll. Poses are in `src/pose.js`. Walking and running are worked out from the ground up in `src/stride.js`: a foot on the ground stays where it landed, and the table at the top holds what a stride looks like at each speed.
 
 Sound: the effects are recordings, all CC0, in `audio/effects.mp3` (`tools/build_sounds.py` cuts it, `src/sound.js` plays it). The music is four original boom-bap beats, written as notes in `tools/build_music.py` and played with CC0 instrument recordings. It writes each one to `audio/beat-N.mp3` as four-bar loops, and `src/music.js` arranges them while the game runs, fuller as Eddie speeds up. One beat takes about 8 MB of memory; at most two are held. The Sound button has mute and separate music and effects volumes; N also mutes.
 
