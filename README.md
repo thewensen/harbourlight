@@ -12,6 +12,8 @@ The opening (`src/opening.js`) plays once per browser, before the first chapter:
 
 Drones (`src/drones.js`): Meridian's quadcopters hunt Eddie from the end of the second chapter, and in the notebooks chapter. They only follow what they can see. A long enough look jams the cuffs for two seconds; buildings, awnings, bridges and dives break it, and tricks shake it. They never join courier runs or races.
 
+Nell's letter (`src/letter.js`): the 16 brass rivets are hollow, and each holds the next page of why Nell hid the cuffs. Pages open once Eddie is standing on something between jobs, and can be read again under Upgrades and hoodies.
+
 Before each commit run `python3 tools/stamp.py`, which gives every file a versioned address, so browsers never mix files from two updates. `src/lean.js` halves the memory the city needs and mends textures an iPhone has dropped; the `memory` test keeps it under a limit.
 
 Courier runs: press J or Jobs. Collect a parcel, pass the amber beacons, and land on the green pad before the clock runs out. Up to three stamps a run; best times are kept in the browser. Runs are plain data at the top of `src/jobs.js`; `tests/pilot.js` flies each one to prove it can be finished.
