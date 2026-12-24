@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { lit } from './sky.js';
 import { halve } from './lean.js';
+import { squeeze } from './pack.js';
 
 // need: earned some other way than with points
 export const OUTFITS = [
@@ -31,11 +32,12 @@ export class Wardrobe {
     const turn = ++this.turn; if (id === this.on) return true; if (id === 'grey') { this.#off(); this.on = id; return true; }
     let scene; try { ({ scene } = await new GLTFLoader().loadAsync(`./assets/outfits/${id}.glb`)); } catch (e) { console.warn(e); return false; }
     const { hide, brim } = scene.userData, made = [], group = new THREE.Group(), body = this.own.skin; scene.traverse((o) => { if (o.isSkinnedMesh) made.push(o); });
+    if (this.phone) for (const { material: m } of made) if (m.map && !this.own[m.name]) await squeeze(m.map);
     const meshes = made.map(({ geometry, material: m }) => {
       const shared = this.own[m.name]; // bare skin and tucked-in jeans use Eddie's own pictures
       if (shared) m.dispose(); else {
         m.envMap = body.material.envMap; m.envMapIntensity = SHINE[m.name] ?? 0.4; lit(m, 'hero-outfit');
-        for (const t of [m.map, m.normalMap]) if (t) { t.anisotropy = 4; if (this.phone && t === m.normalMap) halve(t); t.onUpdate = () => { const { width, height } = t.image; t.image.close?.(); t.source.data = { width, height }; t.onUpdate = null; }; } // once it is on the graphics chip, the copy in main memory can go
+        for (const t of [m.map, m.normalMap]) if (t) { t.anisotropy = 4; if (t.isCompressedTexture) continue; if (this.phone && t === m.normalMap) halve(t); t.onUpdate = () => { const { width, height } = t.image; t.image.close?.(); t.source.data = { width, height }; t.onUpdate = null; }; } // once it is on the graphics chip, the copy in main memory can go
       }
       const o = new THREE.SkinnedMesh(geometry, shared?.material ?? m); o.bind(body.skeleton, body.bindMatrix); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; o.userData.outfit = true; group.add(o); return o;
     });

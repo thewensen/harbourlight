@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { env } from './sky.js';
 import { setGround } from './ground.js';
 import { TOWER } from './towers.js';
+import { squeeze } from './pack.js';
 
 const LAYERS = ['asphalt', 'granite', 'sandstone', 'concrete', 'grass'];
 const load = (file) => new THREE.TextureLoader().loadAsync('./assets/tex/' + file);
@@ -31,6 +32,7 @@ export async function loadSurfaces(bounds) {
   const [color, normal, sky, reflect, rooms] = await Promise.all([
     stack(LAYERS.map((n) => n + '.jpg'), THREE.SRGBColorSpace), stack(LAYERS.map((n) => n + '_n.jpg'), THREE.NoColorSpace, true), load('skyvis.png'), load('reflect.jpg'), loadRooms(),
   ]);
+  for (const t of [color, normal, rooms]) t.userData.packing = squeeze(t); // goes on while the buildings go up
   sky.flipY = false; sky.generateMipmaps = false; sky.minFilter = THREE.LinearFilter;
   reflect.colorSpace = THREE.SRGBColorSpace; reflect.wrapS = THREE.RepeatWrapping;
   const [x0, z0, x1, z1] = bounds.map((v) => v / 10);
@@ -47,14 +49,14 @@ export async function loadGround() {
 }
 
 export const GRAIN = /* glsl */ `
-uniform highp sampler2DArray uColorMaps, uNormalMaps;
+uniform highp sampler2DArray uColorMaps, uNormalMaps; uniform float uPair; // 1: packed, which moves the second channel
 vec3 bump = vec3(0., 0., 1.); // tangent-space normal for this pixel
 float cover(float x, float a, float w) { // antialiased 'inside the first a of each cell'
   float f = fract(x); w = max(w, 1e-4);
   return mix(clamp(min(f, a - f) / w + .5, 0., 1.), a, smoothstep(.3, .8, w));
 }
 vec3 texel(vec2 uv, float layer) { return texture(uColorMaps, vec3(uv, layer)).rgb; }
-vec3 texelNormal(vec2 uv, float layer, float strength) { vec2 n = texture(uNormalMaps, vec3(uv, layer)).xy * 2. - 1.; return normalize(vec3(n * strength, sqrt(max(1. - dot(n, n), .05)))); }
+vec3 texelNormal(vec2 uv, float layer, float strength) { vec4 t = texture(uNormalMaps, vec3(uv, layer)); vec2 n = (uPair > .5 ? t.xw : t.xy) * 2. - 1.; return normalize(vec3(n * strength, sqrt(max(1. - dot(n, n), .05)))); }
 `;
 
 /** The street as polished things mirror it: a photo whose pale sky is swapped for ours. */
@@ -120,11 +122,30 @@ vec3 bricks(vec2 p, vec2 fw, vec3 c) {
   return mix(vec3(.42, .39, .35) * (.5 + .6 * dot(c, vec3(1.))), c, face);
 }
 
+/** A flat roof, by place in the city: rolled-out membrane with laps, patches and marks where rain stood, or ribbed iron where the roof is red. */
+void roof(inout vec3 col, float seed, float dist) {
+  vec2 g = vRay.xz + cameraPosition.xz, q = mat2(.9942, .1078, -.1078, .9942) * g; if (fract(seed * 5.3) > .5) q = q.yx; vec2 fw = fwidth(q);
+  float grit = dot(texel(q / 2.4, 0.), vec3(.33)) / .085, worn = noise(g * .07 + seed * 20.), near = 1. - smoothstep(25., 90., dist);
+  float pond = smoothstep(.52, .72, noise(g * .19 + seed * 9.) * .7 + noise(g * .9) * .3);
+  if (col.r > col.b * 1.35) { // iron sheets, 0.76 m wide
+    float rib = fract(q.x / .19), sheet = hash(vec2(floor(q.x / .76), floor(q.y / 6.) + seed)), soft = smoothstep(.5, .15, fw.x / .19);
+    col *= .8 * (.88 + .24 * sheet) * (.8 + .4 * worn) * (.85 + .15 * grit) * (1. - .22 * soft * smoothstep(.3, .0, abs(rib - .5))) * (1. - .3 * (1. - cover(q.y / 6., .99, fw.y / 6.)));
+    col = mix(col, vec3(dot(col, vec3(.4))) * vec3(1.05, .95, .85), .35 * pond); bump = normalize(vec3(sin(rib * 6.2832) * .3 * soft, 0., 1.)); return;
+  }
+  float row = floor(q.x / 1.8), lap = 1. - cover(q.x / 1.8, .983, fw.x / 1.8), join = 1. - cover(q.y / 9. + hash(vec2(row, seed)), .994, fw.y / 9.);
+  vec2 cell = floor(q / vec2(5., 4.)), at = fract(q / vec2(5., 4.)) - .5, big = .12 + .22 * vec2(hash(cell + seed), hash(cell + seed + 4.)); vec2 e = smoothstep(fw / 4. + .004, vec2(0.), abs(at) - big);
+  float patched = step(.8, hash(cell + seed * 3.)) * e.x * e.y;
+  col = mix(vec3(dot(col, vec3(.33))), col, .7) * (.36 + .28 * grit + .2 * worn) * (.93 + .14 * hash(vec2(row, seed + 2.))) * (1. - .32 * lap) * (1. - .3 * join);
+  col *= 1. - .16 * patched; col *= mix(1., .8, pond) * (1. + .1 * smoothstep(.0, .12, pond) * smoothstep(.3, .12, pond)); // dark where water stood, with a pale tide mark
+  bump = mix(vec3(0., 0., 1.), texelNormal(q / 2.4, 0., .8), near);
+}
+
 ${TOWER}
 void facade(inout vec3 col, vec3 n, vec3 view, float vis) {
   float style = floor(vKind.x + .01), seed = vKind.y, dist = length(vRay);
   vec2 p = vWall, fw = fwidth(vWall);
   if (style > 9.5) { if (p.y < 4.5 && fract(vKind.x + .01) < .1) style = 0.; else { tower(col, n, view, vis); return; } }
+  if (style > 8.5 && n.y > .9) { roof(col, seed, dist); return; }
   if (style > 8.5) { col *= .55 + .7 * texel(p / 4., 3.).g; return; }
   if (style > 6.5) { // plain walls: 7 sandstone blocks, 8 brick
     if (style > 7.5) { col = bricks(p, fw, col) * (.6 + .5 * texel(p / 4.8, 3.).g / .27) * (.78 + .22 * noise(vec2(p.x * 2.2, p.y * .12)) + .18 * noise(p * vec2(.15, .08))); return; }

@@ -24,6 +24,7 @@ import { People, peoplePicture } from './people.js';
 import { CityMap, PLACES } from './map.js';
 import { Jobs } from './jobs.js';
 import { slimAll, upload } from './lean.js';
+import { startPacking } from './pack.js';
 import { Story } from './story.js';
 import { Missions } from './missions.js';
 import { Surprises } from './surprises.js';
@@ -45,7 +46,7 @@ const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.2
 const $ = (id) => document.getElementById(id), stage = (t, share, creep = 0.6) => { if (!$('bar')) return; $('stage').firstElementChild.textContent = t; for (const e of [$('bar'), $('bar').firstElementChild]) e.style.transition = `transform ${creep}s ease-out`; $('bar').style.setProperty('--k', share); }, breathe = () => new Promise((r) => setTimeout(r, 30)); // share: how much of the wait is over once this part is done. creep: seconds to get there, for a part that lets nothing else run. A breath lets the screen show it
 stage('Loading the map', 0.08);
 const data = await (await fetch(stamped('./data/city.json'))).json();
-stage('Loading textures', 0.14);
+stage('Loading textures', 0.14); await startPacking(renderer, matchMedia('(pointer: coarse)').matches);
 const [{ reflect }] = await Promise.all([loadSurfaces(data.bounds), loadGround()]);
 stage('Raising the buildings', 0.42, 6); await breathe();
 const sky = new Sky(scene), city = buildCity(data, world, scene), shrink = async () => { tile(scene); await slimAll(scene); }; // as each part is built, so the full-size meshes never pile up
