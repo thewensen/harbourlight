@@ -1,5 +1,6 @@
 // Keeps the city small in memory, and gets it onto the graphics chip in small steps. A phone that runs short drops textures to black, then closes the page.
 import * as THREE from 'three';
+import { squeeze } from './pack.js';
 
 const KEEP = new URLSearchParams(location.search).has('keep'), pause = () => new Promise((r) => setTimeout(r)); // ?keep: leave the main memory copies, for tests/audit.js
 const gone = function () { this.array = null; };
@@ -53,7 +54,7 @@ function drop(im) { if (im instanceof HTMLCanvasElement) im.width = im.height = 
 /** Upload all textures, then all meshes, waiting for the chip in between. One huge first frame can be thrown out by the chip, along with the textures' smaller copies made in it. */
 export async function upload(renderer, scene, camera, shared, phone, told = () => {}) {
   const gl = renderer.getContext(), list = textures(scene, shared), all = meshes(scene), seen = all.map((o) => [o, o.visible, o.frustumCulled]); let sent = 0;
-  for (const t of list) { if (phone && !t.isDataTexture && !t.isDataArrayTexture && ((t.image.width > 1024 && !t.userData.whole) || t.userData.small)) halve(t); renderer.initTexture(t); told((0.4 * ++sent) / list.length); await settle(gl); }
+  for (const t of list) { if (phone && !t.isDataTexture && !t.isDataArrayTexture && ((t.image.width > 1024 && !t.userData.whole) || t.userData.small)) halve(t); await (t.userData.packing ?? squeeze(t)); renderer.initTexture(t); told((0.4 * ++sent) / list.length); await settle(gl); }
   if (!KEEP) for (const o of all) { if (o.isInstancedMesh || o.isSkinnedMesh) continue; const g = o.geometry; if (g.attributes.position?.usage === THREE.DynamicDrawUsage) continue; if (!g.boundingSphere) g.computeBoundingSphere(); for (const a of [g.index, ...Object.values(g.attributes)]) if (a) (a.data ?? a).onUpload(gone); }
   for (const [o] of seen) { o.visible = false; o.frustumCulled = false; }
   renderer.setViewport(0, 0, 8, 8); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); let batch = [], tris = 0; // an empty picture first, as nothing draws without a shadow map

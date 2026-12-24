@@ -13,7 +13,7 @@ export const env = {
   uSun: { value: new THREE.Vector3(0, 1, 0) }, uSunColor: { value: c('#fff') }, uZenith: { value: c('#fff') }, uHorizon: { value: c('#fff') },
   uSkyPhoto: { value: null }, uPhoto: { value: 0 }, uSunTurn: { value: 0 }, uRooms: { value: null },
   uHaze: { value: 0.0004 }, uNight: { value: 0 }, uTime: { value: 0 },
-  uColorMaps: { value: null }, uNormalMaps: { value: null }, uSkyVis: { value: null }, uGround: { value: null }, uGroundBox: { value: new THREE.Vector4(0, 0, 1, 1) }, uReflect: { value: null }, uSkyBox: { value: new THREE.Vector4(0, 0, 1, 1) }, uBounce: { value: c('#fff') },
+  uColorMaps: { value: null }, uNormalMaps: { value: null }, uPair: { value: 0 }, uSkyVis: { value: null }, uGround: { value: null }, uGroundBox: { value: new THREE.Vector4(0, 0, 1, 1) }, uReflect: { value: null }, uSkyBox: { value: new THREE.Vector4(0, 0, 1, 1) }, uBounce: { value: c('#fff') },
 };
 
 export const SKY_GLSL = /* glsl */ `

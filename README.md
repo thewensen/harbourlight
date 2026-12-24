@@ -30,6 +30,8 @@ Outfits (`src/outfits.js`): each is its own small file of clothes in `assets/out
 
 Moving: running into anything between knee and chest height vaults or steps onto it, a ledge just in reach is pulled up onto (`src/moves.js`), and a fast landing on the run turns into a roll. Poses are in `src/pose.js`. Walking and running are worked out from the ground up in `src/stride.js`: a foot on the ground stays where it landed, and the table at the top holds what a stride looks like at each speed.
 
+Pictures on a phone: `src/pack.js` packs them into ASTC while the game loads (the packer is `src/astc.js`, in a worker), which takes a quarter of the graphics memory and adds nothing to the download. It first draws two tiny packed pictures to see that the right colours come out; if not, or on a computer, pictures stay as they are. Add `?unpacked` to the address to compare.
+
 Sound: the effects are recordings, all CC0, in `audio/effects.mp3` (`tools/build_sounds.py` cuts it, `src/sound.js` plays it). The music is four original boom-bap beats, written as notes in `tools/build_music.py` and played with CC0 instrument recordings. It writes each one to `audio/beat-N.mp3` as four-bar loops, and `src/music.js` arranges them while the game runs, fuller as Eddie speeds up. One beat takes about 8 MB of memory; at most two are held. The Sound button has mute and separate music and effects volumes; N also mutes.
 
 Run it with any static server, for example `python3 -m http.server`, then open the page. There is no build step.
