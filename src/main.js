@@ -27,6 +27,7 @@ import { slimAll, upload } from './lean.js';
 import { Story } from './story.js';
 import { Surprises } from './surprises.js';
 import { Rewards, RIVETS } from './rewards.js';
+import { Wardrobe } from './outfits.js';
 import { Style } from './style.js';
 import { Sound } from './sound.js';
 import { Title } from './title.js';
@@ -82,7 +83,8 @@ const jobs = new Jobs(world, scene, hero, {
 style.on = (what, got) => { if (jobs.stage === 'run') jobs.points += got; }; // moves made on a run count towards its score
 const story = new Story(jobs, world, scene, { put, pause: jobs.ui.pause, rival: async () => twin(hero) });
 const surprises = new Surprises(world, scene, hero, traffic, people, jobs, { chime: (...notes) => sound.chime(...notes), award: (name, points) => style.award(name, points), kerb: (x, z) => jobs.kerb(x, z) });
-const rewards = new Rewards(world, scene, hero, { style, jobs, story, surprises }, { chime: (...notes) => sound.chime(...notes) });
+const wardrobe = new Wardrobe(hero, quality.phone, (o) => renderer.compileAsync(o, camera, scene));
+const rewards = new Rewards(world, scene, hero, { style, jobs, story, surprises, wardrobe }, { chime: (...notes) => sound.chime(...notes) });
 const drones = new Drones(world, scene, hero, { jobs, story, surprises, style, sound }); jobs.drones = drones;
 const opening = new Opening(world, hero, { story, jobs, drones, follow }, { put, chime: (...notes) => sound.chime(...notes), time: (name) => { if (sky.name !== name) setTime(name); }, pause: jobs.ui.pause, home: () => { put(56, -28); jobs.sheet(); } });
 const letter = new Letter(hero, { rewards, story, jobs, surprises, drones });
@@ -191,7 +193,7 @@ addEventListener('resize', () => { quality.apply(camera); if (title.on) title.fr
 
 setTime('golden'); quality.apply(camera); title.enter();
 stage('Preparing the light', 0.66, 2);
-await sky.ready; await renderer.compileAsync(scene, camera); const mend = await upload(renderer, scene, camera, env, quality.phone, (k) => stage('Preparing the light', 0.7 + 0.3 * k)); // all of it goes up before play, or frames stall when a part is first seen
+await Promise.all([sky.ready, rewards.dressed]); await renderer.compileAsync(scene, camera); const mend = await upload(renderer, scene, camera, env, quality.phone, (k) => stage('Preparing the light', 0.7 + 0.3 * k)); // all of it goes up before play, or frames stall when a part is first seen
 renderer.shadowMap.needsUpdate = true; draw();
 if (story.done || rewards.data.rivets.length) { $('saved').textContent = `${story.done} of ${story.chapters.length} chapters done · ${rewards.data.rivets.length} of ${RIVETS.length} rivets`; $('saved').hidden = false; }
 $('fresh').hidden = !begun(); $('stage').hidden = true; $('play').hidden = false; if (!document.querySelector('dialog[open]')) $('play').focus({ focusVisible: false }); // someone may be reading the controls
@@ -214,4 +216,4 @@ window.shot = (o) => {
   renderer.render(scene, camera);
   return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, hero: hero.pos.toArray(), url: renderer.domElement.toDataURL('image/jpeg', 0.92) };
 };
-window.game = { scene, traffic, people, world, hero, input, follow, step, draw, put, map, quality, data, PLACES, jobs, story, travel, sky, sound, style, surprises, rewards, title, begin, drones, opening, letter }; window.ready = true;
+window.game = { scene, traffic, people, world, hero, input, follow, step, draw, put, map, quality, data, PLACES, jobs, story, travel, sky, sound, style, surprises, rewards, wardrobe, title, begin, drones, opening, letter }; window.ready = true;
