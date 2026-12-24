@@ -84,7 +84,7 @@ const story = new Story(jobs, world, scene, { put, pause: jobs.ui.pause, rival: 
 const surprises = new Surprises(world, scene, hero, traffic, people, jobs, { chime: (...notes) => sound.chime(...notes), award: (name, points) => style.award(name, points), kerb: (x, z) => jobs.kerb(x, z) });
 const rewards = new Rewards(world, scene, hero, { style, jobs, story, surprises }, { chime: (...notes) => sound.chime(...notes) });
 const drones = new Drones(world, scene, hero, { jobs, story, surprises, style, sound }); jobs.drones = drones;
-const opening = new Opening(world, hero, { story, jobs, drones, follow }, { put, time: (name) => { if (sky.name !== name) setTime(name); }, pause: jobs.ui.pause, home: () => { put(56, -28); jobs.sheet(); } });
+const opening = new Opening(world, hero, { story, jobs, drones, follow }, { put, chime: (...notes) => sound.chime(...notes), time: (name) => { if (sky.name !== name) setTime(name); }, pause: jobs.ui.pause, home: () => { put(56, -28); jobs.sheet(); } });
 const letter = new Letter(hero, { rewards, story, jobs, surprises, drones });
 const title = new Title(world, scene, camera, renderer, hero, sky, traffic, quality);
 let playing = false, last = 0, tick = 0;
@@ -119,7 +119,7 @@ function mute() { sound.mute(); showSound(); }
 /** Forget everything but the sound settings, and begin again as a new player. */
 function startOver() {
   try { for (const k of Object.keys(localStorage)) if (k.startsWith('harbourlight.') && k !== 'harbourlight.sound') localStorage.removeItem(k); } catch { /* storage is off */ }
-  surprises.stop(); drones.stop(); for (const part of [jobs, story, style, surprises, drones, rewards, opening]) part.forget();
+  surprises.stop(); drones.stop(); for (const part of [jobs, story, style, surprises, drones, rewards]) part.forget();
   $('wipe').close(); page(null); if (playing) opening.start(); else play();
 }
 /** Is there anything to lose? */
