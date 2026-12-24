@@ -13,6 +13,7 @@ export class Style {
     this.reset(); this.shown = 0; this.told = ''; this.hints = matchMedia('(pointer: coarse)').matches ? 3 : 0; try { if (localStorage.getItem(LEARNT)) this.hints = 0; } catch { /* storage is off */ }
   }
   reset() { this.sum = 0; this.kinds = new Map(); this.down = 0; }
+  forget() { this.reset(); this.total = this.best = 0; this.shown = 0; $('style').hidden = true; }
   get times() { return Math.min(MOST, Math.max(1, this.kinds.size)); }
   save() { try { localStorage.setItem(KEY, JSON.stringify({ total: this.total, best: this.best })); } catch { /* storage is off */ } }
 

@@ -55,6 +55,7 @@ export class Drones {
     spots.forEach((p, i) => { const d = this.flock[i]; d.on = d.root.visible = true; d.pos.set(p.x, p.y, p.z); d.vel.set(0, 0, 0); d.path = []; d.sees = true; d.yaw = Math.atan2(h.pos.x - p.x, h.pos.z - p.z); }); return true;
   }
   /** Gone at once, with nothing said. */
+  forget() { this.rest = 40; this.met = false; }
   stop() { this.hunt = null; this.away = 0; for (const d of this.flock) d.on = d.root.visible = d.ray.visible = false; $('hunt').hidden = true; }
   /** They lose him, whatever they can see. */
   lose() { if (this.hunt) this.#end('lost'); }
