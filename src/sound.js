@@ -33,8 +33,7 @@ export class Sound {
     this.ctx = ctx; this.offline = 'startRendering' in ctx; const gain = (v, to) => { const g = ctx.createGain(); g.gain.value = v; g.connect(to); return g; };
     const press = ctx.createDynamicsCompressor(); press.threshold.value = -14; press.ratio.value = 5; press.attack.value = 0.004; press.release.value = 0.2; press.connect(ctx.destination);
     this.main = gain(1.5, press); this.tunes = gain(this.music ** 1.6, this.main); this.fx = gain(this.effects ** 1.6, this.main); this.loops = null;
-    const n = ctx.sampleRate * 3, white = ctx.createBuffer(1, n, ctx.sampleRate), w = white.getChannelData(0); for (let i = 0; i < n; i++) w[i] = Math.random() * 2 - 1; // the music's brushes
-    this.score = new Music(ctx, this.tunes, white); this.line = null;
+    this.score = new Music(ctx, this.tunes); this.line = null;
     if (this.clips) this.#loop(); else this.load(ctx).then(() => { if (this.ctx === ctx && this.clips) this.#loop(); });
   }
 
