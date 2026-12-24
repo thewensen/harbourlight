@@ -1,5 +1,5 @@
 // The pictures on the buttons. They are drawn once, as symbols at the top of index.html.
-const NS = 'http://www.w3.org/2000/svg', NAMED = /\b([Hh]old |[Tt]ap |[Oo]nto |then hold |^)(Swing|Trick|Boost|Jump)\b(?! (to|past|a|on|over)\b)/g; // a button's name in a hint, not the verb
+const NS = 'http://www.w3.org/2000/svg', NAMED = /\b([Hh]old(?:ing)? |[Tt]ap |[Oo]nto |then hold |^)(Swing|Trick|Boost|Jump)\b(?! (to|past|a|on|over)\b)/g; // a button's name in a hint, not the verb
 
 export function icon(name) {
   const s = document.createElementNS(NS, 'svg'), u = document.createElementNS(NS, 'use'); s.setAttribute('class', 'icon'); s.setAttribute('aria-hidden', 'true'); u.setAttribute('href', `#i-${name}`); s.append(u); return s;
