@@ -22,10 +22,11 @@ Run it with any static server, for example `python3 -m http.server`, then open t
 - `tools/fetch_map.py <cache>` then `tools/build_city.py <cache> data/city.json`: map geometry and baked sky light.
 - `tools/fetch_ground.py <ga5m.npz>` then `tools/build_ground.py <cache> <ga5m.npz> data/ground.json`: the hills. Run these before `build_city.py`, because the baked light uses them.
 - `tools/build_hero.py <makehuman/makehuman/data> <makehuman assets>/data assets/hero/hero.glb`: the hero model.
+- `node tools/title.cjs`: the start screen's two stills (`assets/title`), shown while the city loads. They are the opening view of `src/title.js`, so take them again after changing how the harbour, sky or Eddie look, then stamp.
 - `tools/build_people.py <same two folders> assets/people.json assets/people.webp`: the passers-by.
 
 ## Tests
-`node tests/play.cjs [screenshot folder] [desktop|traffic|swing|jobs|story|solid|moves|sound|pacing|phone|memory]` plays the game in headless Chromium.
+`node tests/play.cjs [screenshot folder] [title|desktop|traffic|swing|jobs|story|solid|moves|sound|pacing|phone|memory]` plays the game in headless Chromium.
 
 ## Credits
 - Map data © OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright), via Overture Maps Foundation. Some heights are estimated.

@@ -51,14 +51,14 @@ function halve(t) {
 function drop(im) { if (im instanceof HTMLCanvasElement) im.width = im.height = 0; else im.close?.(); } // canvases have a memory limit of their own on iPhones
 
 /** Upload all textures, then all meshes, waiting for the chip in between. One huge first frame can be thrown out by the chip, along with the textures' smaller copies made in it. */
-export async function upload(renderer, scene, camera, shared, phone) {
-  const gl = renderer.getContext(), list = textures(scene, shared), all = meshes(scene), seen = all.map((o) => [o, o.visible, o.frustumCulled]);
-  for (const t of list) { if (phone && !t.isDataTexture && !t.isDataArrayTexture && ((t.image.width > 1024 && !t.userData.whole) || t.userData.small)) halve(t); renderer.initTexture(t); await settle(gl); }
+export async function upload(renderer, scene, camera, shared, phone, told = () => {}) {
+  const gl = renderer.getContext(), list = textures(scene, shared), all = meshes(scene), seen = all.map((o) => [o, o.visible, o.frustumCulled]); let sent = 0;
+  for (const t of list) { if (phone && !t.isDataTexture && !t.isDataArrayTexture && ((t.image.width > 1024 && !t.userData.whole) || t.userData.small)) halve(t); renderer.initTexture(t); told((0.4 * ++sent) / list.length); await settle(gl); }
   if (!KEEP) for (const o of all) { if (o.isInstancedMesh || o.isSkinnedMesh) continue; const g = o.geometry; if (g.attributes.position?.usage === THREE.DynamicDrawUsage) continue; if (!g.boundingSphere) g.computeBoundingSphere(); for (const a of [g.index, ...Object.values(g.attributes)]) if (a) (a.data ?? a).onUpload(gone); }
   for (const [o] of seen) { o.visible = false; o.frustumCulled = false; }
   renderer.setViewport(0, 0, 8, 8); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); let batch = [], tris = 0; // an empty picture first, as nothing draws without a shadow map
   const flush = async () => { for (const o of batch) o.visible = true; renderer.render(scene, camera); for (const o of batch) o.visible = false; batch = []; tris = 0; await settle(gl); };
-  for (const o of all) { batch.push(o); const g = o.geometry; tris += ((g.index ?? g.attributes.position)?.count ?? 0) / 3 * (o.isInstancedMesh ? o.count : 1); if (tris > 200000 || batch.length > 80) await flush(); } await flush();
+  for (const o of all) { batch.push(o); const g = o.geometry; tris += ((g.index ?? g.attributes.position)?.count ?? 0) / 3 * (o.isInstancedMesh ? o.count : 1); if (tris > 200000 || batch.length > 80) { told(0.4 + (0.6 * all.indexOf(o)) / all.length); await flush(); } } await flush();
   renderer.setViewport(0, 0, innerWidth, innerHeight); for (const [o, v, c] of seen) { o.visible = v; o.frustumCulled = c; }
   const mend = () => heal(renderer, list); mend(); await settle(gl);
   if (!KEEP) for (const t of list) if (t.isDataArrayTexture) t.image = { width: t.image.width, height: t.image.height, depth: t.image.depth, data: null }; else if (!t.isDataTexture && !(t.image instanceof HTMLImageElement)) { const { width, height } = t.image; drop(t.image); t.source.data = { width, height }; }

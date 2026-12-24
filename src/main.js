@@ -26,9 +26,10 @@ import { Jobs } from './jobs.js';
 import { slimAll, upload } from './lean.js';
 import { Story } from './story.js';
 import { Surprises } from './surprises.js';
-import { Rewards } from './rewards.js';
+import { Rewards, RIVETS } from './rewards.js';
 import { Style } from './style.js';
 import { Sound } from './sound.js';
+import { Title } from './title.js';
 
 THREE.DefaultLoadingManager.setURLModifier(stamped); // see tools/stamp.py
 const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('view'), antialias: true, powerPreference: 'high-performance' });
@@ -36,15 +37,14 @@ renderer.toneMapping = THREE.CustomToneMapping;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.25, 7000), world = new World(height, steep);
-const $ = (id) => document.getElementById(id), stage = (t) => { $('stage').textContent = t; };
-stage('Loading the map');
+const $ = (id) => document.getElementById(id), stage = (t, share, creep = 0.6) => { if (!$('bar')) return; $('stage').firstElementChild.textContent = t; $('bar').style.transition = `transform ${creep}s ease-out`; $('bar').style.transform = `scaleX(${share})`; }, breathe = () => new Promise((r) => setTimeout(r, 30)); // share: how much of the wait is over once this part is done. creep: seconds to get there, for a part that lets nothing else run. A breath lets the screen show it
+stage('Loading the map', 0.08);
 const data = await (await fetch(stamped('./data/city.json'))).json();
-stage('Loading textures');
+stage('Loading textures', 0.14);
 const [{ reflect }] = await Promise.all([loadSurfaces(data.bounds), loadGround()]);
-stage('Raising the buildings');
-await new Promise((r) => setTimeout(r, 30));
+stage('Raising the buildings', 0.42, 6); await breathe();
 const sky = new Sky(scene), city = buildCity(data, world, scene), shrink = async () => { tile(scene); await slimAll(scene); }; // as each part is built, so the full-size meshes never pile up
-await shrink();
+await shrink(); stage('Raising the landmarks', 0.48); await breathe();
 buildLandmarks(data, world, scene);
 buildHeritage(data, world, scene);
 buildMacquarie(world, scene);
@@ -52,12 +52,12 @@ buildRocks(data, world, scene);
 await shrink();
 buildCivic(data, world, scene);
 buildDarling(data, world, scene);
-await shrink();
+await shrink(); stage('Laying the tram tracks', 0.53); await breathe();
 buildCentral(data, world, scene);
 buildChinatown(data, world, scene);
 buildPlaces(data, world, scene);
 buildRails(data, world, scene);
-await shrink();
+await shrink(); stage('Waking the city', 0.58); await breathe();
 const traffic = new Traffic(data, world, scene), people = new People(await (await fetch(stamped('./assets/people.json'))).json(), await peoplePicture(), data, world, scene);
 for (const o of scene.children) if (o.isMesh && !o.children.length) { o.updateMatrix(); o.matrixAutoUpdate = false; } // the city never moves, and traffic and people place their own copies
 const hero = new Hero(world, scene, await loadHero(renderer, reflect));
@@ -79,12 +79,16 @@ style.on = (what, got) => { if (jobs.stage === 'run') jobs.points += got; }; // 
 const story = new Story(jobs, world, scene, { put, pause: jobs.ui.pause, rival: async () => twin(hero) });
 const surprises = new Surprises(world, scene, hero, traffic, people, jobs, { chime: (...notes) => sound.chime(...notes), award: (name, points) => style.award(name, points), kerb: (x, z) => jobs.kerb(x, z) });
 const rewards = new Rewards(world, scene, hero, { style, jobs, story, surprises }, { chime: (...notes) => sound.chime(...notes) });
+const title = new Title(world, scene, camera, renderer, hero, sky, traffic, quality);
 let playing = false, last = 0, tick = 0;
 
 function put(x, z, y = 0, heading = 3.03) {
+  if (title.on) title.leave();
   const p = y ? { x, y, z } : world.openSpot(x, z);
   hero.place(p.x, y ? world.floorAt(x, z, y) : world.floorAt(p.x, p.z, p.y + 0.3), p.z, heading); follow.snap(hero); traffic.fresh = people.fresh = true;
 }
+/** From the start screen to where the game begins. */
+function begin() { put(56, -28); tick = 0; follow.pitch = 0.02; follow.update(0.1, hero, { x: 0, y: 0 }); hero.update(0.016, new THREE.Vector3(), false, false, false); }
 function travel([, x, z, y, heading]) { jobs.drop(); put(x, z, y, heading); showMap(false); if (matchMedia('(pointer: fine)').matches) input.capture(); }
 function showMap(open) {
   $('map').hidden = !open; sound.pause(open); input.enabled = playing && !open; input.release();
@@ -145,6 +149,7 @@ function loop(now) {
 }
 
 function play() {
+  if (title.on) begin(); for (const d of document.querySelectorAll('#title dialog[open]')) d.close();
   document.body.classList.add('playing'); playing = input.enabled = true; last = performance.now();
   if (matchMedia('(pointer: fine)').matches) input.capture();
   sound.start(); showSound(); $('view').focus(); requestAnimationFrame(loop);
@@ -159,17 +164,19 @@ $('sound').addEventListener('click', () => mixer(true)); $('mixed').addEventList
 for (const n of ['music', 'effects']) $(n).addEventListener('input', () => { if (sound.muted) sound.mute(false); sound.volume(n, $(n).value / 100); showSound(); if (n === 'effects') sound.hero('land', 0.5, hero.pos); });
 $('close').addEventListener('click', () => showMap(false));
 addEventListener('keydown', (e) => { if (!$('mixer').hidden && e.code === 'Escape') { e.stopImmediatePropagation(); mixer(false); } if (!$('map').hidden && (e.code === 'KeyM' || e.code === 'Escape')) { e.stopImmediatePropagation(); showMap(false); } if (jobs.open && (e.code === 'KeyJ' || e.code === 'KeyU' || e.code === 'Escape')) { e.stopImmediatePropagation(); jobs.close(); } }, true);
-addEventListener('resize', () => { quality.apply(camera); if (!playing) draw(); });
+addEventListener('resize', () => { quality.apply(camera); if (title.on) title.frame(0); if (!playing) draw(); });
 
-put(56, -28); setTime('golden'); quality.apply(camera); follow.pitch = 0.02; follow.update(0.1, hero, { x: 0, y: 0 }); hero.update(0.016, new THREE.Vector3(), false, false, false);
-stage('Preparing the light');
-await sky.ready; await renderer.compileAsync(scene, camera); const mend = await upload(renderer, scene, camera, env, quality.phone); // all of it goes up before play, or frames stall when a part is first seen
+setTime('golden'); quality.apply(camera); title.enter();
+stage('Preparing the light', 0.66, 2);
+await sky.ready; await renderer.compileAsync(scene, camera); const mend = await upload(renderer, scene, camera, env, quality.phone, (k) => stage('Preparing the light', 0.7 + 0.3 * k)); // all of it goes up before play, or frames stall when a part is first seen
 renderer.shadowMap.needsUpdate = true; draw();
-$('stage').hidden = true; $('play').hidden = false; $('play').focus();
+if (story.done || rewards.data.rivets.length) { $('saved').textContent = `${story.done} of ${story.chapters.length} chapters done · ${rewards.data.rivets.length} of ${RIVETS.length} rivets`; $('saved').hidden = false; }
+$('stage').hidden = true; $('play').hidden = false; if (!document.querySelector('#title dialog[open]')) $('play').focus({ focusVisible: false }); // someone may be reading the controls
+$('poster').classList.add('gone'); setTimeout(() => $('poster').remove(), 1500); title.run(draw); // the still gives way to the live view, and its memory with it
 
 // Test hook: render one frame from a given place.
 window.shot = (o) => {
-  playing = false; renderer.shadowMap.needsUpdate = true; renderer.setPixelRatio(1);
+  playing = title.on = false; renderer.shadowMap.needsUpdate = true; renderer.setPixelRatio(1);
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h, false); camera.aspect = w / h; camera.fov = o.fov ?? 62; camera.updateProjectionMatrix();
   sky.eyes = 1; sky.set(o.time ?? 'golden', renderer);
@@ -184,4 +191,4 @@ window.shot = (o) => {
   renderer.render(scene, camera);
   return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, hero: hero.pos.toArray(), url: renderer.domElement.toDataURL('image/jpeg', 0.92) };
 };
-window.game = { scene, traffic, people, world, hero, input, follow, step, draw, put, map, quality, data, PLACES, jobs, story, travel, sky, sound, style, surprises, rewards }; window.ready = true;
+window.game = { scene, traffic, people, world, hero, input, follow, step, draw, put, map, quality, data, PLACES, jobs, story, travel, sky, sound, style, surprises, rewards, title, begin }; window.ready = true;
