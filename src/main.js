@@ -20,7 +20,7 @@ import { Input } from './input.js';
 import { Follow } from './camera.js';
 import { Quality } from './quality.js';
 import { Traffic } from './traffic.js';
-import { People } from './people.js';
+import { People, peoplePicture } from './people.js';
 import { CityMap, PLACES } from './map.js';
 import { Jobs } from './jobs.js';
 import { slimAll, upload } from './lean.js';
@@ -58,7 +58,7 @@ buildChinatown(data, world, scene);
 buildPlaces(data, world, scene);
 buildRails(data, world, scene);
 await shrink();
-const traffic = new Traffic(data, world, scene), people = new People(await (await fetch(stamped('./assets/people.json'))).json(), data, world, scene);
+const traffic = new Traffic(data, world, scene), people = new People(await (await fetch(stamped('./assets/people.json'))).json(), await peoplePicture(), data, world, scene);
 for (const o of scene.children) if (o.isMesh && !o.children.length) { o.updateMatrix(); o.matrixAutoUpdate = false; } // the city never moves, and traffic and people place their own copies
 const hero = new Hero(world, scene, await loadHero(renderer, reflect));
 sky.set('golden', renderer);

@@ -17,15 +17,15 @@ const ease = (a, b, rate, dt) => a + (b - a) * (1 - Math.exp(-rate * dt));
 
 export async function loadHero(renderer, reflect) {
   const gltf = await new GLTFLoader().loadAsync('./assets/hero/hero.glb'), pmrem = new THREE.PMREMGenerator(renderer);
-  reflect.mapping = THREE.EquirectangularReflectionMapping;
-  const envMap = pmrem.fromEquirectangular(reflect).texture; pmrem.dispose();
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256; c.getContext('2d').drawImage(reflect.image, 0, 0, 512, 256); // cloth and skin only need a rough idea of the street
+  const small = new THREE.CanvasTexture(c); small.colorSpace = reflect.colorSpace; small.mapping = THREE.EquirectangularReflectionMapping; const envMap = pmrem.fromEquirectangular(small).texture; pmrem.dispose(); small.dispose(); c.width = 0;
   gltf.scene.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = o.receiveShadow = true; o.frustumCulled = false;
     const m = o.material;
-    if (m.name === 'jeans') m.normalMap.userData.small = true; m.envMap = envMap; m.envMapIntensity = { skin: 0.45, hair: 0.8, eyes: 1.2 }[m.name] ?? 0.4;
+    if (m.name === 'jeans') m.normalMap.userData.small = true; if (m.name === 'hair') m.map.userData.small = true; if (m.alphaTest) m.alphaToCoverage = true; m.envMap = envMap; m.envMapIntensity = { skin: 0.45, hair: 0.8, eyes: 1.2 }[m.name] ?? 0.4;
     lit(m, 'hero-' + m.name, m.name !== 'skin' ? null : ((s) => { // light bleeding softly through skin
-      s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n{ float rim = pow(1. - abs(dot(normalize(vViewPosition), normalize(vNormal))), 3.); totalEmissiveRadiance += diffuseColor.rgb * vec3(.4, .17, .11) * (.1 + rim * .3) * (1. - uNight * .8); }');
+      s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n{ float rim = pow(1. - abs(dot(normalize(vViewPosition), normalize(vNormal))), 3.); totalEmissiveRadiance += diffuseColor.rgb * vec3(.36, .17, .12) * (.06 + rim * .22) * (1. - uNight * .8); }');
     }));
   });
   return gltf.scene;

@@ -210,7 +210,7 @@ def hoodie(body, to_m, joints):
         if arms[i] < 0.5:
             q[1] = max(q[1], waist)
     quads = [[index[v] for v in f] for f in faces]
-    for _ in range(1):  # split each face in four for smoother folds
+    for _ in range(2):  # split each face in four, twice, for smoother folds
         mids, new = {}, []
 
         def midpoint(ids):
@@ -271,17 +271,31 @@ def hoodie(body, to_m, joints):
     gap = np.sum((out - P) * N, axis=1)
     out += N * np.maximum(0.006 - gap, 0)[:, None]
     x, y, z = P.T
-    creases = 0.0045 * np.sin(y * 95 + 9 * np.sin(x * 14 + z * 9)) * np.exp(-((edge - 0.11) / 0.07) ** 2)
-    creases += np.where(arms > 0.5, 0.005 * np.sin(to_elbow * 120 + 5 * np.sin(z * 40)) * np.exp(-((to_elbow - 0.03) / 0.07) ** 2), 0)
-    creases += 0.003 * np.sin(x * 38 + y * 22 + 3 * np.sin(y * 17)) * (arms < 0.5)
+
+    def folds(a, b, sharp=0.55):
+        """Soft valleys between rounded ridges, as cloth gathers."""
+        return np.abs(np.sin(a + 1.7 * np.sin(b))) ** sharp - 0.68
+
+    sleeve = arms > 0.5
+    round_arm = np.arctan2(z - np.where(P[:, 0] > 0, elbow["L"][2], elbow["R"][2]), y - np.where(P[:, 0] > 0, elbow["L"][1], elbow["R"][1]))
+    gather = np.exp(-((edge - 0.11) / 0.06) ** 2)  # cloth piling up above the cuffs and hem
+    creases = 0.008 * folds(edge * 62 + 0.8 * np.sin(round_arm * 2), x * 16 + z * 11) * gather
+    creases += np.where(sleeve, 0.0085 * folds(to_elbow * 74 + 0.9 * np.sin(round_arm + 0.6), z * 30) * np.exp(-((to_elbow - 0.02) / 0.085) ** 2), 0)
+    armpit = np.minimum(*(np.linalg.norm(P - (joints["arm" + s] + [0, -0.09, 0]), axis=1) for s in "LR"))
+    creases += 0.0075 * folds(armpit * 55, y * 9 + z * 14) * np.exp(-((armpit - 0.06) / 0.1) ** 2)  # pulled from under the arms
+    creases += 0.0035 * folds(x * 21 + y * 15, y * 11 + x * 5) * ~sleeve
+    creases = relax(creases[:, None], 1, 0.35)[:, 0]
     out += N * (creases * ramp)[:, None]
+    dip = creases * ramp
+    shade = np.clip(1 + 26 * np.minimum(dip, 0.004) + 8 * (dip - relax(dip[:, None], 6)[:, 0]) / 0.004 * 0.03, 0.72, 1.08)  # less light in the valleys
+    shade *= 1 - 0.28 * np.exp(-((armpit - 0.02) / 0.06) ** 2)
     if True:
         hem = (arms < 0.5) & (P[:, 1] < waist + 0.004)
         out[hem, 1] = waist
 
     mesh = Mesh()
     for i in range(len(out)):
-        rib = 0.86 if edge[i] < 0.05 else 1.0
+        rib = 0.86 if edge[i] < 0.05 else shade[i]
         mesh.add(out[i], ((out[i][0] + 0.7 * out[i][2]) * 5, out[i][1] * 5), wts[i], (rib, rib, rib))
     for q in quads:
         mesh.tri += [(q[0], q[1], q[2]), (q[0], q[2], q[3])]
@@ -423,16 +437,23 @@ def main(mh, assets, out):
             return Image.fromarray((np.clip(np.dstack([rgb * gain, a[..., 3:]]), 0, 1) * 255).astype(np.uint8))
         return edit
 
+    def strands(colour, strength):
+        """One plain hair colour, with the picture's own soft edges."""
+        def edit(im):
+            a = np.asarray(im)[..., 3:].astype(np.float32) * strength
+            return Image.fromarray(np.dstack([np.full(a.shape[:2] + (3,), colour, np.uint8), a.astype(np.uint8)]))
+        return edit
+
     c, h, e = f"{assets}/clothes/male_casualsuit04/male_casualsuit04", f"{assets}/hair/short01/short01", f"{assets}/eyebrows/eyebrow001/eyebrow001"
     materials = [
-        ("skin", skin, dict(map=texture(f"{assets}/skins/young_asian_male/young_lightskinned_male_diffuse3.png", 2048), rough=0.55)),
+        ("skin", skin, dict(map=texture(f"{assets}/skins/young_asian_male/young_lightskinned_male_diffuse3.png", 2048, edit=tone(1.0, (1.06, 1.0, 0.95), 1.12, 0.78)), rough=0.5)),
         ("hoodie", top, dict(map=marl(), normal=fleece(), rough=0.95, double=True)), ("cord", cord, dict(rough=0.9)),
         ("jeans", jeans, dict(map=texture(c + "_diffuse.png", 1024, edit=tone(0.72, (1, 1, 1), 0.7, 1.0)), normal=texture(c + "_normal.png", 1024), rough=0.9, double=True)),
         ("shoes", shoes, dict(map=texture(f"{assets}/clothes/shoes02/shoes02_diffuse.png", 512, edit=tone(1.35, (1, 0.98, 0.94), 0.7)), rough=0.7)),
-        ("hair", hair, dict(map=texture(h + "_diffuse.png", 1024, "PNG", edit=tone(1.5, (1.0, 0.72, 0.52), 1.0)), rough=0.6, cut=0.35, double=True)),
-        ("brows", brows, dict(map=texture(e + ".png", 256, "PNG", edit=tone(1, (0.2, 0.13, 0.09), 0.2)), rough=0.8, cut=0.3)),
-        ("lashes", lashes, dict(map=texture(f"{assets}/eyelashes/eyelashes01/eyelashes01.png", 256, "PNG"), rough=0.8, cut=0.3, double=True)),
-        ("eyes", eyes, dict(map=texture(f"{assets}/eyes/materials/brown_eye.png", 256, edit=tone(1.15, (1, 0.86, 0.72), 1.0, 0.25)), rough=0.15)),
+        ("hair", hair, dict(map=texture(h + "_diffuse.png", 1024, "PNG", edit=tone(1.9, (1.0, 0.78, 0.6), 1.0)), rough=0.6, cut=0.35, double=True)),
+        ("brows", brows, dict(map=texture(e + ".png", 512, "PNG", edit=strands((66, 45, 32), 0.8)), rough=0.9, soft=True)),
+        ("lashes", lashes, dict(map=texture(f"{assets}/eyelashes/eyelashes01/eyelashes01.png", 256, "PNG", edit=strands((48, 34, 26), 0.6)), rough=0.9, soft=True, double=True)),
+        ("eyes", eyes, dict(map=texture(f"{assets}/eyes/materials/brownlight_eye.png", 512, edit=tone(1.2, (1, 0.95, 0.9), 1.0, 0.75)), rough=0.12)),
     ]
     write_glb(out, joints, parent, materials)
     print("height", max(p[1] for p in hair.p), "triangles", sum(len(m.tri) for _, m, _ in materials), "bones", len(joints))
@@ -484,6 +505,8 @@ def write_glb(path, joints, parent, materials):
             mat["normalTexture"] = tex(o["normal"])
         if "cut" in o:
             mat |= {"alphaMode": "MASK", "alphaCutoff": o["cut"]}
+        if "soft" in o:
+            mat["alphaMode"] = "BLEND"
         mats.append(mat)
     nodes = []
     for b in order:

@@ -2,14 +2,17 @@
 import * as THREE from 'three';
 import { lit } from './sky.js';
 
-const REACH = 120, CLOSE = 26, FAR = 48, SKINS = ['#e2b493', '#d3a27e', '#c08a64', '#8d5b3e', '#5f3b29', '#edc4a6'];
-const TOPS = ['#e8e4da', '#26303d', '#7d2f2b', '#3f5f55', '#8c98a5', '#c9a765', '#1c1d20', '#5b6f93', '#b9736a', '#d9dde0'], BOTTOMS = ['#2b3a55', '#1f2126', '#6d6455', '#3e4b63', '#4a4a4c', '#8d8470'];
-const SUITS = ['#23262d', '#2d3442', '#4a4c50', '#3b342e'], HAIRS = ['#1b1512', '#2c1e15', '#4b3220', '#8a6339', '#6b6864', '#15120f'];
+const REACH = 120, CLOSE = 26, FAR = 48, SKINS = ['#d9b096', '#cfa184', '#b98a69', '#a87a5c', '#e2bda6'];
+const TOPS = ['#e8e4da', '#38445a', '#7a4440', '#3f5f55', '#8c98a5', '#b9a37a', '#38393e', '#5b6f93', '#a9837a', '#d9dde0'];
+const SUITS = ['#363a44', '#3d475c', '#5a5c61', '#4a423b'], HAIRS = ['#2e2520', '#453225', '#5d4231', '#94704a', '#827c76', '#28211e'];
+const DENIM = ['#3d5674', '#2c3d55', '#5b7596', '#23262c'], DARK = ['#1f2126', '#2a2d38', '#33302f', '#3d3a45'];
+// for each kind in assets/people.json: jacket or shirt, lower garment (none: the same), skin and hair
+const STYLE = [{ bottom: DENIM }, { top: SUITS }, { bottom: DENIM }, { top: ['#c9ced6', '#d8cdbd', '#9fb0c8', '#c9a3a3'], bottom: DARK }, { bottom: DENIM, skin: ['#8f6248', '#a87657', '#7a523c'], hair: ['#241e1b', '#2b2420'] }, { bottom: DENIM }];
 const pick = (l) => l[Math.floor(Math.random() * l.length)];
 
 const WALK = /* glsl */ `
-attribute vec4 limb; attribute vec2 part; attribute vec3 cTop, cBottom, cSkin, cHair; attribute vec2 stride;
-uniform vec4 uLegs, uArms; varying vec3 vCloth;
+attribute vec4 limb; attribute float part; attribute vec3 cTop, cBottom, cSkin, cHair; attribute vec2 stride;
+uniform vec4 uLegs, uArms; varying vec3 vTint; varying float vHair;
 void bend(inout vec3 p, inout vec3 n, vec2 pivot, float a) { // turn about the x axis through pivot (y, z)
   float s = sin(a), c = cos(a); vec2 q = p.yz - pivot;
   p.yz = pivot + vec2(q.x * c - q.y * s, q.x * s + q.y * c); n.yz = vec2(n.y * c - n.z * s, n.y * s + n.z * c);
@@ -21,22 +24,26 @@ void walk(inout vec3 p, inout vec3 n) {
   bend(p, n, uArms.zw, limb.w * -(.18 + ride * .5 + k * (.22 - .15 * sin(a))));
   bend(p, n, uArms.xy, limb.z * (k * .4 * sin(a) - ride * .8));
   p.y -= k * .028 * (1. - abs(cos(stride.x)));
-  vCloth = (part.x < .5 ? cSkin : part.x < 1.5 ? cTop : part.x < 2.5 ? cBottom : part.x < 3.5 ? cHair : part.x < 4.5 ? vec3(.05) : vec3(.8)) * part.y * 1.6;
+  vTint = 2. * (part < .5 ? cSkin : part < 1.5 ? cTop : part < 2.5 ? cBottom : cHair); vHair = part > 2.5 && part < 3.5 ? 1. : 0.;
 }`;
 
 const unpack = (s, T) => new T(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer);
 
 /** A rougher copy for the distance: points that share a small cube become one. */
 function rough(l, size = 75) {
-  const p = unpack(l.p, Int16Array), n = unpack(l.n, Int8Array), w = unpack(l.w, Uint8Array), f = unpack(l.f, Uint8Array), idx = unpack(l.i, Uint16Array), seen = new Map(), keep = [], to = [];
-  for (let v = 0; v < p.length / 3; v++) { const key = [0, 1, 2].map((k) => Math.round(p[v * 3 + k] / size)).join() + ',' + f[v * 2]; if (!seen.has(key)) { seen.set(key, keep.length); keep.push(v); } to[v] = seen.get(key); }
+  const p = unpack(l.p, Int16Array), n = unpack(l.n, Int8Array), w = unpack(l.w, Uint8Array), u = unpack(l.u, Uint16Array), f = unpack(l.f, Uint8Array), idx = unpack(l.i, Uint16Array), seen = new Map(), keep = [], to = [];
+  for (let v = 0; v < p.length / 3; v++) { const key = [0, 1, 2].map((k) => Math.round(p[v * 3 + k] / size)).join() + ',' + f[v] + ',' + (u[v * 2] >> 11) + ',' + (u[v * 2 + 1] >> 11); // and nearly the same spot in the picture
+    if (!seen.has(key)) { seen.set(key, keep.length); keep.push(v); } to[v] = seen.get(key); }
   const i = []; for (let t = 0; t < idx.length; t += 3) { const [a, b, c] = [to[idx[t]], to[idx[t + 1]], to[idx[t + 2]]]; if (a !== b && b !== c && a !== c) i.push(a, b, c); }
   const take = (a, k, T) => T.from(keep.flatMap((v) => [...a.slice(v * k, v * k + k)]));
-  return { p: take(p, 3, Int16Array), n: take(n, 3, Int8Array), w: take(w, 4, Uint8Array), f: take(f, 2, Uint8Array), i: Uint16Array.from(i) };
+  return { p: take(p, 3, Int16Array), n: take(n, 3, Int8Array), w: take(w, 4, Uint8Array), u: take(u, 2, Uint16Array), f: take(f, 1, Uint8Array), i: Uint16Array.from(i) };
 }
 
+/** Faces, clothes, hair and shoes of every kind of passer-by, made by tools/build_people.py. */
+export async function peoplePicture() { const t = await new THREE.TextureLoader().loadAsync('./assets/people.webp'); return Object.assign(t, { flipY: false, colorSpace: THREE.SRGBColorSpace, anisotropy: 4, userData: { whole: true } }); }
+
 export class People {
-  constructor(kinds, data, world, scene, count = 44) {
+  constructor(kinds, map, data, world, scene, count = 44) {
     this.world = world; this.scene = scene; this.o = new THREE.Object3D(); this.near = true;
     this.segs = [];
     for (const lines of Object.values(data.streets)) for (const l of lines) for (let i = 0; i + 3 < l.length; i += 2) {
@@ -49,21 +56,22 @@ export class People {
         s.uniforms.uLegs = { value: legs }; s.uniforms.uArms = { value: arms };
         s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${WALK}`);
       };
-      const mat = lit(new THREE.MeshLambertMaterial(), 'people', (s) => {
+      const mat = lit(new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide }), 'people', (s) => {
         animate(s);
         s.vertexShader = s.vertexShader.replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvec3 posed = position; walk(posed, objectNormal);').replace('#include <begin_vertex>', 'vec3 transformed = posed;');
-        s.fragmentShader = s.fragmentShader.replace('void main() {', 'varying vec3 vCloth;\nvoid main() {').replace('#include <color_fragment>', 'diffuseColor.rgb = vCloth;');
+        s.fragmentShader = s.fragmentShader.replace('void main() {', 'varying vec3 vTint; varying float vHair;\nvoid main() {').replace('#include <map_fragment>', `vec4 cloth = texture2D(map, vMapUv); if (cloth.a < .38) discard;
+          diffuseColor.rgb = cloth.rgb * mix(vec3(1.), vTint, max(vHair, cloth.a * 2. - 1.));`);
       });
       const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
       depth.onBeforeCompile = (s) => { animate(s); s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', 'vec3 posed = position, unused = vec3(0.); walk(posed, unused); vec3 transformed = posed;'); };
       depth.customProgramCacheKey = () => 'people-depth';
-      const full = k.lods.map((l) => ({ p: unpack(l.p, Int16Array), n: unpack(l.n, Int8Array), w: unpack(l.w, Uint8Array), f: unpack(l.f, Uint8Array), i: unpack(l.i, Uint16Array) }));
+      const full = k.lods.map((l) => ({ p: unpack(l.p, Int16Array), n: unpack(l.n, Int8Array), w: unpack(l.w, Uint8Array), u: unpack(l.u, Uint16Array), f: unpack(l.f, Uint8Array), i: unpack(l.i, Uint16Array) }));
       return [...full, rough(k.lods[1])].map((l, level) => {
         const g = new THREE.BufferGeometry(), p = l.p, max = level ? count : 14;
         g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(p, (v) => v / 1000), 3));
         g.setAttribute('normal', new THREE.BufferAttribute(Float32Array.from(l.n, (v) => v / 127), 3));
         g.setAttribute('limb', new THREE.BufferAttribute(l.w, 4, true));
-        g.setAttribute('part', new THREE.BufferAttribute(Float32Array.from(l.f, (v, i) => (i % 2 ? v / 255 : v)), 2));
+        g.setAttribute('part', new THREE.BufferAttribute(Float32Array.from(l.f), 1)); g.setAttribute('uv', new THREE.BufferAttribute(l.u, 2, true));
         g.setIndex(new THREE.BufferAttribute(l.i, 1));
         for (const n of ['cTop', 'cBottom', 'cSkin', 'cHair']) g.setAttribute(n, new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3).setUsage(THREE.DynamicDrawUsage));
         g.setAttribute('stride', new THREE.InstancedBufferAttribute(new Float32Array(max * 2), 2).setUsage(THREE.DynamicDrawUsage));
@@ -74,9 +82,9 @@ export class People {
       });
     });
     this.list = Array.from({ length: count }, (_, i) => {
-      const kind = i % kinds.length, colour = (c) => new THREE.Color(c), top = colour(kind === 1 ? pick(SUITS) : pick(TOPS));
+      const kind = i % kinds.length, colour = (c) => new THREE.Color(c), style = STYLE[kind] ?? {}, top = colour(pick(style.top ?? TOPS));
       return { kind, x: 1e6, z: 1e6, y: 0, heading: 0, speed: 1.15 + Math.random() * 0.5, v: 0, phase: Math.random() * 6, turn: 0, wait: 0, size: 0.95 + Math.random() * 0.09, stuck: 0,
-        cTop: top, cBottom: kind === 1 ? top : colour(pick(BOTTOMS)), cSkin: colour(pick(SKINS)), cHair: colour(pick(HAIRS)) };
+        cTop: top, cBottom: style.bottom ? colour(pick(style.bottom)) : top, cSkin: colour(pick(style.skin ?? SKINS)), cHair: colour(pick(style.hair ?? HAIRS)) };
     });
     this.fresh = true;
   }
