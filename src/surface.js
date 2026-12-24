@@ -57,6 +57,17 @@ vec3 texel(vec2 uv, float layer) { return texture(uColorMaps, vec3(uv, layer)).r
 vec3 texelNormal(vec2 uv, float layer, float strength) { vec2 n = texture(uNormalMaps, vec3(uv, layer)).xy * 2. - 1.; return normalize(vec3(n * strength, sqrt(max(1. - dot(n, n), .05)))); }
 `;
 
+/** The street as polished things mirror it: a photo whose pale sky is swapped for ours. */
+export const MIRROR = /* glsl */ `
+vec3 mirror(vec3 d, float turn, float blur) {
+  vec2 uv = vec2(atan(d.z, d.x) / 6.28318 + turn, .5 + asin(clamp(d.y, -1., 1.)) / 3.14159);
+  vec3 photo = textureLod(uReflect, uv, blur).rgb;
+  float sky = smoothstep(.5, .8, min(photo.r, photo.b)) * smoothstep(0., .12, d.y); // the photo's pale sky becomes ours
+  vec3 tint = mix(uHorizon, vec3(1.), .35) * mix(1.05, .06, uNight);
+  return mix(photo * tint, skyView(normalize(vec3(d.x, abs(d.y) + .03, d.z))), sky);
+}
+`;
+
 export const FACADE = /* glsl */ `
 vec3 glow = vec3(0.); float soften = 0.; // how blurred a shop's photo is from this far
 uniform highp sampler2DArray uRooms;
@@ -100,14 +111,7 @@ vec3 room(vec2 p, vec3 r, vec3 size, float seed, bool shop, out float bright) {
   return c * bright;
 }
 
-vec3 mirror(vec3 d, float turn, float blur) {
-  vec2 uv = vec2(atan(d.z, d.x) / 6.28318 + turn, .5 + asin(clamp(d.y, -1., 1.)) / 3.14159);
-  vec3 photo = textureLod(uReflect, uv, blur).rgb;
-  float sky = smoothstep(.5, .8, min(photo.r, photo.b)) * smoothstep(0., .12, d.y); // the photo's pale sky becomes ours
-  vec3 tint = mix(uHorizon, vec3(1.), .35) * mix(1.05, .06, uNight);
-  return mix(photo * tint, skyView(normalize(vec3(d.x, abs(d.y) + .03, d.z))), sky);
-}
-
+${MIRROR}
 /** Brickwork in stretcher bond, melting into one colour with distance. */
 vec3 bricks(vec2 p, vec2 fw, vec3 c) {
   const vec2 size = vec2(.24, .086); vec2 b = p / size, w = fw / size; b.x += .5 * mod(floor(b.y), 2.);

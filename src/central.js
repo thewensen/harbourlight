@@ -9,7 +9,6 @@ import { insideRings, ringArea } from './world.js';
 import { height } from './ground.js';
 import { lit } from './sky.js';
 import { openTrack, walk } from './rails.js';
-import { tramShapes } from './traffic.js';
 
 const STONE = '#c9ae80', TRIM = '#dac8a2', STEEL = '#59605f', DARK = '#23282a', ROOF = '#7b8587', FLOOR = 18.45; // the concourse and the tram terrace share one level
 
@@ -195,13 +194,11 @@ function station(site, world) {
 
 /** A tram waiting at the front door, on the inner track of the terrace. */
 function tram(f) {
-  const [cab, middle] = tramShapes(), rail = -1.6; // metres from the middle of the terrace
-  f.put(PLAIN, (s) => {
-    [[cab, -1], [middle, 1], [middle, 1], [middle, 1], [cab, 1]].forEach(([part, way], i) => {
-      const u0 = (i - 2) * 6.6 - 4; f.solid(u0, rail, 6.8, 2.6, FLOOR - 1, FLOOR + 3.5);
-      for (let k = 0; k < part.p.length; k += 3) { const [x, y, z] = f.P(u0 + way * part.p[k + 2], FLOOR + 0.05 + part.p[k + 1], rail + way * part.p[k]); s.p.push(x, y, z); s.n.push(...f.N(way * part.n[k + 2], part.n[k + 1], way * part.n[k])); s.c.push(part.c[k], part.c[k + 1], part.c[k + 2]); }
-    });
-  });
+  const rail = -1.6; f.world.parked = []; // drawn along with the moving trams; rail: metres from the middle of the terrace
+  for (let i = 0; i < 5; i++) {
+    const u0 = (i - 2) * 6.6 - 4, way = i ? 1 : -1; f.solid(u0, rail, 6.8, 2.6, FLOOR - 1, FLOOR + 3.5);
+    const [x, y, z] = f.P(u0, FLOOR + 0.05, rail), [nx, , nz] = f.N(way, 0, 0); f.world.parked.push({ x, y, z, heading: Math.atan2(nx, nz), cab: i % 4 === 0 });
+  }
 }
 
 function clockTower(f) {
