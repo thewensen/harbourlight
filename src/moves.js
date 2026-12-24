@@ -24,7 +24,7 @@ export function findVault(world, pos, dx, dz, speed) {
   const y = thin ? world.floorAt(x, z, top + 0.1) : world.floorAt(x, z, top + 0.2);
   if (y < pos.y - 2.5 || !stands(world, x, z, y)) return null;
   const mid = (front + (thin ? far : end)) / 2; if (!free(world, pos.x + dx * mid, pos.z + dz * mid, top)) return null;
-  return { kind: thin ? 'vault' : 'step', t: 0, time: end / Math.max(5.2, speed * 0.9), from: { x: pos.x, y: pos.y, z: pos.z }, top, to: { x, y: thin ? Math.max(y, pos.y - 0.5) : y, z }, dir: { x: dx, z: dz }, out: Math.max(4.5, speed * 0.92) };
+  return clear(world, { kind: thin ? 'vault' : 'step', t: 0, time: end / Math.max(5.2, speed * 0.9), from: { x: pos.x, y: pos.y, z: pos.z }, top, to: { x, y: thin ? Math.max(y, pos.y - 0.5) : y, z }, dir: { x: dx, z: dz }, out: Math.max(4.5, speed * 0.92) });
 }
 
 /** In the air against a wall whose edge is within arm's reach: up and over it. */
@@ -35,10 +35,13 @@ export function findLedge(world, pos, dx, dz, speed) {
   for (let y = pos.y + 0.4; y < top + 1.7; y += 0.4) if (world.isSolid(pos.x, pos.z, y)) return null; // nothing overhead
   const x = pos.x + dx * (front + 0.45), z = pos.z + dz * (front + 0.45), y = world.floorAt(x, z, top + 0.2);
   if (y < top - 0.7 || !stands(world, x, z, y)) return null;
-  return { kind: 'ledge', t: 0, time: 0.26 + (top - pos.y) * 0.15, from: { x: pos.x, y: pos.y, z: pos.z }, top, to: { x, y, z }, dir: { x: dx, z: dz }, out: Math.min(5, Math.max(2.5, speed * 0.6)) };
+  return clear(world, { kind: 'ledge', t: 0, time: 0.26 + (top - pos.y) * 0.15, from: { x: pos.x, y: pos.y, z: pos.z }, top, to: { x, y, z }, dir: { x: dx, z: dz }, out: Math.min(5, Math.max(2.5, speed * 0.6)) });
 }
 
 const smooth = (u) => u * u * (3 - 2 * u);
+
+/** Rehearse a move, and give it up if the body would pass through something beside or beyond the obstacle. */
+function clear(world, m) { const p = { x: 0, y: 0, z: 0 }; for (let i = 0; i < 32; i++) { follow(m, m.time / 32, p); if (world.isSolid(p.x, p.z, p.y + 0.9)) return null; } m.t = 0; return m; }
 
 /** Move pos along the path. Returns true when it is finished. */
 export function follow(m, dt, pos) {

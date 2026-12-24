@@ -20,7 +20,7 @@ Courier runs: press J or Jobs. Collect a parcel, pass the amber beacons, and lan
 
 Streets: cars, vans, buses, trams and ferries are built in code and painted by shaders (`src/vehicles.js`), generic on purpose, with no real makes or badges; `src/traffic.js` drives them. Tyre tracks, iron covers and gutters are laid out around the player by `src/wear.js`.
 
-Moving: running into anything between knee and chest height vaults or steps onto it, a ledge just in reach is pulled up onto (`src/moves.js`), and a fast landing on the run turns into a roll. Poses are in `src/pose.js`.
+Moving: running into anything between knee and chest height vaults or steps onto it, a ledge just in reach is pulled up onto (`src/moves.js`), and a fast landing on the run turns into a roll. Poses are in `src/pose.js`. Walking and running are worked out from the ground up in `src/stride.js`: a foot on the ground stays where it landed, and the table at the top holds what a stride looks like at each speed.
 
 Sound: the effects are recordings, all CC0, in `audio/effects.mp3` (`tools/build_sounds.py` cuts it, `src/sound.js` plays it). The original music is written as note data in `src/music.js` and made in code when the game runs. The Sound button has mute and separate music and effects volumes; N also mutes.
 
