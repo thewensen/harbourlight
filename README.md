@@ -6,7 +6,9 @@ Controls: WASD or arrows to move, Shift to run, Space to jump, hold Space again 
 
 Swinging uses an original gadget: stringers, a pair of rigger's leather cuffs that shoot a pale, stretchy fibre. It fans out and sticks to real building walls (`src/grapple.js`). In the air there are flips, dives, wall runs and boosts (`src/stunts.js`), which score points (`src/style.js`). Between jobs, small emergencies turn up on the streets (`src/surprises.js`). Points buy upgrades and outfits, and 16 brass rivets are hidden on Sydney's landmarks (`src/rewards.js`); everything is earned by playing. Hold the mouse button and Space, or slide up from the Swing button, to pull yourself up the strand and over the edge of a roof.
 
-The story: five chapters, first on the job sheet (J or Jobs), about a courier, Eddie Marlow, his grandmother's invention, and a rival, Juno Vale. Chapters, talk and races are in `src/story.js`. Juno flies a recorded run from `data/races.json`; after changing a race route, the map or the swing, record it again with `node tools/build_races.cjs`.
+The story: eight chapters, first on the job sheet (J or Jobs), about a courier, Eddie Marlow, his grandmother's invention, and a rival, Juno Vale. Chapters, talk, races and choices are in `src/story.js`. Three times Eddie has to choose what to do for Juno (`WEIGHT`), and that decides which side she is on in the last chapter, which has two versions (`sides`). Juno flies a recorded run from `data/races.json`, as a rival or as a partner; after changing one of her routes, the map or the swing, record it again with `node tools/build_races.cjs [run]`. Progress is kept by chapter name in `harbourlight.saga`, so chapters can be added in between: a player who had finished gets the new ones, and then the ending again.
+
+Runs with a rule of their own (`src/missions.js`): following Harker without being seen, crossing the city without touching the street, and carrying eggs that break on hard landings. A run asks for one with `rule`.
 
 The opening (`src/opening.js`) plays once per browser, before the first chapter: a sunset chase up George Street that teaches the swing by nearly stopping time until each button is found. It can be replayed from the job sheet once a chapter is done.
 
@@ -41,7 +43,7 @@ Run it with any static server, for example `python3 -m http.server`, then open t
 - `tools/build_people.py <same two folders> assets/people.json assets/people.webp`: the passers-by.
 
 ## Tests
-`node tests/play.cjs [screenshot folder] [title|opening|menu|drones|desktop|traffic|swing|rewards|outfits|jobs|story|solid|moves|sound|pacing|phone|memory]` plays the game in headless Chromium.
+`node tests/play.cjs [screenshot folder] [title|opening|menu|drones|desktop|traffic|swing|rewards|outfits|jobs|story|juno|missions|solid|cliffs|moves|sound|pacing|phone|memory]` plays the game in headless Chromium.
 
 ## Credits
 - Map data © OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright), via Overture Maps Foundation. Some heights are estimated.

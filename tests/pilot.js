@@ -25,3 +25,10 @@ window.pilot = (job, watch, late = 0, choose = 1) => {
   }
   real.swing = real.up = false; I.keys.clear(); return J.end;
 };
+
+// Runs in the page: somebody on foot who follows whoever the run is about, and stops when they are this many metres away.
+window.stalk = (job, watch, keep = 50) => {
+  const { hero: h, input: I, step, follow, jobs: J } = game; I.enabled = true; if (J.job !== job) J.begin(job);
+  for (let i = 0; i < 20000 && J.goal; i++) { const g = J.goal, far = Math.hypot(g.x - h.pos.x, g.z - h.pos.z); follow.yaw = Math.atan2(g.x - h.pos.x, g.z - h.pos.z); I.keys = new Set(J.stage === 'fetch' || far > keep ? ['KeyW', 'ShiftLeft'] : []); step(1 / 60); if (watch?.(i, J)) return null; }
+  I.keys.clear(); return J.end;
+};

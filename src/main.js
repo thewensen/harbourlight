@@ -25,6 +25,7 @@ import { CityMap, PLACES } from './map.js';
 import { Jobs } from './jobs.js';
 import { slimAll, upload } from './lean.js';
 import { Story } from './story.js';
+import { Missions } from './missions.js';
 import { Surprises } from './surprises.js';
 import { Rewards, RIVETS } from './rewards.js';
 import { Wardrobe } from './outfits.js';
@@ -71,7 +72,7 @@ sky.set('golden', renderer);
 const TIMES = ['golden', 'day', 'night'];
 const input = new Input($('view'), { stick: $('stick'), knob: $('knob'), jump: $('jump'), swing: $('swing'), trick: $('trick') });
 const follow = new Follow(camera, world), quality = new Quality(renderer), map = new CityMap(data, $('minimap'), $('map'), travel);
-const sound = new Sound(world, data); const style = new Style(hero, { chime: (...notes) => sound.chime(...notes) }); hero.on = (what, k, name) => { sound.hero(what, k, hero.pos); style.heard(what, k, name); drones.heard(what); };
+const sound = new Sound(world, data); const style = new Style(hero, { chime: (...notes) => sound.chime(...notes) }); hero.on = (what, k, name) => { sound.hero(what, k, hero.pos); style.heard(what, k, name); drones.heard(what); jobs.missions?.heard(what, k); };
 if (quality.phone) sky.small();
 const jobs = new Jobs(world, scene, hero, {
   go: (x, z, heading) => { put(x, z, 0, heading); if (matchMedia('(pointer: fine)').matches) input.capture(); },
@@ -80,6 +81,7 @@ const jobs = new Jobs(world, scene, hero, {
   page: (name) => page(name),
   pause: (open) => { sound.pause(open); input.enabled = playing && !open; input.release(); if (open) document.exitPointerLock?.(); else if (matchMedia('(pointer: fine)').matches) input.capture(); },
 });
+jobs.missions = new Missions(world, scene, hero, { jobs, people });
 style.on = (what, got) => { if (jobs.stage === 'run') jobs.points += got; }; // moves made on a run count towards its score
 const story = new Story(jobs, world, scene, { put, pause: jobs.ui.pause, rival: async () => twin(hero) });
 const surprises = new Surprises(world, scene, hero, traffic, people, jobs, { chime: (...notes) => sound.chime(...notes), award: (name, points) => style.award(name, points), kerb: (x, z) => jobs.kerb(x, z) });
