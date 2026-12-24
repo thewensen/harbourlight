@@ -4,8 +4,8 @@ import * as THREE from 'three';
 import { Shape } from './shape.js';
 import { lit } from './sky.js';
 
-const RED = '#ff5a45', SEE = 85, NEAR = 32, HIDE = 3.2, JAM = 2.2; // metres they see, metres that count as close, seconds out of sight to lose them, seconds the cuffs are dead
-const PACE = 20, HURRY = 28, $ = (id) => document.getElementById(id), [A, B, C] = [0, 1, 2].map(() => new THREE.Vector3()), TURN = new THREE.Euler(0, 0, 0, 'YXZ');
+const RED = '#ff5a45', SEE = 62, NEAR = 26, HIDE = 1.8, BLIND = 2.6, JAM = 2.2; // metres they see, metres that count as close, seconds out of sight to lose them, seconds a dive blinds them (longer than that, so a dive always works), seconds the cuffs are dead
+const PACE = 13, SEEK = 6, $ = (id) => document.getElementById(id), [A, B, C] = [0, 1, 2].map(() => new THREE.Vector3()), TURN = new THREE.Euler(0, 0, 0, 'YXZ');
 const DODGE = { trick: 0.14, catch: 0.2, leap: 0.14, boost: 0.1, clean: 0.06 }; // how much of a look each move throws off
 
 /** Rings about a vertical axis at (x, z), from [radius, height, colour] rows. */
@@ -47,7 +47,7 @@ export class Drones {
 
   /**
    * Send some after the hero. kind: 'roam', 'job' or 'opening'. spots: where from, otherwise somewhere above the street that can see them.
-   * keen: how fast they get a good look. limit: seconds before they give up. pays: points for losing them. over(how) is told 'lost', 'jammed' or 'spent'.
+   * keen: how fast they get a good look. limit: seconds before they give up. While hunt.tied is set they keep up whatever he does. pays: points for losing them. over(how) is told 'lost', 'jammed' or 'spent'.
    */
   start({ kind = 'roam', count = 2, spots = null, keen = 1, limit = 80, pays = 300, over = null } = {}) {
     const { hero: h } = this; spots ??= this.#sky(count); if (!spots.length) return false;
@@ -55,21 +55,24 @@ export class Drones {
     spots.forEach((p, i) => { const d = this.flock[i]; d.on = d.root.visible = true; d.pos.set(p.x, p.y, p.z); d.vel.set(0, 0, 0); d.path = []; d.sees = true; d.yaw = Math.atan2(h.pos.x - p.x, h.pos.z - p.z); }); return true;
   }
   /** Gone at once, with nothing said. */
+  forget() { this.rest = 40; this.met = false; }
   stop() { this.hunt = null; this.away = 0; for (const d of this.flock) d.on = d.root.visible = d.ray.visible = false; $('hunt').hidden = true; }
+  /** They lose him, whatever they can see. */
+  lose() { if (this.hunt) this.#end('lost'); }
   /** The chase is over, and they climb away. */
   #end(how) { const { over } = this.hunt; this.hunt = null; this.away = 5; $('hunt').hidden = true; this.rest = 80 + Math.random() * 60; over?.(how); }
 
-  /** Clear places 45 to 75 metres off and above, with a view of the hero. */
+  /** Clear places 38 to 54 metres off and above, with a view of the hero. */
   #sky(count) {
     const { hero: { pos }, world: w } = this, out = [];
-    for (let k = 0; k < 90 && out.length < count; k++) { const a = Math.random() * 6.2832, r = 45 + Math.random() * 30, p = { x: pos.x + Math.sin(a) * r, y: Math.max(pos.y + 8, w.height(pos.x, pos.z) + 22) + Math.random() * 14, z: pos.z + Math.cos(a) * r }; if (!w.isSolid(p.x, p.z, p.y) && !w.pushOut({ ...p }, 2, 1) && this.#clear(p, pos) && out.every((q) => Math.hypot(q.x - p.x, q.z - p.z) > 6)) out.push(p); } return out;
+    for (let k = 0; k < 90 && out.length < count; k++) { const a = Math.random() * 6.2832, r = 38 + Math.random() * 16, p = { x: pos.x + Math.sin(a) * r, y: Math.max(pos.y + 8, w.height(pos.x, pos.z) + 22) + Math.random() * 14, z: pos.z + Math.cos(a) * r }; if (!w.isSolid(p.x, p.z, p.y) && !w.pushOut({ ...p }, 2, 1) && this.#clear(p, pos) && out.every((q) => Math.hypot(q.x - p.x, q.z - p.z) > 6)) out.push(p); } return out;
   }
   #clear(from, to) { A.set(to.x - from.x, to.y + 1.2 - from.y, to.z - from.z); const far = A.length(); return far < 1 || !this.world.raycast(from, A.divideScalar(far), far - 0.6); }
   /** Something close overhead: an awning, a bridge, a platform roof. */
   get covered() { const { pos } = this.hero; return this.world.floorAt(pos.x, pos.z, pos.y + 13) > pos.y + 2.4; }
 
   /** Told about everything the hero does; see hero.on. */
-  heard(what) { const n = this.hunt; if (!n) return; if (what === 'dive') n.blind = 1.7; if (DODGE[what]) n.lock = Math.max(0, n.lock - DODGE[what]); }
+  heard(what) { const n = this.hunt; if (!n) return; if (what === 'dive') n.blind = BLIND; if (DODGE[what]) n.lock = Math.max(0, n.lock - DODGE[what]); }
 
   update(dt) {
     const { jobs: J, hero: h, story, surprises, hunt: n } = this; this.time += dt; this.flash = Math.max(0, this.flash - dt);
@@ -85,13 +88,13 @@ export class Drones {
     const cover = this.covered; let any = 0, near = 1e9;
     for (const d of this.flock) if (d.on) {
       const far = d.pos.distanceTo(h.pos); near = Math.min(near, far);
-      if ((d.look -= dt) <= 0) { d.look = 0.1; const was = d.sees; d.sees = n.blind <= 0 && far < SEE && !(cover && far > 9) && this.#clear(d.pos, h.pos); if (d.sees) d.path.length = 0; else if (was) d.path = [h.pos.clone()]; }
+      if ((d.look -= dt) <= 0) { d.look = 0.1; const was = d.sees; d.sees = n.blind <= 0 && far < (n.tied ? 140 : SEE) && !(cover && far > 9 && !n.tied) && this.#clear(d.pos, h.pos); if (d.sees) d.path.length = 0; else if (was) { d.path = [h.pos.clone()]; d.dazed = 0.9; } }
       if (d.sees) any++; this.#fly(d, dt, far);
     }
     if (any || n.lost < 0.6) for (const d of this.flock) if (d.on && !d.sees && d.path.length < 200 && !(d.path.at(-1)?.distanceTo(h.pos) < 2)) d.path.push(h.pos.clone()); // the rest are told where to go by the one that can see
     n.seen = any > 0; n.near = near; const flat = Math.hypot(h.vel.x, h.vel.z);
-    if (any) { n.lost = 0; n.lock += dt * n.keen * (near < NEAR ? 0.12 : 0.07) * (any > 1 ? 1.25 : 1) * (flat > 17 ? 0.55 : 1); } else { n.lost += dt; n.lock = Math.max(0, n.lock - dt * 0.12); }
-    if (n.lock >= 1) this.#jam(); else if (n.lost >= HIDE) { if (n.kind !== 'opening') { this.style.award('Shook them off', n.pays); this.sound.chime('C5', 'E5', 'G5'); } this.#end('lost'); if (n.kind === 'job') this.rest = 16; } else if (n.time > n.limit) { if (n.kind === 'roam') J.say('Flat batteries', 'The drones have gone home'); this.#end('spent'); }
+    if (any) { n.lost = 0; n.lock += dt * n.keen * (near < NEAR ? 0.08 : 0.04) * (any > 1 ? 1.25 : 1) * (flat > 17 ? 0.55 : 1); } else { n.lost += dt; n.lock = Math.max(0, n.lock - dt * 0.12); }
+    if (n.lock >= 1) this.#jam(); else if (n.lost >= HIDE) { if (n.kind !== 'opening') { this.style.award('Shook them off', n.pays); this.sound.chime('C5', 'E5', 'G5'); } this.#end('lost'); if (n.kind === 'job') this.rest = 25; } else if (n.time > n.limit) { if (n.kind === 'roam') J.say('Flat batteries', 'The drones have gone home'); this.#end('spent'); }
   }
 
   #jam() {
@@ -105,7 +108,7 @@ export class Drones {
     if (d.sees) { const keep = 12 + d.i * 4; to.subVectors(h.pos, pos); to.multiplyScalar((far - keep) / (far || 1)); to.y += 5 + d.i; if (d.i === 1) { const a = h.heading; to.set(h.pos.x + Math.sin(a) * 9 - Math.cos(a) * 5 - pos.x, h.pos.y + 4 - pos.y, h.pos.z + Math.cos(a) * 9 + Math.sin(a) * 5 - pos.z); } const s = Math.sin(this.time * 0.7 + d.i * 2) * 3; to.x += Math.cos(d.yaw) * s; to.z -= Math.sin(d.yaw) * s; } // never closer than a few metres, and never quite still. The second tries to get in front
     else { while (d.path.length && pos.distanceTo(d.path[0]) < 4) d.path.shift(); if (d.path.length) to.subVectors(d.path[0], pos).setY(d.path[0].y + 1.8 - pos.y); else to.set(0, Math.sin(this.time * 1.3 + d.i) * 0.6, 0); }
     for (const o of this.flock) if (o !== d && o.on) { B.subVectors(pos, o.pos); const l = B.length(); if (l < 5) to.addScaledVector(B, (5 - l) / (l || 1)); }
-    const gap = to.length(), top = this.hunt.kind === 'opening' ? Math.min(38, Math.max(PACE, Math.hypot(h.vel.x, h.vel.z) + (far > 14 ? 8 : 3))) : far > 50 ? HURRY : PACE; if (gap > 0.01) to.multiplyScalar(Math.min(top, gap * 1.6) / gap); C.copy(vel); vel.lerp(to, 1 - Math.exp(-2.6 * dt)); d.lean = C.subVectors(vel, C).divideScalar(Math.max(dt, 1e-3)).clampLength(0, 14); // spin up and slow down, rather than turn on the spot
+    const gap = to.length(), top = this.hunt.tied ? Math.min(38, Math.max(PACE, Math.hypot(h.vel.x, h.vel.z) + (far > 14 ? 8 : 3))) : d.sees ? PACE : (d.dazed = Math.max(0, (d.dazed ?? 0) - dt)) > 0 ? 1.5 : SEEK; if (gap > 0.01) to.multiplyScalar(Math.min(top, gap * 1.6) / gap); C.copy(vel); vel.lerp(to, 1 - Math.exp(-2.6 * dt)); d.lean = C.subVectors(vel, C).divideScalar(Math.max(dt, 1e-3)).clampLength(0, 14); // spin up and slow down, rather than turn on the spot. Slower than a good swing, and slow to work out where he went
     const steps = Math.ceil((vel.length() * dt) / 0.4) || 1; for (let i = 0; i < steps; i++) { pos.addScaledVector(vel, dt / steps); const wall = w.pushOut(pos, 0.9, 0.8); if (wall) { const into = vel.x * wall.x + vel.z * wall.z; if (into < 0) { vel.x -= wall.x * into; vel.z -= wall.z * into; } } }
     const low = Math.max(w.floorAt(pos.x, pos.z, pos.y + 0.5), w.isLand(pos.x, pos.z) ? w.height(pos.x, pos.z) : 0) + 2; if (pos.y < low) { pos.y = low; vel.y = Math.max(0, vel.y); } else if (w.isSolid(pos.x, pos.z, pos.y + 1)) { pos.y -= 0.15; vel.y = Math.min(0, vel.y); }
     const want = d.sees || !d.path.length ? Math.atan2(h.pos.x - pos.x, h.pos.z - pos.z) + (d.sees ? 0 : Math.sin(this.time * 1.1 + d.i) * 1.6) : Math.atan2(vel.x, vel.z); d.yaw += Math.atan2(Math.sin(want - d.yaw), Math.cos(want - d.yaw)) * (1 - Math.exp(-5 * dt));

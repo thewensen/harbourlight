@@ -2,9 +2,9 @@
 
 A browser game set in a real-world Sydney CBD, where you walk, run and swing between buildings as an ordinary guy in a hoodie. Work in progress.
 
-Controls: WASD or arrows to move, Shift to run, Space to jump, hold Space again in the air (or hold the mouse button or E) to swing and let go on the way up, mouse to look, M for the map and travel, T for the time of day, N to mute, R if stuck. On touch, hold the Swing button. Gamepads work too: right trigger swings.
+Controls: WASD or arrows to move, Shift to run, Space to jump, hold Space again in the air (or hold the mouse button or E) to swing and let go on the way up, mouse to look, Esc for the menu, M for the map and travel, T for the time of day, N to mute, R if stuck. On touch, hold the Swing button. Gamepads work too: right trigger swings.
 
-Swinging uses an original gadget: stringers, a pair of rigger's leather cuffs that shoot a pale, stretchy fibre. It fans out and sticks to real building walls (`src/grapple.js`). In the air there are flips, dives, wall runs and boosts (`src/stunts.js`), which score points (`src/style.js`). Between jobs, small emergencies turn up on the streets (`src/surprises.js`). Points buy upgrades and hoodies, and 16 brass rivets are hidden on Sydney's landmarks (`src/rewards.js`); everything is earned by playing. Hold the mouse button and Space, or slide up from the Swing button, to pull yourself up the strand and over the edge of a roof.
+Swinging uses an original gadget: stringers, a pair of rigger's leather cuffs that shoot a pale, stretchy fibre. It fans out and sticks to real building walls (`src/grapple.js`). In the air there are flips, dives, wall runs and boosts (`src/stunts.js`), which score points (`src/style.js`). Between jobs, small emergencies turn up on the streets (`src/surprises.js`). Points buy upgrades and outfits, and 16 brass rivets are hidden on Sydney's landmarks (`src/rewards.js`); everything is earned by playing. Hold the mouse button and Space, or slide up from the Swing button, to pull yourself up the strand and over the edge of a roof.
 
 The story: five chapters, first on the job sheet (J or Jobs), about a courier, Eddie Marlow, his grandmother's invention, and a rival, Juno Vale. Chapters, talk and races are in `src/story.js`. Juno flies a recorded run from `data/races.json`; after changing a race route, the map or the swing, record it again with `node tools/build_races.cjs`.
 
@@ -12,13 +12,17 @@ The opening (`src/opening.js`) plays once per browser, before the first chapter:
 
 Drones (`src/drones.js`): Meridian's quadcopters hunt Eddie from the end of the second chapter, and in the notebooks chapter. They only follow what they can see. A long enough look jams the cuffs for two seconds; buildings, awnings, bridges and dives break it, and tricks shake it. They never join courier runs or races.
 
-Nell's letter (`src/letter.js`): the 16 brass rivets are hollow, and each holds the next page of why Nell hid the cuffs. Pages open once Eddie is standing on something between jobs, and can be read again under Upgrades and hoodies.
+Nell's letter (`src/letter.js`): the 16 brass rivets are hollow, and each holds the next page of why Nell hid the cuffs. Pages open once Eddie is standing on something between jobs, and can be read again under Upgrades.
 
 Before each commit run `python3 tools/stamp.py`, which gives every file a versioned address, so browsers never mix files from two updates. `src/lean.js` halves the memory the city needs and mends textures an iPhone has dropped; the `memory` test keeps it under a limit.
+
+The menu: four pages (Jobs, Upgrades, Map, Settings) behind one bar of tabs, along the bottom, or down the right side on a phone held sideways, so that a thumb reaches it. `page()` in `src/main.js` shows them. Start over, in Settings and on the start screen, clears every saved `harbourlight.` key except the sound settings and calls `forget()` on each part that keeps progress; anything new that is saved needs the same.
 
 Courier runs: press J or Jobs. Collect a parcel, pass the amber beacons, and land on the green pad before the clock runs out. Up to three stamps a run; best times are kept in the browser. Runs are plain data at the top of `src/jobs.js`; `tests/pilot.js` flies each one to prove it can be finished.
 
 Streets: cars, vans, buses, trams and ferries are built in code and painted by shaders (`src/vehicles.js`), generic on purpose, with no real makes or badges; `src/traffic.js` drives them. Tyre tracks, iron covers and gutters are laid out around the player by `src/wear.js`.
+
+Outfits (`src/outfits.js`): each is its own small file of clothes in `assets/outfits`, worn on Eddie's skeleton and loaded only when put on. If the bones in `hero.glb` are renamed or moved, or the body is rebuilt, build the outfits again. Juno always wears her own jacket.
 
 Moving: running into anything between knee and chest height vaults or steps onto it, a ledge just in reach is pulled up onto (`src/moves.js`), and a fast landing on the run turns into a roll. Poses are in `src/pose.js`.
 
@@ -30,17 +34,18 @@ Run it with any static server, for example `python3 -m http.server`, then open t
 - `tools/fetch_map.py <cache>` then `tools/build_city.py <cache> data/city.json`: map geometry and baked sky light.
 - `tools/fetch_ground.py <ga5m.npz>` then `tools/build_ground.py <cache> <ga5m.npz> data/ground.json`: the hills. Run these before `build_city.py`, because the baked light uses them.
 - `tools/build_hero.py <makehuman/makehuman/data> <makehuman assets>/data assets/hero/hero.glb`: the hero model.
+- `tools/build_outfits.py <makehuman/makehuman/data> assets/outfits [outfit ...]`: the outfits; their patterns are in `tools/outfits.py`. Then `node tools/outfits.cjs` takes the pictures for the workbench.
 - `node tools/title.cjs`: the start screen's two stills (`assets/title`), shown while the city loads. They are the opening view of `src/title.js`, so take them again after changing how the harbour, sky or Eddie look, then stamp.
 - `tools/build_people.py <same two folders> assets/people.json assets/people.webp`: the passers-by.
 
 ## Tests
-`node tests/play.cjs [screenshot folder] [title|opening|drones|desktop|traffic|swing|jobs|story|solid|moves|sound|pacing|phone|memory]` plays the game in headless Chromium.
+`node tests/play.cjs [screenshot folder] [title|opening|menu|drones|desktop|traffic|swing|rewards|outfits|jobs|story|solid|moves|sound|pacing|phone|memory]` plays the game in headless Chromium.
 
 ## Credits
 - Map data © OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright), via Overture Maps Foundation. Some heights are estimated.
 - Hills: Geoscience Australia 2015, Digital Elevation Model (DEM) of Australia derived from LiDAR 5 Metre Grid, [doi 10.4225/25/5652419862E23](https://doi.org/10.4225/25/5652419862E23), © Commonwealth of Australia (Geoscience Australia), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Resampled and smoothed.
 - Facts about George Street, Martin Place, Pitt Street Mall, Circular Quay, Darling Harbour, Central, Chinatown and the landmarks (materials, tree types, layout, building sizes) come from written sources: City of Sydney design documents (George Street, Martin Place Urban Design Study), Tony Caro Architecture's notes on Pitt Street Mall, Grimshaw's notes on the light-rail stops, the NSW heritage register and Wikipedia. Central Station (`src/central.js`) follows the mapped outlines, platforms and tracks and the published height of the clock tower; its inside, the heights of its banks and bridges and the parked trains are approximations. In Chinatown (`src/chinatown.js`) the Dixon Street gates follow written descriptions, with estimated sizes and a plain "Chinatown" board (唐人街) instead of the real mottoes; the place of the corner turret on Paddy's Markets, the church spire's height and the trees in Belmore Park are estimates, and the shop names are invented. The wharf roofs and some facade details are approximations. Public artworks are left out. Light rail: grooved rails with a ground-level power strip north of Bathurst Street and overhead wires south of it, as on the real line. Sydney Tower follows published dimensions (309 m, 6.7 m shaft, 56 cables). `tests/audit.js` compares what is drawn with what can be stood on across the whole map. No photos or street-level imagery were copied or traced.
-- Hero body, jeans, shoes and hair: MakeHuman, CC0. The hoodie is original. Passers-by: MakeHuman, CC0. Vehicles are original.
+- Hero body, jeans, shoes and hair: MakeHuman, CC0. The hoodie and all outfits are original, cut around the same body. Passers-by: MakeHuman, CC0. Vehicles are original.
 - Textures: Poly Haven (granite, sandstone, concrete, reflection photo, skies, shop interiors) and ambientCG (asphalt, grass, leaves), all CC0. `tools/build_look.py` lists the originals of the skies, interiors, leaves and lawn.
 - Music: original, made in code.
 - Logo: drawn for the game. The name is set in [Unbounded](https://github.com/w3f/unbounded), SIL Open Font License 1.1, as outlines, so no font file is included.

@@ -278,7 +278,7 @@ def bondi(kit, path):
     # thongs, feet and skin
     o.skin(lambda f, w: (f["arm"] > 0.4) | (f["y"] > 1.3) | (f["y"] < 0.62) | ((f["y"] > 1.2) & (f["z"] > 0)))
     thongs(o, "#e9c23b", "#1f8a94")
-    nose = kit_patch(kit, [0, 1.668, 0.178], 0.03)
+    nose = kit_patch(kit, [0, 1.664, 0.185], 0.024)
     o.parts.add("linen", nose[0], nose[1], "#f7f7f2", nose[2])
 
     def paint_shorts(c):
@@ -331,7 +331,8 @@ def kit_patch(kit, at, r):
     """A thin layer over the skin near a point."""
     faces = [[v for v, _ in f] for g, f in kit.body.faces if g == "body"]
     ids = np.array(faces)
-    ids = ids[(np.linalg.norm((kit.v[ids].mean(1) - at) * [1, 0.8, 0.7], axis=1) < r)]
+    c = kit.v[ids].mean(1) - at
+    ids = ids[(np.abs(c[:, 0]) < r * 0.5) & (np.abs(c[:, 1]) < r) & (c[:, 2] > -r)]
     used, q = np.unique(ids, return_inverse=True)
     q = q.reshape(-1, 4)
     tri = np.vstack([q[:, [0, 1, 2]], q[:, [0, 2, 3]]])

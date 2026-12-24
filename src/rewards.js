@@ -31,10 +31,12 @@ function rivet() { // a mushroom head on a short shank
   ring(0, -0.42, 0.13, -0.42, D); ring(0.13, -0.42, 0.13, 0.02, D); ring(0.13, 0.02, 0.32, 0.02, D); let r = 0.32, y = 0.02; for (let k = 1; k <= 6; k++) { const a = (k / 6) * 1.5708, r1 = 0.32 * Math.cos(a), y1 = 0.02 + 0.22 * Math.sin(a); ring(r, y, r1, y1, G); r = r1; y = y1; } return s;
 }
 
+const fresh = () => ({ spent: 0, up: {}, own: ['grey'], wear: 'grey', rivets: [], read: 0, kept: true }); // what a new player has. kept: older hoodies are already counted, see below
+
 export class Rewards {
   /** parts: { style, jobs, story, surprises, wardrobe }. */
   constructor(world, scene, hero, parts, ui) {
-    Object.assign(this, parts, { world, hero, ui }); this.data = { spent: 0, up: {}, own: ['grey'], wear: 'grey', rivets: [], read: 0, kept: true }; let old = null; try { old = JSON.parse(localStorage.getItem(KEY)); Object.assign(this.data, old); } catch { /* storage is off */ }
+    Object.assign(this, parts, { world, hero, ui }); this.data = fresh(); let old = null; try { old = JSON.parse(localStorage.getItem(KEY)); Object.assign(this.data, old); } catch { /* storage is off */ }
     this.cloth = null; hero.root.traverse((o) => { if (o.isMesh && o.material.name === 'hoodie') this.cloth = o.material; }); this.told = 0; this.spin = 0; this.wait = 0;
     this.spots = RIVETS.map(([name, x, z, y]) => { const f = world.floorAt(x, z, y); return { name, x, z, y: (Number.isFinite(f) ? f : world.height(x, z)) + 1.05 }; });
     this.mesh = new THREE.InstancedMesh(rivet().geometry(), lit(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.45, emissive: '#7a4c10', emissiveIntensity: 0.6 }), 'gear'), RIVETS.length); this.mesh.frustumCulled = false; this.mesh.castShadow = true; this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(this.mesh); this.o = new THREE.Object3D();
@@ -43,6 +45,7 @@ export class Rewards {
     this.apply(); this.dressed = this.dress();
   }
   save() { try { localStorage.setItem(KEY, JSON.stringify(this.data)); } catch { /* storage is off */ } }
+  forget() { this.data = fresh(); this.told = this.wait = 0; this.apply(); this.dress(); this.hero.stunts.charge = 1; }
   get purse() { return Math.max(0, this.style.total - this.data.spent); }
   level(u) { return Math.min(PRICE.length, this.data.up[u.id] ?? 0); }
   apply() { for (const u of UPGRADES) u.set(this.hero, this.level(u)); }
@@ -58,8 +61,8 @@ export class Rewards {
 
   update(dt) {
     this.spin += dt; const p = this.hero.pos, d = this.data; this.spots.forEach((s, i) => { if (d.rivets.includes(i) || Math.hypot(s.x - p.x, s.z - p.z) > 2.6 || Math.abs(s.y - p.y - 0.9) > 2.6) return; d.rivets.push(i); this.save(); this.style.award(`Rivet ${d.rivets.length} of ${RIVETS.length}`, 250); this.jobs.say(s.name, `Nell: “${RIVETS[i][4]}”`); this.jobs.said = 6; this.ui.chime('E5', 'G5', 'B5'); });
-    if (this.told < 1 && this.jobs.stage === 'idle' && !this.surprises.now && this.hero.grounded && this.purse >= PRICE[0] && UPGRADES.every((u) => !this.level(u)) && (this.wait += dt) > 3) { this.told = 1; this.jobs.say('You can afford an upgrade', 'Open Jobs, then Upgrades and outfits'); }
-    const won = this.jobs.stage === 'idle' && !this.surprises.now && this.hero.grounded && OUTFITS.find((c) => c.need && !d.own.includes(c.id) && this.earned(c)); if (won && (this.pause = (this.pause ?? 0) + dt) > 4) { this.pause = 0; d.own.push(won.id); this.save(); this.jobs.say(`New outfit: ${won.name}`, 'Open Jobs, then Upgrades and outfits'); this.jobs.said = 5; this.ui.chime('C5', 'E5', 'G5'); }
+    if (this.told < 1 && this.jobs.stage === 'idle' && !this.surprises.now && this.hero.grounded && this.purse >= PRICE[0] && UPGRADES.every((u) => !this.level(u)) && (this.wait += dt) > 3) { this.told = 1; this.jobs.say('You can afford an upgrade', 'Open the menu, then Upgrades'); }
+    const won = this.jobs.stage === 'idle' && !this.surprises.now && this.hero.grounded && OUTFITS.find((c) => c.need && !d.own.includes(c.id) && this.earned(c)); if (won && (this.pause = (this.pause ?? 0) + dt) > 4) { this.pause = 0; d.own.push(won.id); this.save(); this.jobs.say(`New outfit: ${won.name}`, 'Open the menu, then Upgrades'); this.jobs.said = 5; this.ui.chime('C5', 'E5', 'G5'); }
   }
   draw(eye) {
     let n = 0; const { o } = this; this.spots.forEach((s, i) => { if (this.data.rivets.includes(i) || Math.hypot(s.x - eye.x, s.y - eye.y, s.z - eye.z) > 420) return; o.position.set(s.x, s.y + Math.sin(this.spin * 2 + i) * 0.08, s.z); o.rotation.set(0.45, this.spin * 1.6 + i, 0, 'YXZ'); o.scale.setScalar(1.25); o.updateMatrix(); this.mesh.setMatrixAt(n++, o.matrix); }); this.mesh.count = n; this.mesh.visible = n > 0; this.mesh.instanceMatrix.needsUpdate = true;

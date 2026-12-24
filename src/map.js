@@ -70,10 +70,12 @@ export class CityMap {
     c.width = s.width; c.height = s.height; g.drawImage(s, 0, 0);
     const k = c.height / (c.clientHeight || c.height); // canvas pixels per screen pixel
     g.font = `600 ${12 * k}px system-ui, sans-serif`; g.textAlign = 'center'; g.lineWidth = 3 * k; g.strokeStyle = '#10202ccc';
-    for (const [n, x, z] of PLACES) { const u = Math.min(c.width - 60 * k, Math.max(60 * k, (x - this.x0) * SCALE)), v = (z - this.z0) * SCALE; g.strokeText(n, u, v - 7 * k); g.fillStyle = '#fff'; g.fillText(n, u, v - 7 * k); g.beginPath(); g.arc((x - this.x0) * SCALE, v, 3 * k, 0, 7); g.fill(); }
+    const taken = []; // a name that would cover another is left out; its dot stays, and the list has them all
+    for (const [n, x, z] of PLACES) { const w = g.measureText(n).width / 2 + 3 * k, u = Math.min(c.width - w, Math.max(w, (x - this.x0) * SCALE)), v = (z - this.z0) * SCALE, clear = v > 20 * k && !taken.some(([a, b, c]) => Math.abs(a - u) < c + w && Math.abs(b - v) < 15 * k); g.fillStyle = '#fff'; if (clear) { taken.push([u, v, w]); g.strokeText(n, u, v - 7 * k); g.fillText(n, u, v - 7 * k); } g.beginPath(); g.arc((x - this.x0) * SCALE, v, 3 * k, 0, 7); g.fill(); }
     const at = (p) => [(p.x - this.x0) * SCALE, (p.z - this.z0) * SCALE], route = jobs.route;
     if (route.length) { g.beginPath(); g.moveTo(...at(pos)); for (const p of route) g.lineTo(...at(p)); g.strokeStyle = '#ffc266'; g.lineWidth = 3 * k; g.stroke(); }
     for (const p of route.length ? route : jobs.jobs.map((j) => j.from)) this.#dot(g, ...at(p), 5 * k, route.length && p === route.at(-1) ? '#8fe3c0' : '#ffc266');
     this.#arrow(g, (pos.x - this.x0) * SCALE, (pos.z - this.z0) * SCALE, Math.PI - heading, 9 * k);
+    const box = c.parentElement; box.scrollTop = ((pos.z - this.z0) * SCALE) / k - box.clientHeight / 2; // on a phone the map is taller than its frame
   }
 }
