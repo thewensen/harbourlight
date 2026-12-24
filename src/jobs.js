@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { Shape } from './shape.js';
 import { lit } from './sky.js';
+import { CABLE, PAPER, mark } from './brand.js';
 import { hint } from './icons.js';
 
 // via: street corners to pass at any height. to: where to land; a fourth number is the roof height to look under.
@@ -28,6 +29,10 @@ export function beacon(colour, radius, tall) {
   const m = new THREE.Mesh(g, lit(new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }), 'beacon'));
   m.visible = false; return m;
 }
+/** The game's mark, painted on the ground inside a landing pad. */
+export function painted(ring, colour, size) {
+  const g = mark(new Shape(), (u, v, lift) => [u * size, 0.01 + lift * 0.01, -v * size], [0, 1, 0], [colour, colour, '#ffe2ae']).geometry(), m = new THREE.Mesh(g, lit(new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide }), 'hoop')); ring.add(m); return ring;
+}
 export function hoop(colour, radius) {
   const m = new THREE.Mesh(new THREE.RingGeometry(radius - 0.45, radius, 40).rotateX(-Math.PI / 2), lit(new THREE.MeshBasicMaterial({ color: colour, transparent: true, depthWrite: false, side: THREE.DoubleSide }), 'hoop'));
   m.visible = false; return m;
@@ -40,10 +45,10 @@ export class Jobs {
     this.best = {}; try { this.best = JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { /* storage is off: bests last until the page closes */ }
     const place = ([x, z, y = 0]) => ({ x, z, y: world.floorAt(x, z, y ? world.height(x, z) + y : world.height(x, z) + 0.3) });
     this.prepare = (j) => ({ ...j, from: place(this.kerb(...j.from)), stops: [...j.via.map((p) => ({ ...place(p), pass: true })), place(j.to)] }); this.jobs = JOBS.map(this.prepare);
-    const box = (s) => new Shape().color('#b98a5a').box(0, 0, 0, 0.36 * s, 0.24 * s, 0.26 * s).color('#e9dfca').box(0, -0.002 * s, 0, 0.07 * s, 0.246 * s, 0.266 * s).geometry(), card = lit(new THREE.MeshLambertMaterial({ vertexColors: true }), 'parcel');
+    const box = (s) => new Shape().color('#b98a5a').box(0, 0, 0, 0.36 * s, 0.24 * s, 0.26 * s).color(CABLE).box(0, -0.002 * s, 0, 0.06 * s, 0.246 * s, 0.266 * s).color(PAPER).box(0.1 * s, 0.05 * s, 0, 0.11 * s, 0.13 * s, 0.264 * s).box(-0.1 * s, 0.2 * s, 0, 0.11 * s, 0.042 * s, 0.16 * s).geometry(), card = lit(new THREE.MeshLambertMaterial({ vertexColors: true }), 'parcel');
     this.parcels = this.jobs.map((j) => { const m = new THREE.Mesh(box(2.6), card), b = beacon(AMBER, 0.5, 16); m.castShadow = true; b.visible = true; b.position.y = -0.9; m.position.set(j.from.x, j.from.y + 0.9, j.from.z); m.add(b); scene.add(m); return m; });
     this.carried = new THREE.Mesh(box(1), card); this.carried.position.set(0, 0.2, -0.19); this.carried.castShadow = true; this.carried.frustumCulled = false; this.carried.visible = false; hero.bones.spine.add(this.carried);
-    this.pass = beacon(AMBER, 1.8, 60); this.then = beacon(AMBER, 0.7, 60); this.door = beacon(MINT, 1.8, 60); this.ring = hoop(AMBER, 6); this.pad = hoop(MINT, PAD);
+    this.pass = beacon(AMBER, 1.8, 60); this.then = beacon(AMBER, 0.7, 60); this.door = beacon(MINT, 1.8, 60); this.ring = hoop(AMBER, 6); this.pad = painted(hoop(MINT, PAD), MINT, PAD * 0.6);
     scene.add(this.pass, this.then, this.door, this.ring, this.pad);
     $('board').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b?.dataset.gear) this.rewards.tap(b.dataset.gear); else if (b?.dataset.do === 'opening') this.story.opening.start(); else if (b?.dataset.chapter) this.story.begin(this.story.chapters[b.dataset.chapter]); else if (b?.dataset.job) this.begin(this.jobs.find((j) => j.id === b.dataset.job)); else if (b?.dataset.do === 'drop') { this.drop(); this.close(); } });
   }

@@ -18,6 +18,8 @@ Before each commit run `python3 tools/stamp.py`, which gives every file a versio
 
 The menu: four pages (Jobs, Upgrades, Map, Settings) behind one bar of tabs, along the bottom, or down the right side on a phone held sideways, so that a thumb reaches it. `page()` in `src/main.js` shows them. Start over, in Settings and on the start screen, clears every saved `harbourlight.` key except the sound settings and calls `forget()` on each part that keeps progress; anything new that is saved needs the same.
 
+The look: the logo's lettering (Unbounded) with Barlow, orange cable, amber lamp and cream courier dockets over harbour teal. The colours and shapes are the variables at the top of the styles in `index.html`; `src/brand.js` draws the logo's mark for things in the city, such as street banners and landing pads.
+
 Courier runs: press J or Jobs. Collect a parcel, pass the amber beacons, and land on the green pad before the clock runs out. Up to three stamps a run; best times are kept in the browser. Runs are plain data at the top of `src/jobs.js`; `tests/pilot.js` flies each one to prove it can be finished.
 
 Streets: cars, vans, buses, trams and ferries are built in code and painted by shaders (`src/vehicles.js`), generic on purpose, with no real makes or badges; `src/traffic.js` drives them. Tyre tracks, iron covers and gutters are laid out around the player by `src/wear.js`.
@@ -52,7 +54,7 @@ Run it with any static server, for example `python3 -m http.server`, then open t
   - Double bass: [double-bass](https://github.com/sfzinstruments/dsmolken.double-bass) by D. Smolken.
   - Upright piano, vibraphone, electric piano (Yamaha TX81Z) and tenor saxophone: [VCSL](https://github.com/sgossner/VCSL) by Versilian Studios.
   - Trumpets, trombone, flute, violins and cellos: [VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE) by Versilian Studios.
-- Logo: drawn for the game. The name is set in [Unbounded](https://github.com/w3f/unbounded), SIL Open Font License 1.1, as outlines, so no font file is included.
+- Logo: drawn for the game. The name is set in [Unbounded](https://github.com/w3f/unbounded), SIL Open Font License 1.1, as outlines there. Headings use a cut-down copy of the font, and other text one of [Barlow](https://github.com/jpt/barlow), both SIL Open Font License 1.1, with their licences in `assets/fonts`.
 - Sound effects: recordings released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), so no credit is required. Files were downloaded from GitHub copies; each author's own CC0 statement (on the source page, in the pack or in the file) was checked on 23 December 2026.
   - Shoes, cloth, scuffs, a hand on cloth: [Sound Effects Pack](https://opengameart.org/content/sound-effects-pack) by OwlishMedia (Natalie Kirk).
   - Cable reel, launcher, release click, swishes, thumps and moving air: the Smol Mechanisms, Organic Wooshes, Toolbox Rummaging and Fans and Drones packs by Ben Burnes (abstractionmusic.com).

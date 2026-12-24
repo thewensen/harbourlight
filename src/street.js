@@ -1,5 +1,6 @@
 // Street-level detail for the whole city: shopfront awnings with signs, and street furniture.
 import * as THREE from 'three';
+import { GLOW, INK, PAPER, mark } from './brand.js';
 import { Shape } from './shape.js';
 import { lit } from './sky.js';
 import { mesh, scatter, rand } from './city.js';
@@ -136,9 +137,10 @@ export function dressStreets(data, scene, trees, world) {
   tube(post, 0, 0, 0, 0.13, 0.9, 0.1, '#3a3f42'); tube(post, 0, 0.9, 0, 0.085, 7.2, 0.055, '#4a5054'); tube(post, 0, 0.86, 0, 0.115, 0.94, 0.115, '#5a6064');
   post.color('#4a5054').box(0, 7.05, 0.75, 0.07, 0.07, 1.6).box(0, 6.98, 1.55, 0.26, 0.09, 0.8).box(0.34, 5.65, 0, 0.62, 0.03, 0.03).box(0.34, 4.0, 0, 0.62, 0.03, 0.03);
   post.color('#ffe9c8', 4).box(0, 6.965, 1.55, 0.2, 0.02, 0.66);
-  const flag = new Shape(); // two-tone banner: harbour blue with a sail
-  flag.color('#12506b').quad([0.06, 4.03, 0], [0.62, 4.03, 0], [0.62, 5.65, 0], [0.06, 5.65, 0], [0, 0, 1]);
-  flag.color('#f3ede0').tri([0.14, 4.5, 0.004], [0.54, 4.5, 0.004], [0.5, 5.35, 0.004], [0, 0, 1]).tri([0.14, 4.5, -0.004], [0.54, 4.5, -0.004], [0.5, 5.35, -0.004], [0, 0, -1]);
+  const flag = new Shape(); // the game's own banner: its mark on cable orange
+  flag.color('#f2641d').quad([0.06, 4.03, 0], [0.62, 4.03, 0], [0.62, 5.65, 0], [0.06, 5.65, 0], [0, 0, 1]);
+  flag.color(INK).quad([0.06, 4.03, 0.004], [0.62, 4.03, 0.004], [0.62, 4.3, 0.004], [0.06, 4.3, 0.004], [0, 0, 1]).quad([0.06, 4.03, -0.004], [0.62, 4.03, -0.004], [0.62, 4.3, -0.004], [0.06, 4.3, -0.004], [0, 0, -1]);
+  for (const f of [1, -1]) mark(flag, (u, v, lift) => [0.34 + u * 0.235 * f, 5 + v * 0.235, (0.004 + lift * 0.003) * f], [0, 0, f], [PAPER, INK, GLOW]);
   const lamps = data.lamps.map(([x, z, a]) => ({ x: x / 10, z: z / 10, turn: (a * Math.PI) / 180 }));
   out.push(...scatter(scene, post.geometry(), mat, lamps, { reach: 260 }), ...scatter(scene, flag.geometry(), solid, lamps, { reach: 200 }));
 
