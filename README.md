@@ -2,7 +2,7 @@
 
 A browser game set in a real-world Sydney CBD, where you walk, run and swing between buildings as an ordinary guy in a hoodie. Work in progress.
 
-Controls: WASD or arrows to move, Shift to run, Space to jump, hold Space again in the air (or hold the mouse button or E) to swing and let go on the way up, mouse to look, M for the map and travel, T for the time of day, N to mute, R if stuck. On touch, hold the Swing button. Gamepads work too: right trigger swings.
+Controls: WASD or arrows to move, Shift to run, Space to jump, hold Space again in the air (or hold the mouse button or E) to swing and let go on the way up, mouse to look, Esc for the menu, M for the map and travel, T for the time of day, N to mute, R if stuck. On touch, hold the Swing button. Gamepads work too: right trigger swings.
 
 Swinging uses an original gadget: stringers, a pair of rigger's leather cuffs that shoot a pale, stretchy fibre. It fans out and sticks to real building walls (`src/grapple.js`). In the air there are flips, dives, wall runs and boosts (`src/stunts.js`), which score points (`src/style.js`). Between jobs, small emergencies turn up on the streets (`src/surprises.js`). Points buy upgrades and hoodies, and 16 brass rivets are hidden on Sydney's landmarks (`src/rewards.js`); everything is earned by playing. Hold the mouse button and Space, or slide up from the Swing button, to pull yourself up the strand and over the edge of a roof.
 
@@ -15,6 +15,8 @@ Drones (`src/drones.js`): Meridian's quadcopters hunt Eddie from the end of the 
 Nell's letter (`src/letter.js`): the 16 brass rivets are hollow, and each holds the next page of why Nell hid the cuffs. Pages open once Eddie is standing on something between jobs, and can be read again under Upgrades and hoodies.
 
 Before each commit run `python3 tools/stamp.py`, which gives every file a versioned address, so browsers never mix files from two updates. `src/lean.js` halves the memory the city needs and mends textures an iPhone has dropped; the `memory` test keeps it under a limit.
+
+The menu: four pages (Jobs, Upgrades, Map, Settings) behind one bar of tabs, along the bottom, or down the right side on a phone held sideways, so that a thumb reaches it. `page()` in `src/main.js` shows them. Start over, in Settings and on the start screen, clears every saved `harbourlight.` key except the sound settings and calls `forget()` on each part that keeps progress; anything new that is saved needs the same.
 
 Courier runs: press J or Jobs. Collect a parcel, pass the amber beacons, and land on the green pad before the clock runs out. Up to three stamps a run; best times are kept in the browser. Runs are plain data at the top of `src/jobs.js`; `tests/pilot.js` flies each one to prove it can be finished.
 
@@ -34,7 +36,7 @@ Run it with any static server, for example `python3 -m http.server`, then open t
 - `tools/build_people.py <same two folders> assets/people.json assets/people.webp`: the passers-by.
 
 ## Tests
-`node tests/play.cjs [screenshot folder] [title|opening|drones|desktop|traffic|swing|jobs|story|solid|moves|sound|pacing|phone|memory]` plays the game in headless Chromium.
+`node tests/play.cjs [screenshot folder] [title|opening|menu|drones|desktop|traffic|swing|jobs|story|solid|moves|sound|pacing|phone|memory]` plays the game in headless Chromium.
 
 ## Credits
 - Map data © OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright), via Overture Maps Foundation. Some heights are estimated.

@@ -14,6 +14,7 @@ export class Opening {
   }
   /** Has this browser shown it before? */
   get seen() { try { return !!localStorage.getItem(KEY) || this.story.done > 0; } catch { return this.story.done > 0; } }
+  forget() { this.taught = false; }
   get goal() { return this.on && this.beat > 5 ? END : null; }
 
   start() {

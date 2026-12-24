@@ -32,6 +32,7 @@ export class Surprises {
     this.now = { kind, time: 0, stage: 0, ...now }; this.last = kind; this.jobs.say(now.title, now.hint); this.ui.chime('E5', 'B4', 'E5'); return true;
   }
   stop() { const n = this.now; if (!n) return; this.now = null; this.rest = 35 + Math.random() * 25; n.end?.(); for (const m of [this.light, this.door, this.pad, this.loot, this.cradle, this.bar, this.jib, ...this.ropes]) m.visible = false; $('job').hidden = true; }
+  forget() { for (const k in this.counts) this.counts[k] = 0; this.rest = 22; this.last = ''; }
   #won(name, points) { const { kind } = this.now; this.counts[kind]++; try { localStorage.setItem(KEY, JSON.stringify(this.counts)); } catch { /* storage is off */ } this.stop(); this.ui.award(name, points); this.ui.chime('C5', 'E5', 'G5', 'C6'); }
   #lost(big, small) { this.stop(); this.jobs.say(big, small); this.ui.chime('E4', 'B3'); }
 

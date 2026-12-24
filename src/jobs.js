@@ -33,7 +33,7 @@ export function hoop(colour, radius) {
 }
 
 export class Jobs {
-  /** ui: { go(x, z, heading) to move the hero, time(name) to set the time of day and return the old one, pause(open) when a sheet covers the game, chime(...notes) to play a little tune, bank() to add up any moves still in the air, pay(name, points) to pay the player }. */
+  /** ui: { go(x, z, heading) to move the hero, time(name) to set the time of day and return the old one, pause(open) when something covers the game, page(name) to show a page of the menu or, with no name, close it, chime(...notes) to play a little tune, bank() to add up any moves still in the air, pay(name, points) to pay the player }. */
   constructor(world, scene, hero, ui) {
     this.world = world; this.hero = hero; this.ui = ui; this.job = null; this.stage = 'idle'; this.at = 0; this.time = 0; this.points = 0; this.end = null; this.wait = 0; this.armed = true; this.dusk = null; this.spin = 0;
     this.best = {}; try { this.best = JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { /* storage is off: bests last until the page closes */ }
@@ -44,7 +44,7 @@ export class Jobs {
     this.carried = new THREE.Mesh(box(1), card); this.carried.position.set(0, 0.2, -0.19); this.carried.castShadow = true; this.carried.frustumCulled = false; this.carried.visible = false; hero.bones.spine.add(this.carried);
     this.pass = beacon(AMBER, 1.8, 60); this.then = beacon(AMBER, 0.7, 60); this.door = beacon(MINT, 1.8, 60); this.ring = hoop(AMBER, 6); this.pad = hoop(MINT, PAD);
     scene.add(this.pass, this.then, this.door, this.ring, this.pad);
-    $('board').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b?.dataset.gear) this.rewards.tap(b.dataset.gear); else if (b?.dataset.do === 'gear') this.rewards.sheet(); else if (b?.dataset.do === 'jobs') this.sheet(); else if (b?.dataset.do === 'opening') this.story.opening.start(); else if (b?.dataset.chapter) this.story.begin(this.story.chapters[b.dataset.chapter]); else if (b?.dataset.job) this.begin(this.jobs.find((j) => j.id === b.dataset.job)); else if (b?.dataset.do === 'drop') { this.drop(); this.close(); } else if (b) this.close(); });
+    $('board').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b?.dataset.gear) this.rewards.tap(b.dataset.gear); else if (b?.dataset.do === 'opening') this.story.opening.start(); else if (b?.dataset.chapter) this.story.begin(this.story.chapters[b.dataset.chapter]); else if (b?.dataset.job) this.begin(this.jobs.find((j) => j.id === b.dataset.job)); else if (b?.dataset.do === 'drop') { this.drop(); this.close(); } });
   }
 
   /** The nearest clear spot on a footpath, away from traffic. */
@@ -111,10 +111,12 @@ export class Jobs {
     const again = make('button', 'main', done ? 'Run it again' : 'Try again'), on = make('button', 'job'); again.dataset.job = job.id; on.dataset.job = next.id; on.append(make('b', '', `Next: ${next.name}`), stamps(this.best[next.id]?.stamps ?? 0), make('span', '', next.note));
     list.classList.add('one'); list.replaceChildren(sum, again, on); this.foot('jobs'); this.show(); again.focus();
   }
-  /** The buttons under a sheet. */
-  foot(on) { const q = (n) => $('board').querySelector(`[data-do=${n}]`); q('drop').hidden = this.stage !== 'run' && this.stage !== 'fetch'; q('gear').hidden = on === 'gear'; q('jobs').hidden = on !== 'gear'; }
-  show() { $('board').hidden = false; $('board').scrollTop = 0; this.ui.pause(true); }
-  close() { if (this.open) { $('board').hidden = true; this.ui.pause(false); } }
+  /** Which page of the menu this sheet is, and whether there is a job to drop. */
+  foot(on) { this.tab = on; $('board').querySelector('.drop').hidden = on !== 'jobs' || (this.stage !== 'run' && this.stage !== 'fetch'); }
+  show() { this.ui.page(this.tab); $('board').scrollTop = 0; }
+  close() { if (!$('board').hidden) this.ui.page(null); }
+  /** For starting over; see main.js. */
+  forget() { this.drop(); this.best = {}; this.end = null; this.wait = 0; }
 
   /** Beacons in the city, and the clock and pointer on the screen. */
   draw(camera) {

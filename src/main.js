@@ -76,6 +76,7 @@ const jobs = new Jobs(world, scene, hero, {
   go: (x, z, heading) => { put(x, z, 0, heading); if (matchMedia('(pointer: fine)').matches) input.capture(); },
   time: (name) => { const old = sky.name; if (name !== old) setTime(name); return old; },
   chime: (...notes) => sound.chime(...notes), bank: () => style.bank(), pay: (name, points) => style.award(name, points),
+  page: (name) => page(name),
   pause: (open) => { sound.pause(open); input.enabled = playing && !open; input.release(); if (open) document.exitPointerLock?.(); else if (matchMedia('(pointer: fine)').matches) input.capture(); },
 });
 style.on = (what, got) => { if (jobs.stage === 'run') jobs.points += got; }; // moves made on a run count towards its score
@@ -95,32 +96,46 @@ function put(x, z, y = 0, heading = 3.03) {
 }
 /** From the start screen to where the game begins. */
 function begin() { put(56, -28); tick = 0; follow.pitch = 0.02; follow.update(0.1, hero, { x: 0, y: 0 }); hero.update(0.016, new THREE.Vector3(), false, false, false); }
-function travel([, x, z, y, heading]) { jobs.drop(); put(x, z, y, heading); showMap(false); if (matchMedia('(pointer: fine)').matches) input.capture(); }
-function showMap(open) {
-  if (opening.on) return;
-  $('map').hidden = !open; sound.pause(open); input.enabled = playing && !open; input.release();
-  if (open) { document.exitPointerLock?.(); map.drawBig(hero.pos, hero.heading, jobs); }
+function travel([, x, z, y, heading]) { jobs.drop(); put(x, z, y, heading); page(null); }
+/** The menu is four pages behind one bar of tabs; opening one closes the others. No name closes it. jobs.js and rewards.js fill the first two. */
+const PAGES = { jobs: 'board', gear: 'board', map: 'map', settings: 'settings' }; let shown = null;
+function page(name) {
+  if (name === shown) return; const was = shown; shown = name; document.body.classList.toggle('paged', !!name); $('tabs').hidden = !name;
+  for (const id of new Set(Object.values(PAGES))) $(id).hidden = PAGES[name] !== id;
+  for (const b of $('tabs').querySelectorAll('[data-tab]')) { if (b.dataset.tab === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); if (b.dataset.tab === name && !was) b.focus({ preventScroll: true, focusVisible: false }); }
+  jobs.ui.pause(!!name); if (name === 'settings') { sound.pause(false); showSound(); $('settings').scrollTop = 0; } if (name === 'map') showMap(); if (!name) $('view').focus();
 }
-function setTime(name) { sky.set(name, renderer); $('time').textContent = { golden: 'Sunset', day: 'Midday', night: 'Night' }[name]; }
+function openTab(name) { if (opening.on) name = 'settings'; if (name === 'jobs') jobs.sheet(); else if (name === 'gear') rewards.sheet(); else page(name); } // the chase stops only for the settings
+function showMap() { map.drawBig(hero.pos, hero.heading, jobs); }
+function setTime(name) { sky.set(name, renderer); for (const b of $('times').children) b.setAttribute('aria-pressed', b.dataset.time === name); }
 const nextTime = () => !opening.on && setTime(TIMES[(TIMES.indexOf(sky.name) + 1) % 3]);
 
-/** The sound panel: mute, music and effects. */
-function mixer(open) {
-  $('mixer').hidden = !open; sound.pause(false); input.enabled = playing && !open; input.release(); showSound();
-  if (open) { document.exitPointerLock?.(); $('mute').focus(); } else if (matchMedia('(pointer: fine)').matches) input.capture();
-}
 function showSound() {
-  $('sound').classList.toggle('off', sound.muted); $('mute').setAttribute('aria-pressed', sound.muted); $('mute').textContent = sound.muted ? 'Muted. Tap to unmute' : 'Mute everything';
+  $('mute').setAttribute('aria-pressed', sound.muted); $('mute').textContent = sound.muted ? 'Muted. Tap to unmute' : 'Mute everything';
   for (const n of ['music', 'effects']) { const v = Math.round(sound[n] * 100); $(n).value = v; $(n).previousElementSibling.querySelector('output').textContent = v ? `${v}%` : 'Off'; }
 }
 function mute() { sound.mute(); showSound(); }
 
+/** Forget everything but the sound settings, and begin again as a new player. */
+function startOver() {
+  try { for (const k of Object.keys(localStorage)) if (k.startsWith('harbourlight.') && k !== 'harbourlight.sound') localStorage.removeItem(k); } catch { /* storage is off */ }
+  surprises.stop(); drones.stop(); for (const part of [jobs, story, style, surprises, drones, rewards, opening]) part.forget();
+  $('wipe').close(); page(null); if (playing) opening.start(); else play();
+}
+/** Is there anything to lose? */
+const begun = () => opening.seen || style.total > 0 || rewards.data.rivets.length > 0 || Object.keys(jobs.best).length > 0;
+function askStartOver() {
+  const some = (n, one, many = `${one}s`) => n > 0 && `${n.toLocaleString('en-AU')} ${n === 1 ? one : many}`, d = rewards.data;
+  const list = [some(story.done, 'story chapter'), some(rewards.purse, 'point'), some(Object.values(d.up).reduce((a, b) => a + b, 0), 'upgrade'), some(d.own.length - 1, 'outfit you bought', 'outfits you bought'), some(d.rivets.length, 'rivet'), some(Object.keys(jobs.best).length, 'best time')].filter(Boolean);
+  $('loss').textContent = `${list.length ? `You’ll lose ${new Intl.ListFormat('en-AU').format(list)}` : 'You’ll lose any progress so far'}. Your sound settings stay.`; $('wipe').showModal(); $('wipe').querySelector('.shut').focus({ focusVisible: false });
+}
+
 /** Advance the game by dt seconds; drawing is separate so tests can run it without a screen. */
 function step(dt) {
   const i = input.read(dt); dt *= opening.steer(i, dt);
-  if (i.presses.has('KeyM')) showMap(true);
+  if (i.presses.has('KeyM')) openTab('map');
   if (i.presses.has('KeyT')) nextTime();
-  if (i.presses.has('KeyJ')) jobs.sheet();
+  if (i.presses.has('KeyJ') || i.presses.has('Escape')) openTab('jobs');
   if (i.presses.has('KeyU')) rewards.sheet();
   if (i.presses.has('KeyN')) { mute(); jobs.say(sound.muted ? 'Muted' : 'Sound on', ''); }
   if (i.presses.has('KeyR')) put(hero.safe.x, hero.safe.z);
@@ -148,7 +163,7 @@ function loop(now) {
   requestAnimationFrame(loop);
   if (!quality.ready(now - last)) return;
   const real = (now - last) / 1000; last = now;
-  if (!$('map').hidden || (jobs.open && !story.open) || !$('mixer').hidden || opening.dark) return;
+  if (shown || opening.dark) return;
   let left = Math.min(0.1, Math.max(0.001, real)); // small steps keep collisions solid when frames are slow
   step(Math.min(left, 1 / 30)); left -= 1 / 30;
   while (left > 0.002) { step(Math.min(left, 1 / 30)); left -= 1 / 30; }
@@ -156,7 +171,7 @@ function loop(now) {
 }
 
 function play() {
-  if (title.on) { if (opening.seen) begin(); else opening.start(); } for (const d of document.querySelectorAll('#title dialog[open]')) d.close();
+  if (title.on) { if (opening.seen) begin(); else opening.start(); } for (const d of document.querySelectorAll('dialog[open]')) d.close();
   document.body.classList.add('playing'); playing = input.enabled = true; last = performance.now();
   if (matchMedia('(pointer: fine)').matches) input.capture();
   sound.start(); showSound(); $('view').focus(); requestAnimationFrame(loop);
@@ -164,21 +179,22 @@ function play() {
 $('play').addEventListener('click', play);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && playing) mend(); }); // a phone may throw things out while the page is hidden
 $('view').addEventListener('webglcontextrestored', () => location.reload());
-$('time').addEventListener('click', nextTime);
-$('minimap').addEventListener('click', () => showMap(true));
-$('jobs').addEventListener('click', () => { if (!opening.on) jobs.sheet(); });
-$('sound').addEventListener('click', () => mixer(true)); $('mixed').addEventListener('click', () => mixer(false)); $('mute').addEventListener('click', mute);
+$('minimap').addEventListener('click', () => { if (!opening.on) openTab('map'); });
+$('menu').addEventListener('click', () => openTab('jobs')); $('close').addEventListener('click', () => page(null));
+for (const b of $('tabs').querySelectorAll('[data-tab]')) b.addEventListener('click', () => openTab(b.dataset.tab));
+$('times').addEventListener('click', (e) => { if (e.target.dataset.time) setTime(e.target.dataset.time); }); $('mute').addEventListener('click', mute);
+$('unstick').addEventListener('click', () => { put(hero.safe.x, hero.safe.z); page(null); });
+$('restart').addEventListener('click', askStartOver); $('fresh').addEventListener('click', askStartOver); $('wiped').addEventListener('click', startOver);
 for (const n of ['music', 'effects']) $(n).addEventListener('input', () => { if (sound.muted) sound.mute(false); sound.volume(n, $(n).value / 100); showSound(); if (n === 'effects') sound.hero('land', 0.5, hero.pos); });
-$('close').addEventListener('click', () => showMap(false));
-addEventListener('keydown', (e) => { if (!$('mixer').hidden && e.code === 'Escape') { e.stopImmediatePropagation(); mixer(false); } if (!$('map').hidden && (e.code === 'KeyM' || e.code === 'Escape')) { e.stopImmediatePropagation(); showMap(false); } if (jobs.open && (e.code === 'KeyJ' || e.code === 'KeyU' || e.code === 'Escape')) { e.stopImmediatePropagation(); jobs.close(); } }, true);
-addEventListener('resize', () => { quality.apply(camera); if (title.on) title.frame(0); if (!playing) draw(); });
+addEventListener('keydown', (e) => { const to = { KeyJ: 'jobs', KeyU: 'gear', KeyM: 'map', Escape: shown }[e.code]; if (!shown || !to || document.querySelector('dialog[open]')) return; e.stopImmediatePropagation(); if (e.repeat) return; if (to === shown) page(null); else openTab(to); }, true); // the same key again closes its page
+addEventListener('resize', () => { quality.apply(camera); if (title.on) title.frame(0); if (!playing) draw(); if (shown === 'map') showMap(); });
 
 setTime('golden'); quality.apply(camera); title.enter();
 stage('Preparing the light', 0.66, 2);
 await sky.ready; await renderer.compileAsync(scene, camera); const mend = await upload(renderer, scene, camera, env, quality.phone, (k) => stage('Preparing the light', 0.7 + 0.3 * k)); // all of it goes up before play, or frames stall when a part is first seen
 renderer.shadowMap.needsUpdate = true; draw();
 if (story.done || rewards.data.rivets.length) { $('saved').textContent = `${story.done} of ${story.chapters.length} chapters done · ${rewards.data.rivets.length} of ${RIVETS.length} rivets`; $('saved').hidden = false; }
-$('stage').hidden = true; $('play').hidden = false; if (!document.querySelector('#title dialog[open]')) $('play').focus({ focusVisible: false }); // someone may be reading the controls
+$('fresh').hidden = !begun(); $('stage').hidden = true; $('play').hidden = false; if (!document.querySelector('dialog[open]')) $('play').focus({ focusVisible: false }); // someone may be reading the controls
 $('poster').classList.add('gone'); setTimeout(() => $('poster').remove(), 1500); title.run(draw); // the still gives way to the live view, and its memory with it
 
 // Test hook: render one frame from a given place.
