@@ -42,11 +42,17 @@ export class Input {
       drags.delete(e.pointerId);
     };
     view.addEventListener('pointerup', end); view.addEventListener('pointercancel', end);
-    let from = 0;
-    swing.addEventListener('pointermove', (e) => { if (this.touch.swing) { const d = from - e.clientY; this.touch.up = d > 30; if (d < -26 && !this.tugged) this.presses.add('Tug'); this.tugged = d < -12; } }); // slide the thumb up to pull up the strand, down for a boost
+    // The thumb that holds Swing has two more moves, without lifting: up to pull up the strand, and right onto Boost (or down) for a boost. Coming back makes it ready for another.
+    let from = null; const tugged = (on) => { this.tugged = on; trick.classList.toggle('held', on || this.touch.trick); }; this.tugged = false;
+    swing.addEventListener('pointermove', (e) => {
+      if (!this.touch.swing || !from) return; const right = e.clientX - from.x, up = from.y - e.clientY, b = trick.getBoundingClientRect();
+      const there = right > 14 && e.clientX > b.left && e.clientY > b.top - 6;
+      if (!this.tugged && (there || (right > 34 && right > up) || up < -26)) { this.presses.add('Tug'); tugged(true); } else if (this.tugged && !there && right < 20 && up > -14) tugged(false);
+      this.touch.up = up > 30 && !this.tugged;
+    });
     for (const [button, name, code] of [[jump, 'jump', 'Space'], [swing, 'swing', 'Swing'], [trick, 'trick', 'Trick']]) {
-      button.addEventListener('pointerdown', (e) => { e.preventDefault(); try { button.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ } this.touch[name] = true; if (name === 'swing') from = e.clientY; this.presses.add(code); button.classList.add('held'); });
-      for (const n of ['pointerup', 'pointercancel']) button.addEventListener(n, () => { this.touch[name] = false; if (name === 'swing') this.touch.up = false; button.classList.remove('held'); });
+      button.addEventListener('pointerdown', (e) => { e.preventDefault(); try { button.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ } this.touch[name] = true; if (name === 'swing') { from = { x: e.clientX, y: e.clientY }; tugged(false); } this.presses.add(code); button.classList.add('held'); });
+      for (const n of ['pointerup', 'pointercancel']) button.addEventListener(n, () => { this.touch[name] = false; if (name === 'swing') { this.touch.up = false; tugged(false); } button.classList.remove('held'); });
     }
   }
 
