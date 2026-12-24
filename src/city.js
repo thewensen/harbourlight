@@ -11,7 +11,8 @@ import { ringArea, insideRings } from './world.js';
 import { height, slope, drape, frontages, steep } from './ground.js';
 import { Stone, buildBreaks, onStairs } from './cliffs.js';
 
-const GRID = 250, KERB = 0.14;
+const GRID = 250;
+export const KERB = 0.14; // how far a road lies below the footpath
 const m = (r) => r.map((v) => v / 10);
 export const metres = (rings) => rings.map(m);
 export const rand = (x, z, k = 0) => { const s = Math.sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453; return s - Math.floor(s); };
@@ -165,7 +166,9 @@ function addGround(data, world, scene) {
     else for (const t of [-1.75, 1.6]) bar(0.15, d - 0.15, t, t + 0.15);
     const stop = zebra ? 2.7 : 2.9; if (single) bar(0.2, d - 0.2, -stop - 0.35, -stop); else if (d > 6) { bar(0.2, d / 2 - 0.1, -stop - 0.35, -stop); bar(d / 2 + 0.1, d - 0.2, stop, stop + 0.35); }
   }
-  mesh(drape(paint, { tol: 0.015 }), lit(new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -20 })), scene, { order: -1 });
+  mesh(drape(paint, { tol: 0.015 }), lit(new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -20 }), 'marking', (s) => { // worn by tyres
+    s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n{ vec2 g = vRay.xz + cameraPosition.xz; float w = noise(g * 1.1) * .5 + noise(g * 5.) * .3 + noise(g * 23.) * .2; diffuseColor.rgb = mix(vec3(.62, .61, .58), vec3(.09, .088, .085), smoothstep(.5, .72, w) * .8) * (.8 + .3 * noise(g * .6)); }');
+  }), scene, { order: -1 });
 
   const water = new THREE.Mesh(new THREE.PlaneGeometry(14000, 14000).rotateX(-Math.PI / 2), waterMaterial());
   water.position.y = -1.6; water.renderOrder = 12;
@@ -204,7 +207,8 @@ function addBuildings(data, world, scene) {
     if (b.h && buildTower(s, world, b, outer, base, raised ? mean : hi, seed)) continue;
     const terrace = b.v && b.p, levels = Math.max(1, Math.round((b.t - 1.5) / 3.7)), cell = b.s === 3 ? [2.8, 3.5] : [3.1, 4.1]; // the front of a house: its windows line up with its own width and floors
     if (b.v) (world.terraces ??= []).push({ v: b.v, top, levels, hex: b.c, brick: b.s === 3, door: !!b.p });
-    const dressed = !terrace && (b.s > 1 && b.s < 5 || b.s === 6) && !raised && b.t > 7 && b.t < 60, parapet = dressed ? (b.t > 14 ? 1.5 : 0.75) : 0;
+    const dressed = !terrace && (b.s > 1 && b.s < 5 || b.s === 6) && !raised && b.t > 7 && b.t < 60, rest = (top - (raised ? mean : hi)) % (b.s === 5 ? 3.95 : 3.7),
+      parapet = dressed ? (b.t > 14 ? 1.5 : 0.75) : (b.s === 1 || b.s === 5) && !small && !b.p && rest < 2.5 ? rest + 0.35 : 0; // an office's top floor is never cut through its windows
     rings.forEach((ring, k) => {
       const r = wound(ring, k > 0);
       let run = 0;

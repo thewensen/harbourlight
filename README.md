@@ -12,6 +12,8 @@ Before each commit run `python3 tools/stamp.py`, which gives every file a versio
 
 Courier runs: press J or Jobs. Collect a parcel, pass the amber beacons, and land on the green pad before the clock runs out. Up to three stamps a run; best times are kept in the browser. Runs are plain data at the top of `src/jobs.js`; `tests/pilot.js` flies each one to prove it can be finished.
 
+Streets: cars, vans, buses, trams and ferries are built in code and painted by shaders (`src/vehicles.js`), generic on purpose, with no real makes or badges; `src/traffic.js` drives them. Tyre tracks, iron covers and gutters are laid out around the player by `src/wear.js`.
+
 Moving: running into anything between knee and chest height vaults or steps onto it, a ledge just in reach is pulled up onto (`src/moves.js`), and a fast landing on the run turns into a roll. Poses are in `src/pose.js`.
 
 Sound: the effects are recordings, all CC0, in `audio/effects.mp3` (`tools/build_sounds.py` cuts it, `src/sound.js` plays it). The original music is written as note data in `src/music.js` and made in code when the game runs. The Sound button has mute and separate music and effects volumes; N also mutes.

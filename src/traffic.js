@@ -1,10 +1,10 @@
 // Cars and buses on the roads (keeping left), light rail on George Street, and ferries on the harbour.
 import * as THREE from 'three';
-import { Shape } from './shape.js';
-import { lit } from './sky.js';
-import { rand } from './city.js';
+import { MODELS, tramParts, ferry, vehicleMaterial, underMaterial, underShape } from './vehicles.js';
+import { rand, KERB } from './city.js';
+import { Wear } from './wear.js';
 
-const REACH = 260, PAINTS = ['#f2f2ef', '#f2f2ef', '#1a1c1f', '#8f959a', '#c3c7c9', '#3a4046', '#7c1d1a', '#1f3a5c', '#59636b', '#c8b98f'];
+const REACH = 260, PAINTS = ['#e9eae8', '#e9eae8', '#1b1d20', '#7f868b', '#b4b9bc', '#3a4046', '#7a1712', '#1b3558', '#59636b', '#dfe1df', '#26282b', '#2f4a43'], VANS = ['#e9eae8', '#e4e5e2', '#aeb4b8'];
 
 /** A path you can place things along by distance. */
 class Path {
@@ -21,96 +21,6 @@ class Path {
     const t = (s - this.at[a]) / (this.at[b] - this.at[a] || 1), p = this.p[a], q = this.p[b];
     return [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
   }
-}
-
-// ---------- models ----------
-
-/** Loft a vehicle body from stations [z, roof height, half width]; anything between waist and roof edge is glass. */
-function shell(s, stations, { floor, waist, paint = '#ffffff', glass = '#0c1114', pillar = 0.94, roof = 0.8, posts = [] }) {
-  const ring = ([z, top, w]) => {
-    const cabin = top > waist + 0.12, belt = Math.min(top - 0.05, waist), edge = cabin ? top - 0.07 : top - 0.03, k = cabin ? roof : 0.94;
-    return [[w * 0.9, floor], [w * 0.985, floor + 0.14], [w, (floor + belt) / 2 + 0.06], [w * 0.985, belt], [w * k * 1.03, edge], [w * k * 0.86, top], [0, top + 0.03]].map(([x, y]) => [x, y, z]);
-  };
-  const rows = stations.map(ring), faces = [];
-  for (let i = 0; i + 1 < rows.length; i++) for (let j = 0; j < 6; j++) {
-    const a = stations[i], b = stations[i + 1], tall = Math.min(a[1], b[1]) > waist + 0.12, mixed = Math.max(a[1], b[1]) > waist + 0.12 && !tall;
-    const steep = Math.abs(a[1] - b[1]) > 0.25;
-    const isGlass = (j === 3 && (tall || (mixed && steep)) && !posts.includes(i)) || (j > 3 && steep && Math.max(a[1], b[1]) > waist + 0.3);
-    for (const m of [1, -1]) { const f = (v) => [v[0] * m, v[1], v[2]]; faces.push([[f(rows[i][j]), f(rows[i][j + 1]), f(rows[i + 1][j + 1]), f(rows[i + 1][j])], isGlass ? glass : j === 0 ? '#1a1b1d' : paint]); }
-  }
-  for (const r of [rows[0], rows.at(-1)]) for (let j = 0; j < 6; j++) for (const m of [1, -1]) faces.push([[[0, r[j][1], r[j][2]], [r[j][0] * m, r[j][1], r[j][2]], [r[j + 1][0] * m, r[j + 1][1], r[j + 1][2]], [0, r[j + 1][1], r[j + 1][2]]], j === 0 ? '#1a1b1d' : paint]);
-  // smooth normals within each colour
-  const sums = new Map(), key = (v, c) => v.map((q) => q.toFixed(3)).join() + c, mid = (floor + waist) / 2 + 0.1, normals = faces.map(([q, c]) => {
-    const u = q[2].map((v, k) => v - q[0][k]), w = q[3].map((v, k) => v - q[1][k]), n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
-    const o = [0, 1, 2].map((k) => (q[0][k] + q[1][k] + q[2][k] + q[3][k]) / 4); o[1] -= mid; o[2] *= 0.25;
-    const f = n[0] * o[0] + n[1] * o[1] + n[2] * o[2] < 0 ? -1 : 1, out = n.map((v) => v * f);
-    for (const v of q) { const k2 = key(v, c), e = sums.get(k2) ?? [0, 0, 0]; out.forEach((x, k) => { e[k] += x; }); sums.set(k2, e); }
-    return out;
-  });
-  faces.forEach(([q, c], i) => {
-    s.color(c).quad(...q, normals[i]);
-    for (let v = s.p.length - 18; v < s.p.length; v += 3) { const e = sums.get(key(s.p.slice(v, v + 3), c)), l = Math.hypot(...e) || 1; s.n[v] = e[0] / l; s.n[v + 1] = e[1] / l; s.n[v + 2] = e[2] / l; }
-  });
-  return s;
-}
-
-function wheel(s, x, z, r, side) {
-  const N = 14, ring = (R, X, hex, inner = 0) => { s.color(hex); for (let k = 0; k < N; k++) { const a = (k / N) * 6.283, b = ((k + 1) / N) * 6.283, P = (t, q) => [X, r + Math.cos(t) * q, z + Math.sin(t) * q]; s.quad(P(a, inner), P(b, inner), P(b, R), P(a, R), [side, 0, 0]); } };
-  s.color('#0b0b0c'); // tyre tread
-  for (let k = 0; k < N; k++) { const a = (k / N) * 6.283, b = ((k + 1) / N) * 6.283, P = (t, X) => [X, r + Math.cos(t) * r, z + Math.sin(t) * r]; s.quad(P(a, x - side * 0.22), P(b, x - side * 0.22), P(b, x), P(a, x), [0, Math.cos((a + b) / 2), Math.sin((a + b) / 2)]); }
-  ring(r * 1.17, x - side * 0.035, '#060607'); ring(r, x, '#121213', r * 0.66); ring(r * 0.66, x - side * 0.01, '#8d9296'); s.color('#1b1c1e');
-  for (let k = 0; k < 5; k++) { const a = (k / 5) * 6.283 + 0.6, P = (t, q) => [x + side * 0.004, r + Math.cos(t) * q, z + Math.sin(t) * q]; s.tri(P(a - 0.4, r * 0.58), P(a + 0.4, r * 0.58), P(a, r * 0.2), [side, 0, 0]); }
-}
-
-function car({ stations, waist, r, wheels, w, ...rest }) {
-  const body = shell(new Shape(), stations, { floor: 0.24, waist, ...rest }), trim = new Shape(), nose = stations.at(-1)[0], tail = stations[0][0];
-  for (const z of wheels) for (const side of [1, -1]) wheel(trim, side * (w + 0.012), z, r, side);
-  for (const side of [1, -1]) {
-    trim.color('#ffffff', 1.2).box(side * w * 0.68, 0.6, nose - 0.03, w * 0.42, 0.13, 0.12); trim.color('#b3130d', 1.3).box(side * w * 0.72, 0.72, tail + 0.03, w * 0.4, 0.13, 0.12);
-    trim.color('#16181a').box(side * (w + 0.09), waist, 0.72 + (stations.at(-3)[0] - 1.9), 0.18, 0.13, 0.09);
-  }
-  trim.color('#0d0e0f').box(0, 0.36, nose - 0.02, w * 1.1, 0.2, 0.1); trim.color('#e6e3d2').box(0, 0.45, tail - 0.0, 0.38, 0.12, 0.1).box(0, 0.4, nose + 0.02, 0.38, 0.11, 0.05);
-  return { body, trim };
-}
-
-const MODELS = [
-  { length: 4.6, width: 1.84, ...car({ w: 0.9, r: 0.33, waist: 0.93, wheels: [-1.36, 1.4], posts: [5], stations: [[-2.3, 0.72, 0.78], [-2.22, 0.98, 0.84], [-1.72, 1.04, 0.88], [-1.05, 1.4, 0.9], [-0.55, 1.46, 0.91], [-0.05, 1.47, 0.91], [0.03, 1.47, 0.91], [0.42, 1.43, 0.91], [1.15, 1.0, 0.9], [1.85, 0.88, 0.87], [2.2, 0.76, 0.8], [2.3, 0.6, 0.72]] }) },
-  { length: 4.6, width: 1.92, ...car({ w: 0.94, r: 0.37, waist: 1.05, wheels: [-1.35, 1.38], posts: [2, 5], roof: 0.83, stations: [[-2.28, 0.95, 0.84], [-2.2, 1.2, 0.89], [-1.85, 1.62, 0.92], [-1.7, 1.66, 0.93], [-0.95, 1.7, 0.94], [-0.12, 1.7, 0.94], [-0.03, 1.7, 0.94], [0.45, 1.65, 0.94], [1.12, 1.12, 0.93], [1.85, 1.03, 0.9], [2.2, 0.9, 0.84], [2.3, 0.65, 0.78]] }) },
-  { length: 12, width: 2.5, bus: true, ...(() => {
-    const b = shell(new Shape(), [[-6, 2.95, 1.2], [-5.9, 3.05, 1.25], [-4.6, 3.1, 1.25], [-4.5, 3.1, 1.25], [-2.6, 3.1, 1.25], [-2.5, 3.1, 1.25], [-0.5, 3.1, 1.25], [-0.4, 3.1, 1.25], [1.6, 3.1, 1.25], [1.7, 3.1, 1.25], [3.6, 3.1, 1.25], [3.7, 3.1, 1.25], [5.8, 3.1, 1.25], [6, 2.95, 1.18]], { floor: 0.3, waist: 1.25, roof: 0.985, posts: [0, 2, 4, 6, 8, 10], paint: '#ffffff' }), t = new Shape();
-    for (const z of [-3.2, 3.6]) for (const side of [1, -1]) wheel(t, side * 1.262, z, 0.48, side);
-    t.color('#0c1114').box(0, 1.15, 6.01, 2.2, 1.4, 0.06).box(0, 1.6, -6.01, 1.9, 0.9, 0.05); t.color('#ffb545', 2.2).box(0, 2.66, 6.03, 1.5, 0.2, 0.06);
-    for (const side of [1, -1]) { t.color('#ffffff', 1.2).box(side * 0.95, 0.62, 6.0, 0.36, 0.2, 0.1); t.color('#b3130d', 1.3).box(side * 1.0, 0.9, -6.0, 0.22, 0.36, 0.1); t.color('#2f7fb5').box(side * 1.245, 0.95, 0, 0.03, 0.22, 11.4); t.color('#141617').box(side * 1.5, 2.1, 5.8, 0.16, 0.42, 0.12); }
-    return { body: b, trim: t };
-  })() },
-];
-
-export function tramShapes() { // a five-part low-floor tram: a cab for each end and a middle section
-  const make = (cab) => {
-    const st = cab ? [[-3.3, 3.35, 1.3], [-0.6, 3.35, 1.3], [-0.5, 3.35, 1.3], [1.6, 3.35, 1.3], [2.5, 3.1, 1.24], [3.3, 1.75, 1.05], [3.45, 1.2, 0.95]] : [[-3.2, 3.35, 1.3], [-1.1, 3.35, 1.3], [-1, 3.35, 1.3], [1, 3.35, 1.3], [1.1, 3.35, 1.3], [3.2, 3.35, 1.3]];
-    const s = shell(new Shape(), st, { floor: 0.18, waist: 1.15, roof: 0.985, paint: '#d9dcdd', posts: cab ? [1] : [1, 3] });
-    for (const side of [1, -1]) s.color('#a5201c').box(side * 1.29, 0.7, cab ? -0.7 : 0, 0.03, 0.4, cab ? 5 : 6.4);
-    s.color('#4b4f52').box(0, 3.38, cab ? -1 : 0, 1.7, 0.32, 3.4); s.color('#17181a').box(0, 0.4, cab ? -3.4 : -3.35, 2.2, 2.7, 0.5);
-    if (cab) for (const side of [1, -1]) s.color('#ffffff', 2).box(side * 0.65, 0.95, 3.42, 0.24, 0.12, 0.1);
-    return s;
-  };
-  return [make(true), make(false)];
-}
-
-function ferryShape() {
-  const s = new Shape(), hull = (y0, y1, w0, w1, hex) => { // double-ended hull
-    const line = (w, y) => { const o = []; for (let i = 0; i <= 24; i++) { const t = i / 24, z = -21 + 42 * t; o.push([w * Math.pow(Math.sin(Math.PI * Math.min(1, Math.max(0, t * 0.94 + 0.03))), 0.55), y, z]); } return o; }, a = line(w0, y0), b = line(w1, y1);
-    s.color(hex); for (let i = 0; i < 24; i++) for (const m of [1, -1]) { const f = (v) => [v[0] * m, v[1], v[2]]; s.quad(f(a[i]), f(a[i + 1]), f(b[i + 1]), f(b[i]), [m, 0, (i - 12) * 0.05]); }
-    for (let i = 0; i < 24; i++) s.quad(b[i], b[i + 1], [-b[i + 1][0], y1, b[i + 1][2]], [-b[i][0], y1, b[i][2]], [0, 1, 0]);
-  };
-  hull(-1.2, 1.2, 3.6, 4.7, '#17492f'); hull(1.2, 1.5, 4.75, 4.75, '#e8d9a8');
-  for (const [y, l, w] of [[1.5, 30, 8], [4.2, 26, 7.4]]) {
-    s.color('#ecdfb4').box(0, y, 0, w, 0.9, l).box(0, y + 2.2, 0, w + 0.7, 0.3, l + 2); s.color('#1b2a2e').box(0, y + 0.9, 0, w - 0.1, 1.3, l - 0.2);
-    s.color('#ecdfb4'); for (let z = -l / 2; z <= l / 2 + 0.1; z += l / 14) s.box(0, y + 0.9, z, w + 0.04, 1.3, 0.35);
-  }
-  for (const z of [-10.5, 10.5]) { s.color('#ecdfb4').box(0, 6.7, z, 3.4, 1, 3); s.color('#1b2a2e').box(0, 7.7, z, 3.3, 0.8, 2.9); s.color('#17492f').box(0, 8.5, z, 3.9, 0.2, 3.5); }
-  s.color('#17492f').box(0, 6.7, 0, 2, 3, 2.6, 0, 0.9); s.color('#1a1a1a').box(0, 9.7, 0, 1.9, 0.5, 2.4);
-  return s;
 }
 
 // ---------- movement ----------
@@ -141,17 +51,14 @@ function loops(data, world) {
 
 export class Traffic {
   constructor(data, world, scene, count = 34) {
-    this.world = world; this.o = new THREE.Object3D(); this.loops = loops(data, world); this.fresh = true; this.time = 0;
-    const paint = lit(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'paint', (s) => {
-      s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `{ vec3 v = normalize(vRay), n = inverseTransformDirection(normal, viewMatrix), r = reflect(v, n);
-        float dark = 1. - smoothstep(.0, .06, dot(diffuseColor.rgb, vec3(.33))), f = mix(.05, .14, dark) + .8 * pow(1. - max(dot(-v, n), 0.), 5.);
-        totalEmissiveRadiance += f * skyColor(vec3(r.x, abs(r.y), r.z)) * mix(.35, 1., skyVisible(vRay + cameraPosition, vec3(0.)) * step(0., r.y)); }`);
-    });
-    const plain = lit(new THREE.MeshLambertMaterial({ vertexColors: true }), 'trim', (s) => { s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * step(.7, max(diffuseColor.r, .0)) * mix(.4, 5., uNight);'); });
-    const inst = (shape, mat, n) => { const m = new THREE.InstancedMesh(shape.geometry(), mat, n); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.count = 0; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(m); return m; };
-    this.models = MODELS.map((m) => ({ ...m, meshes: [inst(m.body, paint, count), inst(m.trim, plain, count)] }));
-    for (const m of this.models) m.meshes[0].setColorAt(0, new THREE.Color());
-    this.cars = Array.from({ length: count }, (_, i) => ({ id: i, model: i % 9 === 4 ? 2 : i % 5 < 3 ? 0 : 1, paint: new THREE.Color(i % 9 === 4 ? '#dfe8ee' : PAINTS[i % PAINTS.length]), x: 1e6, z: 1e6, s: 0, v: 0, top: 8 + rand(i, 3) * 4, blocked: 0, pass: 0 }));
+    this.world = world; this.o = new THREE.Object3D(); this.loops = loops(data, world); world.kerb = KERB; this.wear = new Wear(data, world, scene, this.loops); this.fresh = true; this.time = 0;
+    const mesh = (g, mat, n, cast = true) => { const m = new THREE.InstancedMesh(g, mat, n); m.castShadow = m.receiveShadow = cast; m.frustumCulled = false; m.count = 0; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(m); return m; };
+    const inst = (v, n) => { v.geometry.setAttribute('state', new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4).setUsage(THREE.DynamicDrawUsage)); return mesh(v.geometry, vehicleMaterial(v), n); }; // state: how far the wheels have turned, brake lights, speed, and a number of its own
+    const under = (half, wide, lamps, n) => { const m = mesh(underShape(half, wide), underMaterial(half, wide, lamps), n, false); m.renderOrder = 1; return m; };
+    const many = (k) => Math.ceil(count * [0.45, 0.4, 0.25, 0.3, 0.25][k]);
+    this.models = MODELS.map((m, k) => ({ ...m, mesh: inst(m, many(k)) })); this.under = { car: under(2.3, 0.92, 1.5, count), bus: under(6, 1.25, 1.8, many(2)), tram: under(3.3, 1.3, 0, 40) };
+    for (const m of this.models) m.mesh.setColorAt(0, new THREE.Color());
+    this.cars = Array.from({ length: count }, (_, i) => { const model = [0, 1, 3, 1, 2, 0, 4, 1, 3, 0, 1][i % 11]; return { id: i, model, paint: new THREE.Color(model === 2 ? '#ffffff' : model === 4 ? VANS[i % VANS.length] : PAINTS[(i * 7) % PAINTS.length]), roll: 0, brake: 0, seed: rand(i, 8), x: 1e6, z: 1e6, s: 0, v: 0, top: 8 + rand(i, 3) * 4, blocked: 0, pass: 0 }; });
 
     let [a, b] = data.trams.slice().sort((p, q) => q.length - p.length).map((l) => Array.from({ length: l.length / 2 }, (_, i) => [l[i * 2] / 10, l[i * 2 + 1] / 10])).map((p) => new Path(p)).sort((p, q) => q.length - p.length);
     { const s = a.length / 2, p = a.point(s), q = a.point(s + 5), o = b.p.reduce((m, v) => (Math.hypot(v[0] - p[0], v[1] - p[1]) < Math.hypot(m[0] - p[0], m[1] - p[1]) ? v : m)); // keep left here too
@@ -162,12 +69,12 @@ export class Traffic {
     };
     const halts = new Map([a, b].map((p) => [p, stopsOn(p)]));
     this.trams = [a, a, b, b].map((path, i) => ({ path, stops: halts.get(path), s: path.length * (0.12 + 0.5 * (i % 2)) + i * 60, v: 0, wait: 0, next: 0 }));
-    const [cab, middle] = tramShapes(); this.tramMeshes = [inst(cab, paint, 16), inst(middle, paint, 24)];
+    const [cab, middle] = tramParts(); this.tramMeshes = [inst(cab, 18), inst(middle, 27)];
 
     // ferries between Circular Quay and the harbour
     const route = [[150, -850], [156, -920], [170, -1050], [225, -1230], [330, -1420], [560, -1560], [900, -1640], [1300, -1660], [1330, -1720], [900, -1720], [520, -1660], [270, -1500], [170, -1290], [118, -1080], [112, -930], [116, -860], [132, -832], [150, -850]];
     const curve = new THREE.CatmullRomCurve3(route.map(([x, z]) => new THREE.Vector3(x, 0, z)), true).getSpacedPoints(300).map((v) => [v.x, v.z]);
-    this.ferryPath = new Path(curve, true); this.ferries = [0, 0.36, 0.7].map((t) => ({ s: t * this.ferryPath.length, v: 7 })); this.ferryMesh = inst(ferryShape(), plain, 3);
+    this.ferryPath = new Path(curve, true); this.ferries = [0, 0.36, 0.7].map((t) => ({ s: t * this.ferryPath.length, v: 7 })); this.ferryMesh = inst(ferry(), 3);
     const foam = new THREE.PlaneGeometry(9, 46).rotateX(-Math.PI / 2).translate(0, 0, -38);
     this.wake = new THREE.InstancedMesh(foam, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uTime: { value: 0 } },
       vertexShader: 'varying vec2 vU; void main() { vU = uv; vec3 p = position; p.x *= .5 + uv.y * 1.2; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(p, 1.); }',
@@ -202,7 +109,7 @@ export class Traffic {
       c.by = by; c.pass -= dt;
       const a = c.path.point(c.s + 9), b = c.path.point(c.s + 15), bend = Math.abs(Math.atan2(Math.sin(Math.atan2(b[0] - a[0], b[1] - a[1]) - c.heading), Math.cos(Math.atan2(b[0] - a[0], b[1] - a[1]) - c.heading)));
       const want = Math.min(c.top, Math.max(0, (room - 2) * 0.9), bend > 0.5 ? 3 : 99);
-      c.v += Math.max(-9 * dt, Math.min(2.6 * dt, want - c.v)); c.v = Math.max(0, c.v);
+      c.v += Math.max(-9 * dt, Math.min(2.6 * dt, want - c.v)); c.v = Math.max(0, c.v); c.brake += ((want < c.v - 0.4 || c.v < 0.3 ? 1 : 0) - c.brake) * Math.min(1, dt * 8); c.roll = (c.roll + (c.v * dt) / 0.34) % (Math.PI * 200);
       c.blocked = c.v < 0.2 && by ? c.blocked + dt : 0; if (c.blocked > 5) { c.pass = 2.5; c.blocked = 0; } // sort out standoffs at crossings
       c.s = (c.s + c.v * dt) % c.path.length; this.#place(c);
     }
@@ -254,14 +161,19 @@ export class Traffic {
   }
 
   draw(eye) {
+    this.wear.update(eye.x, eye.z);
     const { o } = this, put = (m, x, y, z, h, pitch = 0) => { o.position.set(x, y, z); o.rotation.set(pitch, h, 0, 'YXZ'); o.updateMatrix(); m.setMatrixAt(m.count++, o.matrix); };
-    const all = [...this.models.flatMap((m) => m.meshes), ...this.tramMeshes, this.ferryMesh, this.wake];
+    const all = [...this.models.map((m) => m.mesh), ...Object.values(this.under), ...this.tramMeshes, this.ferryMesh, this.wake];
     const lie = (x, z, h, half) => { const s = Math.sin(h) * half, c = Math.cos(h) * half, f = this.world.height(x + s, z + c), r = this.world.height(x - s, z - c); return [(f + r) / 2, Math.atan2(r - f, half * 2)]; }; // height and pitch on the slope
     for (const m of all) m.count = 0;
-    for (const c of this.cars) if (c.path && Math.hypot(c.x - eye.x, c.z - eye.z) < REACH + 40) { const { meshes } = this.models[c.model]; meshes[0].setColorAt(meshes[0].count, c.paint); const [y, tip] = lie(c.x, c.z, c.heading, this.models[c.model].length * 0.3); for (const m of meshes) put(m, c.x, y - 0.13, c.z, c.heading, tip); }
-    for (const p of this.tramParts()) if (Math.hypot(p.x - eye.x, p.z - eye.z) < 500) { const [y, tip] = lie(p.x, p.z, p.heading, 2.6); put(this.tramMeshes[p.cab ? 0 : 1], p.x, y + 0.02, p.z, p.heading, tip); }
+    for (const c of this.cars) if (c.path && Math.hypot(c.x - eye.x, c.z - eye.z) < REACH + 40) {
+      const { mesh: m, bus, length } = this.models[c.model], [y, tip] = lie(c.x, c.z, c.heading, length * 0.3); if (m.count >= m.instanceMatrix.count) continue;
+      m.setColorAt(m.count, c.paint); m.geometry.attributes.state.setXYZW(m.count, c.roll, c.brake, c.v, c.seed); put(m, c.x, y - 0.13, c.z, c.heading, tip); if (Math.hypot(c.x - eye.x, c.z - eye.z) < 160) put(bus ? this.under.bus : this.under.car, c.x, y - 0.1, c.z, c.heading, tip);
+    }
+    for (const p of this.tramParts()) if (Math.hypot(p.x - eye.x, p.z - eye.z) < 500) { const [y, tip] = lie(p.x, p.z, p.heading, 2.6); put(this.tramMeshes[p.cab ? 0 : 1], p.x, y + 0.02, p.z, p.heading, tip); if (Math.hypot(p.x - eye.x, p.z - eye.z) < 120) put(this.under.tram, p.x, y + 0.05, p.z, p.heading, tip); }
+    for (const p of this.world.parked ?? []) if (Math.hypot(p.x - eye.x, p.z - eye.z) < 500) put(this.tramMeshes[p.cab ? 0 : 1], p.x, p.y, p.z, p.heading);
     for (const f of this.ferries) { const a = this.ferryPath.point(f.s + 9), b = this.ferryPath.point(f.s - 9), h = Math.atan2(a[0] - b[0], a[1] - b[1]), x = (a[0] + b[0]) / 2, z = (a[1] + b[1]) / 2; put(this.ferryMesh, x, -1.5 + Math.sin(this.time * 0.7 + f.s * 0.01) * 0.08, z, h); if (f.v > 3) put(this.wake, x, -1.42, z, h); }
     this.wake.material.uniforms.uTime.value = this.time;
-    for (const m of all) { m.visible = m.count > 0; if (!m.count) continue; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+    for (const m of all) { m.visible = m.count > 0; if (!m.count) continue; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; if (m.geometry.attributes.state) m.geometry.attributes.state.needsUpdate = true; }
   }
 }
