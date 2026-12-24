@@ -53,7 +53,7 @@ export class Rewards {
   dress() { const id = this.data.wear, dyed = HOODIES.find((q) => q.id === id); this.cloth?.color.setRGB(...(dyed?.tint ?? [1, 1, 1])); return this.wardrobe.wear(dyed ? 'grey' : id); }
   helped() { return Object.values(this.surprises.counts).reduce((a, b) => a + b, 0); }
   /** Has an outfit been earned the other way? */
-  earned(c) { return c.id === 'rigger' ? this.story.done >= this.story.chapters.length : c.id === 'jumper' ? this.helped() >= 5 : c.id === 'rivets' ? this.data.rivets.length >= RIVETS.length : false; }
+  earned(c) { return c.id === 'rigger' ? this.story.finished : c.id === 'jumper' ? this.helped() >= 5 : c.id === 'rivets' ? this.data.rivets.length >= RIVETS.length : false; }
   owns(c) { return c.free || this.data.own.includes(c.id) || this.earned(c); }
 
   /** Rivets not found yet that are close enough to show on the small map. */
