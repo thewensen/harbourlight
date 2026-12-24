@@ -17,4 +17,5 @@ block = f"""<!-- stamp: written by tools/stamp.py -->
 <!-- /stamp -->"""
 html, n = re.subn(r'<!-- stamp:.*?<!-- /stamp -->|<script type="importmap">.*?</script>', lambda m: block, html, count=1, flags=re.S); assert n
 html, n = re.subn(r'src="\./src/main\.js[^"]*"', f'src="./src/main.js?v={build}"', html); assert n == 1
+html, n = re.subn(r'(\./assets/title/\w+\.webp)[^" ]*', rf'\1?v={build}', html); assert n == 2
 page.write_text(html); print("stamped", build)

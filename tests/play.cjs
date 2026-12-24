@@ -1,4 +1,4 @@
-// Plays the game in headless Chromium: node tests/play.cjs   (needs Playwright; writes screenshots to the folder in argv[2], if given; argv[3] = desktop, traffic, swing, jobs, story, solid, cliffs, moves, sound, pacing, phone or memory runs just that part)
+// Plays the game in headless Chromium: node tests/play.cjs   (needs Playwright; writes screenshots to the folder in argv[2], if given; argv[3] = title, desktop, traffic, swing, jobs, story, solid, cliffs, moves, sound, pacing, phone or memory runs just that part)
 const { chromium, devices } = require('playwright'), fs = require('fs'), http = require('http'), path = require('path');
 const root = path.join(__dirname, '..'), out = process.argv[2], types = { '.js': 'text/javascript', '.html': 'text/html', '.json': 'application/json' };
 let failures = 0;
@@ -12,11 +12,31 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
     page.on('console', (m) => { if (m.type() === 'error' && !/favicon/.test(m.location().url)) page.errors.push(m.text()); }); page.on('pageerror', (e) => page.errors.push(e.stack));
     await page.goto(url + query); await page.waitForFunction('window.ready', null, { timeout: 60000 }); await page.evaluate(() => { game.surprises.rest = 1e9; }); // nothing unexpected, unless a test asks for it
     if (out) await page.screenshot({ path: `${out}/title-${options.viewport.width}.jpg` });
+    await page.evaluate(() => game.begin()); // off the start screen, which has a test of its own
     return page;
   };
   const only = process.argv[3];
-  for (const [name, run] of [['desktop', desktop], ['traffic', trafficTest], ['swing', swingTest], ['stunts', stuntsTest], ['surprises', surprisesTest], ['rewards', rewardsTest], ['jobs', jobsTest], ['story', storyTest], ['solid', solidTest], ['cliffs', cliffsTest], ['moves', movesTest], ['sound', soundTest], ['pacing', pacingTest], ['phone', phoneTest], ['memory', memoryTest]]) if (!only || only === name) await run();
+  for (const [name, run] of [['title', titleTest], ['desktop', desktop], ['traffic', trafficTest], ['swing', swingTest], ['stunts', stuntsTest], ['surprises', surprisesTest], ['rewards', rewardsTest], ['jobs', jobsTest], ['story', storyTest], ['solid', solidTest], ['cliffs', cliffsTest], ['moves', movesTest], ['sound', soundTest], ['pacing', pacingTest], ['phone', phoneTest], ['memory', memoryTest]]) if (!only || only === name) await run();
   await browser.close(); server.close(); process.exit(failures ? 1 : 0);
+
+  async function titleTest() {
+  const c = await browser.newContext({ ...devices['iPhone 13'], defaultBrowserType: undefined }), page = await c.newPage(), errors = []; page.on('pageerror', (e) => errors.push(e.stack));
+  await page.addInitScript(() => localStorage.setItem('harbourlight.story', '2')); await page.goto(url);
+  const early = await page.evaluate(async () => { const img = document.querySelector('#poster img'); await img.decode(); document.querySelector('[data-panel=controls]').click(); const open = document.getElementById('controls').open, text = document.getElementById('controls').innerText; document.querySelector('#controls .shut').click(); return { loading: window.ready !== true && !document.getElementById('stage').hidden, wide: img.naturalWidth, open, text, shut: !document.getElementById('controls').open }; });
+  check('the picture and the controls are there while the city loads', early.loading && early.wide > 800 && early.open && /Hold Swing/.test(early.text) && !/WASD/.test(early.text) && early.shut, JSON.stringify([early.loading, early.wide, early.open, early.shut]));
+  await page.waitForFunction('window.ready === true', null, { timeout: 90000 }); await page.evaluate(() => { window.requestAnimationFrame = () => 0; });
+  for (const [width, height] of [[390, 664], [320, 568], [844, 390], [667, 320]]) {
+    await page.setViewportSize({ width, height }); const lost = await page.evaluate(() => ['#title h1', '.pitch', '#saved', '#play', '#more', '#credit'].map((q) => [q, document.querySelector(q).getBoundingClientRect()]).filter(([, r], i, all) => r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight || !r.height || (i && r.top < all[i - 1][1].bottom - 1)).map(([q]) => q));
+    check(`everything fits at ${width} by ${height}`, !lost.length, lost.join());
+  }
+  const r = await page.evaluate(() => {
+    const { title: t, world: w, hero: h } = game, p = t.camera.position, R = { on: t.on, solid: 0, saved: document.getElementById('saved').textContent, stood: h.pos.y }; for (let i = 0; i < 30 * 90; i++) { t.frame(1 / 30); if (w.isSolid(p.x, p.z, p.y)) R.solid++; } R.fell = R.stood - h.pos.y; R.moved = Math.hypot(h.pos.x - 338, h.pos.z + 762.5);
+    document.getElementById('play').click(); R.after = [t.on, Math.hypot(h.pos.x - 56, h.pos.z + 28), getComputedStyle(document.getElementById('title')).pointerEvents]; return R;
+  });
+  check('Eddie stands still on the roof, and the camera stays clear', r.on && r.stood > 50 && Math.abs(r.fell) < 0.1 && r.moved < 0.1 && !r.solid && /2 of 5/.test(r.saved), JSON.stringify(r)); check('Play starts in Castlereagh Street', !r.after[0] && r.after[1] < 3 && r.after[2] === 'none', JSON.stringify(r.after));
+  check('no errors on the start screen', !errors.length, errors.join('\n'));
+  const cut = await c.newPage(); await cut.route('**/data/city.json*', (q) => q.abort()); await cut.goto(url); check('a failed load says so and offers another try', await cut.waitForSelector('#again', { timeout: 20000 }).then(() => true, () => false)); await c.close();
+  }
 
   async function desktop() {
   const page = await open({ viewport: { width: 960, height: 540 } });
