@@ -81,7 +81,7 @@ export class Jobs {
     if (this.stage === 'idle' || this.stage === 'fetch') { if (this.wait === 0 && this.armed) for (const j of this.stage === 'fetch' ? [this.job] : this.jobs) if (near(j.from, GRAB) && Math.abs(pos.y - j.from.y) < 3) return this.collect(j); return; }
     this.time += dt; const g = this.goal, limit = this.job.par[2];
     if (g.pass ? near(g, PASS) : grounded && near(g, PAD) && Math.abs(pos.y - g.y) < 1.5) {
-      if (g.pass) { this.points += grounded ? 100 : 150; this.at++; this.ui.chime('C5', 'E5'); if (this.job.id === 'notebooks' && this.at < 5) this.say(`Notebook ${this.at} of 4`, ''); else if (!this.job.story) this.say(grounded ? '+100' : '+150 in the air', ''); } else return this.finish(true);
+      if (g.pass) { this.points += grounded ? 100 : 150; this.at++; this.ui.chime('C5', 'E5'); if (this.job.id === 'notebooks' && this.at < 5) this.say(`Notebook ${this.at} of 4`, ''); else if (!this.job.story) this.say(grounded ? '+100' : '+150 in the air', ''); this.story?.passed(this.job, this.at); } else return this.finish(true);
     } else if (this.time >= limit) this.finish(false);
   }
 
@@ -105,8 +105,8 @@ export class Jobs {
       b.append(make('b', '', j.name), stamps(best?.stamps ?? 0), make('span', '', j.note), make('em', '', best ? `Best ${clock(best.time)}, ${best.score.toLocaleString('en-AU')} points` : `Time limit ${clock(j.par[2]).slice(0, -2)}`)); return b;
     }));
     if (this.story) { // the next chapter first, then any already played
-      const { chapters, done } = this.story, over = done >= chapters.length, tile = (c, i, first) => { const b = make('button', first ? 'job tale' : 'job'); b.dataset.chapter = i; b.append(make('b', '', first ? `Story ${i + 1} of ${chapters.length}: ${c.name}` : c.name), make('span', '', c.note), make('em', '', first ? (i ? 'Carry on' : 'Start here') : 'Played')); return b; };
-      if (!over) list.prepend(tile(chapters[done], done, true)); if (done) { const past = document.createElement('details'), inner = make('div', 'jobs'); past.append(make('summary', '', over ? 'Story finished. Play a chapter again' : 'Play a chapter again'), inner); const chase = make('button', 'job'); chase.dataset.do = 'opening'; chase.append(make('b', '', 'The chase'), make('span', '', 'The opening: sunset, George Street, and two drones behind you.'), make('em', '', 'Played')); inner.append(chase, ...chapters.slice(0, done).map((c, i) => tile(c, i, false))); list.append(past); }
+      this.story.cast(); const { chapters, done, ever, finished } = this.story, over = done >= chapters.length, past = chapters.map((c, i) => [c, i]).filter(([c, i]) => ever.has(c.id) && i !== done), tile = (c, i, first) => { const b = make('button', first ? 'job tale' : 'job'); b.dataset.chapter = i; b.append(make('b', '', first ? `Story ${i + 1} of ${chapters.length}: ${c.name}` : c.name), make('span', '', c.note), make('em', '', first ? (!i ? 'Start here' : finished ? 'New: there’s more to the story' : 'Carry on') : 'Played')); return b; };
+      if (!over) list.prepend(tile(chapters[done], done, true)); if (past.length) { const box = document.createElement('details'), inner = make('div', 'jobs'); box.append(make('summary', '', over ? 'Story finished. Play a chapter again' : 'Play a chapter again'), inner); const chase = make('button', 'job'); chase.dataset.do = 'opening'; chase.append(make('b', '', 'The chase'), make('span', '', 'The opening: sunset, George Street, and two drones behind you.'), make('em', '', 'Played')); inner.append(chase, ...past.map(([c, i]) => tile(c, i, false))); list.append(box); }
     }
     this.foot('jobs'); this.show();
   }
@@ -132,6 +132,7 @@ export class Jobs {
     if (this.ring.visible) { const u = (this.spin * 0.45) % 1; this.ring.position.y += 3 + u * 26; this.ring.material.opacity = Math.sin(u * Math.PI) * 0.8; }
     $('job').hidden = !run; $('goal').hidden = !g; if (!g) return;
     if (run) { const left = Math.max(0, this.job.par[2] - this.time), text = clock(left); $('left').textContent = text; $('left').classList.toggle('low', left < 10); $('load').textContent = this.job.name; $('count').textContent = this.job.story ? `${this.at} of ${this.job.stops.length} stops` : `${this.at} of ${this.job.stops.length} stops, ${this.points} points`;
+      if (this.job.mate) $('count').textContent = this.story.note;
       if (this.job.rival) { const lead = Math.round(this.story.lead); $('left').textContent = clock(this.time); $('left').classList.toggle('low', lead > 40); $('count').textContent = lead > 3 ? `Juno is ${lead} m ahead` : lead < -3 ? `You are ${-lead} m ahead` : 'Neck and neck'; } }
     const v = (this.v ??= new THREE.Vector3()).set(g.x, g.y + (g.lift ?? (g.pass ? 12 : 3)), g.z), far = Math.hypot(g.x - this.hero.pos.x, g.z - this.hero.pos.z), w = innerWidth, h = innerHeight;
     v.applyMatrix4(camera.matrixWorldInverse); const back = v.z > -0.1; v.applyMatrix4(camera.projectionMatrix);

@@ -128,12 +128,13 @@ function startOver() {
 const begun = () => opening.seen || style.total > 0 || rewards.data.rivets.length > 0 || Object.keys(jobs.best).length > 0;
 function askStartOver() {
   const some = (n, one, many = `${one}s`) => n > 0 && `${n.toLocaleString('en-AU')} ${n === 1 ? one : many}`, d = rewards.data;
-  const list = [some(story.done, 'story chapter'), some(rewards.purse, 'point'), some(Object.values(d.up).reduce((a, b) => a + b, 0), 'upgrade'), some(d.own.length - 1, 'outfit you bought', 'outfits you bought'), some(d.rivets.length, 'rivet'), some(Object.keys(jobs.best).length, 'best time')].filter(Boolean);
+  const list = [some(story.ever.size, 'story chapter'), some(rewards.purse, 'point'), some(Object.values(d.up).reduce((a, b) => a + b, 0), 'upgrade'), some(d.own.length - 1, 'outfit you bought', 'outfits you bought'), some(d.rivets.length, 'rivet'), some(Object.keys(jobs.best).length, 'best time')].filter(Boolean);
   $('loss').textContent = `${list.length ? `You’ll lose ${new Intl.ListFormat('en-AU').format(list)}` : 'You’ll lose any progress so far'}. Your sound settings stay.`; $('wipe').showModal(); $('wipe').querySelector('.shut').focus({ focusVisible: false });
 }
 
 /** Advance the game by dt seconds; drawing is separate so tests can run it without a screen. */
 function step(dt) {
+  if (story.still) return; // a question in mid-air
   const i = input.read(dt); dt *= opening.steer(i, dt);
   if (i.presses.has('KeyM')) openTab('map');
   if (i.presses.has('KeyT')) nextTime();
@@ -195,7 +196,7 @@ setTime('golden'); quality.apply(camera); title.enter();
 stage('Preparing the light', 0.66, 2);
 await Promise.all([sky.ready, rewards.dressed]); await renderer.compileAsync(scene, camera); const mend = await upload(renderer, scene, camera, env, quality.phone, (k) => stage('Preparing the light', 0.7 + 0.3 * k)); // all of it goes up before play, or frames stall when a part is first seen
 renderer.shadowMap.needsUpdate = true; draw();
-if (story.done || rewards.data.rivets.length) { $('saved').textContent = `${story.done} of ${story.chapters.length} chapters done · ${rewards.data.rivets.length} of ${RIVETS.length} rivets`; $('saved').hidden = false; }
+if (story.ever.size || rewards.data.rivets.length) { $('saved').textContent = `${story.ever.size} of ${story.chapters.length} chapters done · ${rewards.data.rivets.length} of ${RIVETS.length} rivets`; $('saved').hidden = false; }
 $('fresh').hidden = !begun(); $('stage').hidden = true; $('play').hidden = false; if (!document.querySelector('dialog[open]')) $('play').focus({ focusVisible: false }); // someone may be reading the controls
 $('poster').classList.add('gone'); setTimeout(() => $('poster').remove(), 1500); title.run(draw); // the still gives way to the live view, and its memory with it
 
