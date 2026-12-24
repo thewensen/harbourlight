@@ -11,7 +11,7 @@ export const CHAPTERS = [
   { id: 'locker', name: 'The locker', pick: 'Grab the envelope', note: 'Take Nell’s key to Central Station. On foot, for now.', unarmed: true, from: [-228, 1482], via: [[-224, 1518], [-253, 1566], [-288, 1614], [-271.5, 1644, 3], [-281, 1659, 3]], to: [-273.2, 1668, 3], par: [90, 130, 300],
     hint: ['Get to Central', 'Up the ramp, past the clock tower and through the arch'],
     before: [['', 'Eddie Marlow rides for Topside Parcels. He has one hoodie, half a bike and eleven dollars.'], ['Bev', 'Envelope for you, love. From your nan. She left it with us before she passed.'], ['Eddie', 'It’s a key. Locker 64, Central Station. She never said anything about a locker.'], ['Bev', 'Thirty years a rigger on the Harbour Bridge and she never said much about anything. Off you go.']],
-    after: [['', 'Inside the locker: a scuffed canvas roll, and two leather cuffs that smell of oil.'], ['Nell', '“Eddie. I built these so I’d never have to wait for a ladder again. I call them stringers. The line sets in the air, stretches like toffee and holds a truck. Point your wrist at something that won’t move.”'], ['Nell', '“Don’t sell them. And don’t look down until you’re used to it.”'], ['Eddie', 'It sticks to walls. My nan made a line that sticks to walls.']] },
+    after: [['', 'Inside the locker: a scuffed canvas roll, and two leather cuffs that smell of oil.'], ['Nell', '“Eddie. I built these so I’d never have to wait for a ladder again. I call them stringers. The line sets in the air, stretches like toffee and holds a truck. Point your wrist at something that won’t move.”'], ['Nell', '“Don’t sell them. And don’t look down until you’re used to it. The rest of what I want to say is up high, in brass.”'], ['Eddie', 'It sticks to walls. My nan made a line that sticks to walls.']] },
   { id: 'line', name: 'First line', note: 'Up George Street on the end of a strand.', from: [-392, 1470], via: [[-382, 1400], [-354, 1300], [-337, 1200], [-317, 1100], [-263, 900], [-236, 800]], to: [-304, 690], par: [60, 90, 300],
     hint: ['Swing to Town Hall', 'Jump, then hold Swing. Let go on the way up'],
     before: [['Bev', 'Topside to Eddie. I’ve got a parcel for Town Hall and the trams are stuck.'], ['Eddie', 'I might have a quicker way. Give me a minute to work out which way they point.']],
@@ -67,10 +67,11 @@ export class Story {
   get open() { return !$('talk').hidden; }
   get current() { return this.chapters[Math.min(this.done, this.chapters.length - 1)]; }
 
-  talk(lines, then) { this.lines = lines.slice(); this.then = then; $('talk').hidden = false; this.ui.pause(true); this.next(); $('talk').querySelector('button').focus(); }
+  /** end: what the button says on the last line. */
+  talk(lines, then, end = 'Go') { this.end = end; this.lines = lines.slice(); this.then = then; $('talk').hidden = false; this.ui.pause(true); this.next(); $('talk').querySelector('button').focus(); }
   next() {
     const l = this.lines.shift(); if (!l) { $('talk').hidden = true; this.ui.pause(false); const then = this.then; this.then = null; then?.(); return; }
-    const [who, text] = l, b = $('talk').querySelector('b'); b.textContent = who; b.hidden = !who; b.style.color = INK[who] ?? ''; $('talk').querySelector('p').textContent = text; $('talk').querySelector('p').classList.toggle('told', !who); $('talk').querySelector('button').textContent = this.lines.length ? 'Next' : 'Go';
+    const [who, text] = l, b = $('talk').querySelector('b'); b.textContent = who; b.hidden = !who; b.style.color = INK[who.split(',')[0]] ?? ''; $('talk').querySelector('p').textContent = text; $('talk').querySelector('p').classList.toggle('told', !who); $('talk').querySelector('button').textContent = this.lines.length ? 'Next' : this.end;
   }
 
   async begin(c) {

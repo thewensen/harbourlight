@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { Shape } from './shape.js';
 import { lit } from './sky.js';
+import { PAGES } from './letter.js';
 
 const KEY = 'harbourlight.gear', $ = (id) => document.getElementById(id), make = (tag, cls, text = '') => { const e = document.createElement(tag); e.className = cls; e.textContent = text; return e; }, count = (n) => n.toLocaleString('en-AU');
 const PRICE = [1500, 3500], CLOTH = 2000;
@@ -32,7 +33,7 @@ function rivet() { // a mushroom head on a short shank
 export class Rewards {
   /** parts: { style, jobs, story, surprises }. */
   constructor(world, scene, hero, parts, ui) {
-    Object.assign(this, parts, { world, hero, ui }); this.data = { spent: 0, up: {}, own: ['grey'], wear: 'grey', rivets: [] }; try { Object.assign(this.data, JSON.parse(localStorage.getItem(KEY))); } catch { /* storage is off */ }
+    Object.assign(this, parts, { world, hero, ui }); this.data = { spent: 0, up: {}, own: ['grey'], wear: 'grey', rivets: [], read: 0 }; try { Object.assign(this.data, JSON.parse(localStorage.getItem(KEY))); } catch { /* storage is off */ }
     this.cloth = null; hero.root.traverse((o) => { if (o.isMesh && o.material.name === 'hoodie') this.cloth = o.material; }); this.told = 0; this.spin = 0; this.wait = 0;
     this.spots = RIVETS.map(([name, x, z, y]) => { const f = world.floorAt(x, z, y); return { name, x, z, y: (Number.isFinite(f) ? f : world.height(x, z)) + 1.05 }; });
     this.mesh = new THREE.InstancedMesh(rivet().geometry(), lit(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.45, emissive: '#7a4c10', emissiveIntensity: 0.6 }), 'gear'), RIVETS.length); this.mesh.frustumCulled = false; this.mesh.castShadow = true; this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(this.mesh); this.o = new THREE.Object3D();
@@ -66,8 +67,10 @@ export class Rewards {
     const ups = UPGRADES.map((u) => { const n = this.level(u), full = n >= PRICE.length, b = make('button', 'job'); b.dataset.gear = u.id; b.disabled = full || this.purse < PRICE[n]; b.append(make('b', '', u.name), pips(n, PRICE.length), make('span', '', u.note), make('em', '', full ? 'Fully upgraded' : `${count(PRICE[n])} points`)); return b; });
     const cloth = HOODIES.map((c) => { const own = this.owns(c), on = d.wear === c.id, b = make('button', 'job'), dot = make('i', 'swatch'); dot.style.background = `rgb(${c.tint.map((v) => Math.round(255 * Math.min(1, (v * 0.17) ** 0.4545))).join()})`; b.dataset.gear = c.id; b.disabled = !own && (!!c.need || this.purse < CLOTH); b.setAttribute('aria-pressed', on); b.append(make('b', '', c.name), dot, make('em', '', on ? 'Wearing it' : own ? 'Put it on' : c.need ?? `${count(CLOTH)} points`)); return b; });
     const found = d.rivets.length, r = make('div', 'rivets'); r.append(...RIVETS.map(([name], i) => make('span', d.rivets.includes(i) ? 'on' : '', name)));
-    list.classList.remove('one'); list.replaceChildren(head('Upgrades'), ...ups, head('Hoodies'), ...cloth, head(`Nell’s rivets, ${found} of ${RIVETS.length}`), make('span', 'tip', 'One brass rivet hides on or near each landmark. Look up. It shows on the small map when you’re close.'), r); this.jobs.foot('gear'); this.jobs.show();
+    list.classList.remove('one'); list.replaceChildren(head('Upgrades'), ...ups, head('Hoodies'), ...cloth, head(`Nell’s rivets, ${found} of ${RIVETS.length}`), make('span', 'tip', 'One brass rivet hides on or near each landmark. Look up. It shows on the small map when you’re close. Each has a page of Nell’s letter inside.'), r, ...(found ? [this.#letter()] : [])); this.jobs.foot('gear'); this.jobs.show();
   }
+  /** The pages so far, to read again. */
+  #letter() { const n = this.data.rivets.length, d = make('details', 'letter'); d.append(make('summary', '', `Read Nell’s letter, ${n} of ${PAGES.length} pages`), ...PAGES.slice(0, n).map((t) => make('p', '', t))); return d; }
   tap(id) {
     const { data: d } = this, u = UPGRADES.find((q) => q.id === id), c = HOODIES.find((q) => q.id === id), top = $('board').scrollTop;
     if (u) { const n = this.level(u); if (n >= PRICE.length || this.purse < PRICE[n]) return; d.spent += PRICE[n]; d.up[id] = n + 1; if (id === 'boost') this.hero.stunts.charge = 3 + n + 1; this.ui.chime('C5', 'G5'); }

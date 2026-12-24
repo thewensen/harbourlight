@@ -30,6 +30,7 @@ import { Rewards, RIVETS } from './rewards.js';
 import { Style } from './style.js';
 import { Sound } from './sound.js';
 import { Title } from './title.js';
+import { Letter } from './letter.js';
 import { Drones } from './drones.js';
 import { Opening } from './opening.js';
 
@@ -83,6 +84,7 @@ const surprises = new Surprises(world, scene, hero, traffic, people, jobs, { chi
 const rewards = new Rewards(world, scene, hero, { style, jobs, story, surprises }, { chime: (...notes) => sound.chime(...notes) });
 const drones = new Drones(world, scene, hero, { jobs, story, surprises, style, sound }); jobs.drones = drones;
 const opening = new Opening(world, hero, { story, jobs, drones, follow }, { put, time: (name) => { if (sky.name !== name) setTime(name); }, pause: jobs.ui.pause, home: () => { put(56, -28); jobs.sheet(); } });
+const letter = new Letter(hero, { rewards, story, jobs, surprises, drones });
 const title = new Title(world, scene, camera, renderer, hero, sky, traffic, quality);
 let playing = false, last = 0, tick = 0;
 
@@ -128,7 +130,7 @@ function step(dt) {
   const view = { x: s, z: c };
   traffic.update(dt, hero.pos, view); hero.ride(traffic.riding); people.update(dt, hero.pos, view); hero.sync();
   follow.update(dt, hero, i.look); sky.adjust(dt, world, hero.pos, renderer);
-  env.uTime.value += dt; jobs.update(dt); surprises.update(dt); drones.update(dt); rewards.update(dt); style.update(dt); story.update(dt); sound.update(dt, hero, { night: sky.name === 'night', job: jobs.stage === 'run' });
+  env.uTime.value += dt; jobs.update(dt); surprises.update(dt); drones.update(dt); rewards.update(dt); letter.update(dt); style.update(dt); story.update(dt); sound.update(dt, hero, { night: sky.name === 'night', job: jobs.stage === 'run' });
 }
 
 function draw() {
@@ -196,4 +198,4 @@ window.shot = (o) => {
   renderer.render(scene, camera);
   return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, hero: hero.pos.toArray(), url: renderer.domElement.toDataURL('image/jpeg', 0.92) };
 };
-window.game = { scene, traffic, people, world, hero, input, follow, step, draw, put, map, quality, data, PLACES, jobs, story, travel, sky, sound, style, surprises, rewards, title, begin, drones, opening }; window.ready = true;
+window.game = { scene, traffic, people, world, hero, input, follow, step, draw, put, map, quality, data, PLACES, jobs, story, travel, sky, sound, style, surprises, rewards, title, begin, drones, opening, letter }; window.ready = true;
