@@ -471,6 +471,11 @@ R.climb = []; for (const [x, z, yaw] of [[-56, -120, 3.1], [-205, 420, 0], [60, 
     const tune = await record(8, () => {}, { effects: false }); const t = performance.now(), ctx = new OfflineAudioContext(2, 32000, 32000); s.build(ctx); for (let i = 0; i < 600; i++) s.update(1 / 60, h); const cost = (performance.now() - t) / 600; s.ctx = null;
     return { stand: level(fx, 1, 2), swing: level(fx, 6, 12), each, tune: level(tune, 1, 8), peak: Math.max(peak(fx), peak(tune)), cost };
   });
+  const m = await page.evaluate(async () => { // the four beats: each one loads, fills out with speed, and leads into the next without stopping
+    const { Music } = await import(new URL(stamped('./src/music.js'), location.href).href), out = []; const level = (d, a, b) => { let q = 0; for (let i = a * 8000; i < b * 8000; i++) q += d[i] * d[i]; return 10 * Math.log10(q / ((b - a) * 8000) + 1e-9); };
+    for (let i = 0; i < 4; i++) { const ctx = new OfflineAudioContext(1, 140 * 8000, 8000), m = new Music(ctx, ctx.destination, i); await m.ready; let k = 0; const tick = async () => { m.set(ctx.currentTime < 13 ? 0 : 2); m.fill(ctx.currentTime + 1); await m.ready; if (++k < 279) ctx.suspend(k / 2).then(tick); ctx.resume(); }; ctx.suspend(0).then(tick); const d = (await ctx.startRendering()).getChannelData(0); let quiet = 0; for (let t = 1; t < 139; t++) quiet = Math.min(quiet, level(d, t, t + 1)); out.push({ calm: +level(d, 7, 12).toFixed(1), fly: +level(d, 16, 21).toFixed(1), quiet: +quiet.toFixed(1), next: m.beat !== i }); }
+    return out; });
+  check('four beats play, fuller at speed, each leading into the next', m.length === 4 && m.every((b) => b.fly > b.calm + 1 && b.quiet > -45 && b.next), JSON.stringify(m));
   check('swinging is louder than standing still', r.swing > r.stand + 4, JSON.stringify(r)); check('every recording plays', Object.values(r.each).every((v) => v > 1.5), JSON.stringify(r.each)); check('music can be heard, and nothing clips', r.tune > -40 && r.peak > 0.05 && r.peak < 0.99); console.log('     sound cost', r.cost.toFixed(3), 'ms a step');
   check('no page errors', !page.errors.length, page.errors.join('\n')); await page.close();
   }
