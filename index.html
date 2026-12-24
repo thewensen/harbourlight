@@ -120,6 +120,7 @@ button:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
 #board .job { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: center; text-align: left; background: #f4f1ea14; border-radius: 8px; padding: 13px 16px; }
 #board .tale { background: var(--lamp); color: #1d1307; grid-column: 1 / -1; } #board .tale:hover { background: #ffd08a; } #board .tale span, #board .tale em { color: #3d2a10; }
 #board h3 { grid-column: 1 / -1; margin: 14px 0 2px; font-size: 20px; } #board h3:first-child { margin-top: 0; } #board .job:disabled { opacity: .55; cursor: default; } #board .job[aria-pressed=true] { outline: 2px solid var(--lamp); }
+.job.fit { grid-template-columns: 72px 1fr; align-items: start; gap: 2px 14px; padding: 10px 14px 10px 10px; } .job.fit img { grid-area: 1 / 1 / 4 / 2; width: 72px; height: 96px; object-fit: cover; border-radius: 6px; background: #f4f1ea1c; } .job.fit b { align-self: end; } .job.fit span:not(.stamps), .job.fit em { grid-column: 2; }
 .swatch { width: 26px; height: 26px; border-radius: 50%; border: 2px solid #f4f1ea80; } #board .tip { grid-column: 1 / -1; color: var(--dim); font-size: 14px; } .rivets { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; } .rivets span { padding: 5px 10px; border-radius: 6px; background: #f4f1ea14; color: var(--dim); font-size: 14px; } .rivets .on { background: #c79a4b; color: #1d1307; font-weight: 650; }
 .letter p { max-width: 38em; margin: 0 0 12px !important; color: var(--ink) !important; font-size: 17px; line-height: 1.45; }
 #board details { grid-column: 1 / -1; } #board summary { cursor: pointer; padding: 12px 2px; color: var(--dim); }
@@ -189,7 +190,7 @@ body:has(#talk:not([hidden])) #say { opacity: 0; }
   <div id="stick"><div id="knob"></div></div><button id="jump">Jump</button><button id="swing">Swing</button><button id="trick"><span>Trick</span><i></i></button>
 </div>
 <div id="map" hidden><div class="sheet"><canvas></canvas></div><nav><button id="close">Back to the game</button><h2>Go to</h2><div class="places"></div></nav></div>
-<div id="board" hidden><section><h2></h2><p></p><div class="jobs"></div><footer><button data-do="close">Back to the city</button><button data-do="gear">Upgrades and hoodies</button><button data-do="jobs">Story and jobs</button><button data-do="drop">Drop this job</button></footer></section></div>
+<div id="board" hidden><section><h2></h2><p></p><div class="jobs"></div><footer><button data-do="close">Back to the city</button><button data-do="gear">Upgrades and outfits</button><button data-do="jobs">Story and jobs</button><button data-do="drop">Drop this job</button></footer></section></div>
 <div id="cut" hidden><p><b>Six days earlier</b><span>Eddie Marlow had never left the ground.</span></p></div>
 <div id="talk" hidden role="dialog" aria-live="polite"><section><b></b><p></p><button>Next</button></section></div>
 <div id="mixer" hidden><section role="dialog" aria-labelledby="mixing"><h2 id="mixing">Sound</h2>

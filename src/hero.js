@@ -31,9 +31,9 @@ export async function loadHero(renderer, reflect) {
   return gltf.scene;
 }
 
-/** A second figure with the same body and textures. Only the jacket is its own. */
-export function twin({ root, rest }) {
-  const other = clone(root); other.traverse((o) => { if (o.isBone && rest[o.name]) o.position.copy(rest[o.name]); if (o.isMesh && o.material.name === 'hoodie') { const m = o.material.clone(); m.onBeforeCompile = o.material.onBeforeCompile; m.customProgramCacheKey = o.material.customProgramCacheKey; o.material = m; } }); return other;
+/** A second figure with the same body and textures, whatever Eddie is wearing. Only the jacket is its own. */
+export function twin({ root, rest, wardrobe }) {
+  const other = wardrobe ? wardrobe.bare(() => clone(root)) : clone(root); other.traverse((o) => { if (o.isBone && rest[o.name]) o.position.copy(rest[o.name]); if (o.isMesh && o.material.name === 'hoodie') { const m = o.material.clone(); m.onBeforeCompile = o.material.onBeforeCompile; m.customProgramCacheKey = o.material.customProgramCacheKey; o.material = m; } }); return other;
 }
 
 export class Hero {

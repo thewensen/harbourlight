@@ -45,7 +45,7 @@ function textures(scene, shared) {
 }
 
 /** Half the width and height of a big picture. */
-function halve(t) {
+export function halve(t) {
   const im = t.image, c = document.createElement('canvas'); c.width = im.width >> 1; c.height = im.height >> 1; const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, c.width, c.height); drop(im); t.image = c; t.needsUpdate = true;
 }
 function drop(im) { if (im instanceof HTMLCanvasElement) im.width = im.height = 0; else im.close?.(); } // canvases have a memory limit of their own on iPhones
