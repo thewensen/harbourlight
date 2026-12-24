@@ -91,6 +91,7 @@ export class Story {
     this.talk(job.after, () => this.jobs.sheet());
   }
   stop() { this.rival?.show(false); }
+  forget() { this.done = 0; }
 
   /** Metres still to go along the route from a place. */
   left(p, at) { const s = this.jobs.job.stops; let d = Math.hypot(p.x - s[at].x, p.z - s[at].z) + (at === s.length - 1 ? Math.max(0, s[at].y - p.y) : Math.max(0, s.at(-1).y - s.at(-2).y)); for (let i = at; i + 1 < s.length; i++) d += Math.hypot(s[i].x - s[i + 1].x, s[i].z - s[i + 1].z); return d; }
