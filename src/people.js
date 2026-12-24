@@ -114,7 +114,7 @@ export class People {
     if (this.sinceLocal > 1) { this.sinceLocal = 0; this.local = this.segs.filter((s) => { const t = Math.min(1, Math.max(0, ((hero.x - s.ax) * s.ux + (hero.z - s.az) * s.uz) / s.d)); return Math.hypot(hero.x - s.ax - (s.bx - s.ax) * t, hero.z - s.az - (s.bz - s.az) * t) < REACH; }); }
     this.tick = (this.tick ?? 0) + 1;
     list.forEach((p, i) => {
-      if (p.posed) return; // someone else is moving this one
+      if (p.posed || p.led) return; // someone else is moving this one
       let dx = p.x - hero.x, dz = p.z - hero.z, d = Math.hypot(dx, dz);
       if (d > REACH && !p.flee) { if (this.local.length && (this.fresh || (this.tick + i) % 20 === 0)) this.#spawn(p, hero, view); return; }
       if ((this.tick + i) % 8 === 0) this.#steer(p, list);
