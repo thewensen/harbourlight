@@ -53,7 +53,7 @@ function drop(im) { if (im instanceof HTMLCanvasElement) im.width = im.height = 
 /** Upload all textures, then all meshes, waiting for the chip in between. One huge first frame can be thrown out by the chip, along with the textures' smaller copies made in it. */
 export async function upload(renderer, scene, camera, shared, phone) {
   const gl = renderer.getContext(), list = textures(scene, shared), all = meshes(scene), seen = all.map((o) => [o, o.visible, o.frustumCulled]);
-  for (const t of list) { if (phone && !t.isDataTexture && !t.isDataArrayTexture && t.image.width > 1024) halve(t); renderer.initTexture(t); await settle(gl); }
+  for (const t of list) { if (phone && !t.isDataTexture && !t.isDataArrayTexture && (t.image.width > 1024 || t.userData.small)) halve(t); renderer.initTexture(t); await settle(gl); }
   if (!KEEP) for (const o of all) { if (o.isInstancedMesh || o.isSkinnedMesh) continue; const g = o.geometry; if (g.attributes.position?.usage === THREE.DynamicDrawUsage) continue; if (!g.boundingSphere) g.computeBoundingSphere(); for (const a of [g.index, ...Object.values(g.attributes)]) if (a) (a.data ?? a).onUpload(gone); }
   for (const [o] of seen) { o.visible = false; o.frustumCulled = false; }
   renderer.setViewport(0, 0, 8, 8); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); let batch = [], tris = 0; // an empty picture first, as nothing draws without a shadow map
@@ -77,7 +77,7 @@ export function heal(renderer, list) {
   const empty = (h, t, level, layer) => {
     const w = Math.max(1, t.image.width >> level), tall = Math.max(1, t.image.height >> level), a = Math.min(16, w), b = Math.min(16, tall);
     if (t.isDataArrayTexture) gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, h, level, layer); else gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, h, level);
-    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) return false; px.fill(0); gl.readPixels((w - a) >> 1, (tall - b) >> 1, a, b, gl.RGBA, gl.UNSIGNED_BYTE, px); return px.every((v) => v === 0);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) return false; px.fill(0); gl.readPixels((w - a) >> 1, (tall - b) >> 1, a, b, gl.RGBA, gl.UNSIGNED_BYTE, px); return px.every((v, i) => v === 0 || (t.format === THREE.RGFormat && i % 4 > 1));
   };
   for (const t of list) {
     if (!t.generateMipmaps || t.minFilter === THREE.LinearFilter || t.type !== THREE.UnsignedByteType) continue; const h = renderer.properties.get(t).__webglTexture; if (!h) continue;

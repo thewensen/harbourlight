@@ -52,7 +52,7 @@ export function facadeMaterial() {
 // Each ground type: colour, relief and how glossy it is at a glancing angle.
 const STREET_TURN = 'mat2(.9942, .1078, -.1078, .9942)'; // the CBD grid leans about six degrees
 const GROUND = {
-  pave: `vec2 u = ${STREET_TURN} * p / 3.1; col = texel(u, 1.) * 1.5 * (.8 + .45 * noise(p * .22)); float spot = smoothstep(.74, .8, noise(p * 2.6)); col *= 1. - .22 * spot; bump = texelNormal(u, 1., .9); gloss = .55 - .3 * noise(p * .7);`,
+  pave: `vec2 u = ${STREET_TURN} * p / 3.1; col = texel(u, 1.) * 1.5 * (.8 + .45 * noise(p * .22)); float spot = smoothstep(.74, .8, noise(p * 2.6)), gum = smoothstep(.93, .97, noise(p * 9.3 + 3.)); col *= (1. - .22 * spot) * (1. - .35 * gum) * (1. - .3 * smoothstep(.5, .85, noise(p * .55 + 20.) * .6 + noise(p * 1.7) * .4)); bump = texelNormal(u, 1., .9); gloss = .55 - .3 * noise(p * .7);`,
   plaza: `vec2 u = ${STREET_TURN} * p / 3.6; col = mix(vec3(dot(texel(u, 1.), vec3(.4))), texel(u, 1.), .4) * vec3(2.5, 2.3, 2.05) * (.8 + .4 * noise(p * .2)); bump = texelNormal(u, 1., .7); gloss = .5;`,
   granite: `vec2 u = ${STREET_TURN} * p; vec3 t = texel(u / 3., 1.); vec2 g = u / vec2(1.2, .6); g.x += .5 * floor(g.y); vec2 id = floor(g), fw = fwidth(u) / vec2(1.2, .6); // Austral Black granite slabs
     float slab = cover(g.x, .992, fw.x) * cover(g.y, .985, fw.y); col = (vec3(dot(t, vec3(.33))) * .3 + .045) * vec3(1.02, 1., .99) * (.82 + .36 * hash(id)) * mix(.55, 1., slab) * (.88 + .24 * noise(p * .25)); bump = texelNormal(u / 3., 1., .5); gloss = .7;`,
@@ -64,8 +64,12 @@ const GROUND = {
   bed: `vec2 u = ${STREET_TURN} * p, g = u / vec2(.3, .15); g.x += .5 * floor(g.y); vec2 fw = fwidth(u) / vec2(.3, .15); // small granite setts between the rails
     float sett = cover(g.x, .95, fw.x) * cover(g.y, .9, fw.y); col = vec3(.115, .115, .122) * (.75 + .5 * hash(floor(g))) * mix(.6, 1., sett) * (.85 + .3 * noise(p * .3)); gloss = .5;`,
   ballast: `vec2 u = p / 1.3; vec3 t = texel(u, 3.), k = texel(u * 2.7 + .4, 1.); col = (vec3(dot(t, vec3(.33))) * .5 + vec3(dot(k, vec3(.33))) * .6 + .02) * vec3(1.03, .97, .9) * (.55 + .5 * noise(p * 5.) + .25 * noise(p * .3)); bump = texelNormal(u, 1., 1.8);`,
-  road: 'vec2 u = p / 5.; vec3 a = texel(u, 0.), b = texel(u * .37 + .3, 0.); col = mix(a, b, .4) * (.95 + .6 * noise(p * .16)); col *= 1. - .28 * smoothstep(.62, .7, noise(p * .09 + 40.)); bump = texelNormal(u * 1.7, 0., 1.6); gloss = .3;',
-  grass: 'float n = noise(p * .12), f = noise(p * 5.) * .35 + noise(p * 17.) * .35 + noise(p * 43.) * .3; col *= (.3 + .3 * n + .4 * f) * mix(vec3(1.), vec3(1.25, 1.05, .9), smoothstep(.55, .8, noise(p * .35))); col.r *= 1. + .25 * noise(p * .05);',
+  road: `vec2 u = p / 5.; vec3 a = texel(u, 0.), b = texel(u * .37 + .3, 0.); col = mix(a, b, .4) * (.95 + .6 * noise(p * .16)); col *= 1. - .28 * smoothstep(.62, .7, noise(p * .09 + 40.)); bump = texelNormal(u * 1.7, 0., 1.6); gloss = .3;
+    if (length(vRay) < 70.) { vec2 g = ${STREET_TURN} * p / vec2(3.4, 11.), id = floor(g), f = fract(g), aa = fwidth(g) + .003; float pick = hash(id + 7.); vec2 lo = vec2(hash(id), hash(id + 2.)) * .4, hi = lo + .3 + .3 * vec2(hash(id + 4.), hash(id + 5.)); // trenches dug up and patched, sealed at the edges
+    vec2 e = min(f - lo, hi - f); float patched = step(.6, pick) * smoothstep(-aa.x, aa.x, e.x) * smoothstep(-aa.y, aa.y, e.y), seal = patched * (1. - smoothstep(.0, .018, e.x) * smoothstep(.0, .006, e.y)); col = mix(col, col * (pick > .8 ? .62 : 1.3), patched); col *= 1. - .45 * seal;
+    float crack = abs(noise(p * .55) - .5) + abs(noise(p * 2.1 + 5.) - .5) * .25; col *= 1. - .5 * smoothstep(.016 + fwidth(crack), .004, crack) * smoothstep(.45, .7, noise(p * .13 + 60.)); } // tarred cracks here and there
+    col *= .9 + .2 * smoothstep(.35, .6, noise(p * vec2(1.6, .12)));`,
+  grass: `float n = noise(p * .12), dry = smoothstep(.5, .85, noise(p * .05 + 9.) * .6 + n * .5); vec3 t = texel(p / 2.4, 4.), far = texel(p * mat2(.8, .6, -.6, .8) / 13., 4.); col = mix(t, far, .35) * mix(vec3(1.05, .78, .8), vec3(2.1, 1.15, 1.2), dry); bump = texelNormal(p / 2.4, 4., 1.2);`,
   kerb: 'float joint = cover(dot(p, vec2(.107, .994)) / 1.2, .985, fwidth(p.y) / 1.2); col *= (.7 + .3 * joint) * (.65 + .5 * noise(p * 1.1) + .15 * noise(p * 9.)); gloss = .3;',
 };
 
@@ -93,7 +97,7 @@ function waterMaterial() {
       vec3 r = reflect(v, n); r.y = abs(r.y);
       float f = .04 + .96 * pow(1. - max(dot(-v, n), 0.), 4.);
       vec3 deep = mix(vec3(.012, .1, .12), vec3(.004, .014, .03), uNight);
-      diffuseColor.rgb = mix(deep, skyColor(r), min(f, .85)) + uSunColor * pow(max(dot(r, uSun), 0.), 260.) * 2.5 * (1. - uNight * .8);
+      diffuseColor.rgb = mix(deep, skyView(r), min(f, .85)) + uSunColor * pow(max(dot(r, uSun), 0.), 260.) * 2.5 * (1. - uNight * .8);
     }`);
   });
 }

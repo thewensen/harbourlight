@@ -7,26 +7,11 @@ import { height } from './ground.js';
 
 const NEAR = 62, MOST = 90, AWAY = 260; // metres and number of detailed trees, and where trees become a few big clumps
 
-function leafTexture() {
-  const c = document.createElement('canvas'); c.width = c.height = 512;
-  const g = c.getContext('2d');
-  let n = 7; const r = () => ((n = (n * 16807) % 2147483647) / 2147483647);
-  g.strokeStyle = '#5a4a30'; g.lineWidth = 4;
-  for (let i = 0; i < 9; i++) { g.beginPath(); g.moveTo(256, 256); g.lineTo(256 + (r() - 0.5) * 420, 256 + (r() - 0.5) * 420); g.stroke(); }
-  for (let i = 0; i < 150; i++) {
-    const a = r() * 6.28, d = Math.sqrt(r()) * 205, s = 20 + r() * 17, light = 24 + r() * 24;
-    g.save(); g.translate(256 + Math.cos(a) * d, 256 + Math.sin(a) * d); g.rotate(r() * 6.28);
-    g.fillStyle = `hsl(${70 + r() * 28} ${26 + r() * 18}% ${light * 0.8}%)`;
-    g.beginPath(); // five-lobed plane-tree leaf
-    for (let k = 0; k <= 40; k++) { const t = (k / 40) * 6.283, q = s * (0.62 + 0.38 * Math.abs(Math.cos(t * 2.5))) * (0.8 + 0.2 * Math.cos(t)); g.lineTo(Math.cos(t) * q, Math.sin(t) * q); }
-    g.fill();
-    g.strokeStyle = `hsl(75 40% ${light + 14}%)`; g.lineWidth = 1.2; g.beginPath(); g.moveTo(-s * 0.7, 0); g.lineTo(s * 0.8, 0); g.stroke();
-    g.restore();
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-  return t;
+/** A spray of real leaves, made from photos by tools/build_look.py. */
+async function leafTexture() {
+  const t = await new THREE.TextureLoader().loadAsync('./assets/tex/leaves.webp'); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
+export const leaves = await leafTexture();
 
 /** One plane tree, or an upright vase-shaped zelkova: `cards` leaf clusters of about `leaf` metres on a trunk with `sides` sides. */
 function treeParts(cards, leaf, sides, vase = false) {
@@ -69,12 +54,12 @@ function treeParts(cards, leaf, sides, vase = false) {
 export class Forest {
   constructor(data, world, scene) {
     const inPark = (x, z) => data.grass.some((rings) => { const r = rings[0]; let inside = false; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if (r[i + 1] > z !== r[j + 1] > z && x < ((r[j] - r[i]) * (z - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) inside = !inside; return inside; });
-    const wood = lit(new THREE.MeshLambertMaterial({ vertexColors: true })), map = leafTexture();
-    const leaf = lit(new THREE.MeshLambertMaterial({ map, vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide }), 'leaves', (s) => {
+    const wood = lit(new THREE.MeshLambertMaterial({ vertexColors: true })), map = leaves;
+    const leaf = lit(new THREE.MeshLambertMaterial({ map, vertexColors: true, alphaTest: 0.42, alphaToCoverage: true, side: THREE.DoubleSide }), 'leaves', (s) => {
       // leaves close to the camera thin out, so swinging through a tree never blocks the view
       s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', 'if (length(vRay) < 3. + 6. * fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(.0671, .00584))))) discard;\n#include <map_fragment>');
       s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);') // soft shading for the whole crown
-        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * vec3(1.1, 1.15, .5) * (skyVisible(vRay + cameraPosition, vec3(0.)) * .3 + pow(max(dot(normalize(vRay), uSun), 0.), 3.) * .9) * (1. - uNight);');
+        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * vec3(1.2, 1., .4) * (skyVisible(vRay + cameraPosition, vec3(0.)) * .12 + pow(max(dot(normalize(vRay), uSun), 0.), 3.) * .8) * (1. - uNight);');
     });
     this.trees = data.trees.map(([X, Z]) => {
       const x = X / 10, z = Z / 10, park = inPark(X, Z), k = rand(x, z, 2);

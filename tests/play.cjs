@@ -138,7 +138,7 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
   async function memoryTest() {
   const c = await browser.newContext({ ...devices['iPhone 13'], defaultBrowserType: undefined }), page = await c.newPage(), errors = []; page.on('pageerror', (e) => errors.push(e.stack));
   await page.addInitScript(() => {
-    const P = WebGL2RenderingContext.prototype, used = window.used = { textures: 0, meshes: 0 }, wrap = (n, f) => { const o = P[n]; P[n] = function (...a) { f(...a); return o.apply(this, a); }; }, size = { 34842: 8, 33321: 1, 33325: 2, 34836: 16 };
+    const P = WebGL2RenderingContext.prototype, used = window.used = { textures: 0, meshes: 0 }, wrap = (n, f) => { const o = P[n]; P[n] = function (...a) { f(...a); return o.apply(this, a); }; }, size = { 34842: 8, 33321: 1, 33323: 2, 33325: 2, 34836: 16 };
     wrap('texStorage2D', (t, l, f, w, h) => { for (let i = 0; i < l; i++) used.textures += Math.max(1, w >> i) * Math.max(1, h >> i) * (size[f] ?? 4); }); wrap('texStorage3D', (t, l, f, w, h, d) => { for (let i = 0; i < l; i++) used.textures += Math.max(1, w >> i) * Math.max(1, h >> i) * d * (size[f] ?? 4); });
     wrap('texImage2D', (...a) => { if (a.length === 9 && !a[8]) used.textures += a[3] * a[4] * (size[a[2]] ?? 4); }); wrap('bufferData', (t, d) => { used.meshes += typeof d === 'number' ? d : d.byteLength; });
   });

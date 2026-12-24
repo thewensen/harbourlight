@@ -118,7 +118,7 @@ function step(dt) {
   if (hero.splashed) hero.place(hero.safe.x, hero.safe.y + 0.1, hero.safe.z);
   const view = { x: s, z: c };
   traffic.update(dt, hero.pos, view); hero.ride(traffic.riding); people.update(dt, hero.pos, view); hero.sync();
-  follow.update(dt, hero, i.look);
+  follow.update(dt, hero, i.look); sky.adjust(dt, world, hero.pos, renderer);
   env.uTime.value += dt; jobs.update(dt); surprises.update(dt); rewards.update(dt); style.update(dt); story.update(dt); sound.update(dt, hero, { night: sky.name === 'night', job: jobs.stage === 'run' });
 }
 
@@ -163,7 +163,7 @@ addEventListener('resize', () => { quality.apply(camera); if (!playing) draw(); 
 
 put(56, -28); setTime('golden'); quality.apply(camera); follow.pitch = 0.02; follow.update(0.1, hero, { x: 0, y: 0 }); hero.update(0.016, new THREE.Vector3(), false, false, false);
 stage('Preparing the light');
-await renderer.compileAsync(scene, camera); const mend = await upload(renderer, scene, camera, env, quality.phone); // all of it goes up before play, or frames stall when a part is first seen
+await sky.ready; await renderer.compileAsync(scene, camera); const mend = await upload(renderer, scene, camera, env, quality.phone); // all of it goes up before play, or frames stall when a part is first seen
 renderer.shadowMap.needsUpdate = true; draw();
 $('stage').hidden = true; $('play').hidden = false; $('play').focus();
 
@@ -172,7 +172,7 @@ window.shot = (o) => {
   playing = false; renderer.shadowMap.needsUpdate = true; renderer.setPixelRatio(1);
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h, false); camera.aspect = w / h; camera.fov = o.fov ?? 62; camera.updateProjectionMatrix();
-  sky.set(o.time ?? 'golden', renderer);
+  sky.eyes = 1; sky.set(o.time ?? 'golden', renderer);
   if (o.hero) { hero.place(o.hero[0], o.hero[1] + (o.hero[1] < 40 ? height(o.hero[0], o.hero[2]) : 0), ...o.hero.slice(2)); hero.grounded = true; const wish = new THREE.Vector3(Math.sin(o.hero[3]), 0, Math.cos(o.hero[3])).multiplyScalar(o.still ? 0 : 1); for (let i = 0; i < (o.frames ?? 60); i++) hero.update(1 / 60, wish, true, false, false); }
   camera.position.set(...o.eye); camera.lookAt(...o.look);
   if (o.near) { const [side, up, front] = o.near, f = new THREE.Vector3(Math.sin(hero.heading), 0, Math.cos(hero.heading)), a = hero.pos.clone(); camera.position.set(a.x + f.x * front + f.z * side, a.y + up, a.z + f.z * front - f.x * side); camera.lookAt(a.x, a.y + (o.aim ?? 1.1), a.z); }
@@ -184,4 +184,4 @@ window.shot = (o) => {
   renderer.render(scene, camera);
   return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, hero: hero.pos.toArray(), url: renderer.domElement.toDataURL('image/jpeg', 0.92) };
 };
-window.game = { scene, traffic, people, world, hero, input, follow, step, draw, put, map, quality, data, PLACES, jobs, story, travel, sound, style, surprises, rewards }; window.ready = true;
+window.game = { scene, traffic, people, world, hero, input, follow, step, draw, put, map, quality, data, PLACES, jobs, story, travel, sky, sound, style, surprises, rewards }; window.ready = true;

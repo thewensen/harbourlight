@@ -4,28 +4,37 @@ import { env } from './sky.js';
 import { setGround } from './ground.js';
 import { TOWER } from './towers.js';
 
-const LAYERS = ['asphalt', 'granite', 'sandstone', 'concrete'];
+const LAYERS = ['asphalt', 'granite', 'sandstone', 'concrete', 'grass'];
 const load = (file) => new THREE.TextureLoader().loadAsync('./assets/tex/' + file);
 
-async function stack(files, colorSpace) {
-  const size = 1024, data = new Uint8Array(size * size * 4 * files.length), canvas = document.createElement('canvas');
+/** Same-sized pictures in one texture. A relief map only needs its red and green. */
+async function stack(files, colorSpace, two = false) {
+  const size = 1024, k = two ? 2 : 4, data = new Uint8Array(size * size * k * files.length), canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const g = canvas.getContext('2d', { willReadFrequently: true });
   const images = await Promise.all(files.map(load));
-  images.forEach((t, i) => { g.drawImage(t.image, 0, 0, size, size); data.set(g.getImageData(0, 0, size, size).data, i * size * size * 4); });
+  images.forEach((t, i) => { g.drawImage(t.image, 0, 0, size, size); const d = g.getImageData(0, 0, size, size).data, o = i * size * size * k; if (!two) data.set(d, o); else for (let q = 0, w = o; q < d.length; q += 4) { data[w++] = d[q]; data[w++] = d[q + 1]; } });
   const tex = new THREE.DataArrayTexture(data, size, size, files.length);
+  if (two) tex.format = THREE.RGFormat;
   Object.assign(tex, { colorSpace, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, anisotropy: 4, needsUpdate: true });
   return tex;
 }
 
+/** Photos of shop interiors, stacked in one strip: each covers 160 by 120 degrees. */
+async function loadRooms() {
+  const { image } = await load('rooms.jpg'), w = 512, h = 384, n = image.height / h, c = document.createElement('canvas'); c.width = w; c.height = h * n;
+  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(image, 0, 0); const t = new THREE.DataArrayTexture(new Uint8Array(g.getImageData(0, 0, w, h * n).data.buffer), w, h, n); c.width = c.height = 0;
+  return Object.assign(t, { minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, needsUpdate: true });
+}
+
 export async function loadSurfaces(bounds) {
-  const [color, normal, sky, reflect] = await Promise.all([
-    stack(LAYERS.map((n) => n + '.jpg'), THREE.SRGBColorSpace), stack(LAYERS.map((n) => n + '_n.jpg'), THREE.NoColorSpace), load('skyvis.png'), load('reflect.jpg'),
+  const [color, normal, sky, reflect, rooms] = await Promise.all([
+    stack(LAYERS.map((n) => n + '.jpg'), THREE.SRGBColorSpace), stack(LAYERS.map((n) => n + '_n.jpg'), THREE.NoColorSpace, true), load('skyvis.png'), load('reflect.jpg'), loadRooms(),
   ]);
   sky.flipY = false; sky.generateMipmaps = false; sky.minFilter = THREE.LinearFilter;
   reflect.colorSpace = THREE.SRGBColorSpace; reflect.wrapS = THREE.RepeatWrapping;
   const [x0, z0, x1, z1] = bounds.map((v) => v / 10);
-  env.uColorMaps.value = color; env.uNormalMaps.value = normal; env.uSkyVis.value = sky; env.uReflect.value = reflect;
+  env.uColorMaps.value = color; env.uNormalMaps.value = normal; env.uSkyVis.value = sky; env.uReflect.value = reflect; env.uRooms.value = rooms;
   env.uSkyBox.value.set(x0, z0, x1 - x0, z1 - z0);
   return { reflect };
 }
@@ -45,11 +54,12 @@ float cover(float x, float a, float w) { // antialiased 'inside the first a of e
   return mix(clamp(min(f, a - f) / w + .5, 0., 1.), a, smoothstep(.3, .8, w));
 }
 vec3 texel(vec2 uv, float layer) { return texture(uColorMaps, vec3(uv, layer)).rgb; }
-vec3 texelNormal(vec2 uv, float layer, float strength) { vec3 n = texture(uNormalMaps, vec3(uv, layer)).xyz * 2. - 1.; return normalize(vec3(n.xy * strength, n.z)); }
+vec3 texelNormal(vec2 uv, float layer, float strength) { vec2 n = texture(uNormalMaps, vec3(uv, layer)).xy * 2. - 1.; return normalize(vec3(n * strength, sqrt(max(1. - dot(n, n), .05)))); }
 `;
 
 export const FACADE = /* glsl */ `
-vec3 glow = vec3(0.);
+vec3 glow = vec3(0.); float soften = 0.; // how blurred a shop's photo is from this far
+uniform highp sampler2DArray uRooms;
 
 /** A lit or dim room seen through a window. p: position on the glass, r: view ray (z into the room), both in metres. */
 vec3 room(vec2 p, vec3 r, vec3 size, float seed, bool shop, out float bright) {
@@ -58,6 +68,11 @@ vec3 room(vec2 p, vec3 r, vec3 size, float seed, bool shop, out float bright) {
   float t = min(min(to.x, to.y), to.z);
   vec3 h = o + r * t;
   float depth = h.z / size.z;
+  if (shop) { // a photo of a real room, wrapped onto the walls, floor and ceiling of this one
+    vec3 d = normalize(h - vec3(size.x * .5, 1.5, -.7)); vec2 uv = .5 + vec2(atan(d.x, d.z) / 2.7925, -asin(d.y) / 2.0944);
+    if (fract(seed * 7.3) > .5) uv.x = 1. - uv.x; bright = 1.;
+    vec3 c = textureLod(uRooms, vec3(uv, floor(fract(seed * 13.7) * 5.99)), soften).rgb; return min(c * c * 3., vec3(1.3));
+  }
   vec3 paint = mix(vec3(.62, .58, .52), vec3(.45, .5, .56), hash(vec2(seed, 3.)));
   vec3 c;
   if (t == to.y) {
@@ -66,19 +81,7 @@ vec3 room(vec2 p, vec3 r, vec3 size, float seed, bool shop, out float bright) {
   } else {
     vec2 w = t == to.z ? h.xy : h.zy;
     c = paint;
-    float trade = fract(seed * 13.7);
-    if (shop && trade > .72) { // an office lobby: pale stone, a dark desk and a lift bank
-      vec2 g = w / vec2(1.2, .8); float joint = cover(g.x, .985, .02) * cover(g.y, .98, .02), lift = step(.35, fract(w.x / 2.6)) * step(fract(w.x / 2.6), .8) * step(w.y, 2.3);
-      c = mix(vec3(.74, .75, .76), vec3(.42, .44, .47), step(.86, trade)) * (.7 + .3 * joint); c = mix(c, vec3(.5, .52, .54) * (.8 + .2 * step(.02, abs(fract(w.x / 2.6) - .575))), lift * step(h.z, size.z + .01) * step(size.z - .02, h.z));
-    } else if (shop && trade > .44) { // a cafe: timber below, warm wall and shelves of cups above
-      float board = .75 + .25 * cover(w.x / .14, .93, .1); c = w.y < 1.1 ? vec3(.3, .18, .1) * board : vec3(.62, .5, .38); vec2 g = vec2(w.x / .13, (w.y - 1.5) / .34); float cups = step(1.5, w.y) * step(w.y, 2.5) * cover(g.x, .6, .1) * cover(g.y, .45, .05) * step(.3, hash(floor(g) + seed)); c = mix(c, vec3(.85, .82, .76), cups); c = mix(c, vec3(.12, .09, .07), step(.93, fract(g.y)) * step(1.4, w.y) * step(w.y, 2.55));
-    } else if (shop && trade > .24) { // a clothes shop: plain walls and hanging rails
-      float rail = step(w.y, 1.75) * step(.45, w.y) * step(.12, fract(w.x / 2.4)); vec3 hue = .5 + .5 * cos(6.283 * (floor(w.x / 2.4) * .37 + seed + vec3(0., .1, .2))); c = mix(vec3(.66, .64, .6), mix(vec3(.2), hue, .35) * (.35 + .65 * hash(vec2(floor(w.x / .07), seed))), rail);
-    } else if (shop) { // shelves of stock
-      vec2 g = w / vec2(.24, .42), id = floor(g); g.x += hash(vec2(id.y, seed * 9.)); id = floor(g); float item = step(.14, hash(id + 4.)) * cover(g.x, .55 + .4 * hash(id + 2.), .05) * cover(g.y, .55 + .35 * hash(id + 9.), .05);
-      float board = 1. - cover(g.y - .02, .95, .04); vec3 hue = .5 + .5 * cos(6.283 * (hash(id + seed * 31.) * .35 + seed + vec3(0., .12, .24)));
-      c = mix(paint * .5, mix(vec3(.42), hue, .4) * (.3 + .7 * hash(id + 6.)), item * step(w.y, 2.2)); c = mix(c, vec3(.3, .22, .15), board * step(w.y, 2.25));
-    } else {
+    {
       float item = step(w.y, .75 + .7 * hash(floor(vec2(w.x * .8, seed * 40.)))) * .6; // desks and cabinets
       c = mix(c, vec3(.12, .11, .1), item);
     }
@@ -92,7 +95,7 @@ vec3 mirror(vec3 d, float turn, float blur) {
   vec3 photo = textureLod(uReflect, uv, blur).rgb;
   float sky = smoothstep(.5, .8, min(photo.r, photo.b)) * smoothstep(0., .12, d.y); // the photo's pale sky becomes ours
   vec3 tint = mix(uHorizon, vec3(1.), .35) * mix(1.05, .06, uNight);
-  return mix(photo * tint, skyColor(normalize(vec3(d.x, abs(d.y) + .03, d.z))), sky);
+  return mix(photo * tint, skyView(normalize(vec3(d.x, abs(d.y) + .03, d.z))), sky);
 }
 
 ${TOWER}
@@ -168,9 +171,10 @@ void facade(inout vec3 col, vec3 n, vec3 view, float vis) {
   float span = curtain ? 3. : 1., b;
   vec2 rp = vec2(fract(q.x / span) * cell.x * span + v.x / v.z * recess, g.y + .5);
   float rs = hash(vec2(floor(q.x / (shop ? 2. : span)), id.y) + seed * 17.);
-  vec3 inside3 = room(shop ? vec2(at.x + v.x / v.z * recess, g.y + .4) : rp, v, vec3(cell.x * span, shop ? 3.7 : cell.y - .3, shop ? 7. : 5.5), rs, shop, b);
+  float wide = shop ? cell.x * 2. : cell.x * span; if (shop) { rp = vec2(fract(q.x * .5) * wide + v.x / v.z * recess, g.y + .4); soften = log2(max(fw.x / max(v.z, .2) * 55., 1.)); }
+  vec3 inside3 = room(rp, v, vec3(wide, shop ? 3.7 : cell.y - .3, shop ? 6.5 : 5.5), rs, shop, b);
   float lights = step(1. - (shop ? .93 : mix(.4, .5, uNight)), rs);
-  float level = shop ? mix(.6, 1.25, uNight) : mix(.16, .6, uNight);
+  float level = shop ? mix(.5, 1., uNight) : mix(.16, .6, uNight);
   vec3 warm = mix(vec3(1., .78, .52), vec3(.86, .94, 1.), step(shop ? .75 : .45, fract(rs * 7.)));
   vec3 roomLight = inside3 * (lights * level * warm + vis * .12 * (1. - uNight));
   float blind = shop || curtain ? 0. : step(open.y * (1. - .75 * fract(r * 5.)), g.y) * step(.5, r);
