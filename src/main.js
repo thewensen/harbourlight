@@ -24,6 +24,7 @@ import { People, peoplePicture } from './people.js';
 import { CityMap, PLACES } from './map.js';
 import { Jobs } from './jobs.js';
 import { slimAll, upload } from './lean.js';
+import { Lens, canLens } from './lens.js';
 import { startPacking } from './pack.js';
 import { Story } from './story.js';
 import { Missions } from './missions.js';
@@ -38,7 +39,8 @@ import { Drones } from './drones.js';
 import { Opening } from './opening.js';
 
 THREE.DefaultLoadingManager.setURLModifier(stamped); // see tools/stamp.py
-const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('view'), antialias: true, powerPreference: 'high-performance' });
+const rich = !new URLSearchParams(location.search).has('plain') && canLens(), renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('view'), antialias: !rich, depth: !rich, powerPreference: 'high-performance' });
+const lens = rich ? new Lens(renderer) : null; // ?plain leaves out the steps after drawing
 renderer.toneMapping = THREE.CustomToneMapping;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -72,7 +74,7 @@ sky.set('golden', renderer);
 
 const TIMES = ['golden', 'day', 'night'];
 const input = new Input($('view'), { stick: $('stick'), knob: $('knob'), jump: $('jump'), swing: $('swing'), trick: $('trick') });
-const follow = new Follow(camera, world), quality = new Quality(renderer), map = new CityMap(data, $('minimap'), $('map'), travel);
+const follow = new Follow(camera, world), quality = new Quality(renderer, lens), map = new CityMap(data, $('minimap'), $('map'), travel);
 const sound = new Sound(world, data); const style = new Style(hero, { chime: (...notes) => sound.chime(...notes) }); hero.on = (what, k, name) => { sound.hero(what, k, hero.pos); style.heard(what, k, name); drones.heard(what); jobs.missions?.heard(what, k); };
 if (quality.phone) sky.small();
 const jobs = new Jobs(world, scene, hero, {
@@ -86,7 +88,7 @@ jobs.missions = new Missions(world, scene, hero, { jobs, people });
 style.on = (what, got) => { if (jobs.stage === 'run') jobs.points += got; }; // moves made on a run count towards its score
 const story = new Story(jobs, world, scene, { put, pause: jobs.ui.pause, rival: async () => twin(hero) });
 const surprises = new Surprises(world, scene, hero, traffic, people, jobs, { chime: (...notes) => sound.chime(...notes), award: (name, points) => style.award(name, points), kerb: (x, z) => jobs.kerb(x, z) });
-const wardrobe = new Wardrobe(hero, quality.phone, (o) => renderer.compileAsync(o, camera, scene));
+const wardrobe = new Wardrobe(hero, quality.phone, (o) => { renderer.setRenderTarget(lens?.small ?? null); const ready = renderer.compileAsync(o, camera, scene); renderer.setRenderTarget(null); return ready; });
 const rewards = new Rewards(world, scene, hero, { style, jobs, story, surprises, wardrobe }, { chime: (...notes) => sound.chime(...notes) });
 const drones = new Drones(world, scene, hero, { jobs, story, surprises, style, sound }); jobs.drones = drones;
 const opening = new Opening(world, hero, { story, jobs, drones, follow }, { put, chime: (...notes) => sound.chime(...notes), time: (name) => { if (sky.name !== name) setTime(name); }, pause: jobs.ui.pause, home: () => { put(56, -28); jobs.sheet(); } });
@@ -154,6 +156,8 @@ function step(dt) {
   env.uTime.value += dt; jobs.update(dt); surprises.update(dt); drones.update(dt); rewards.update(dt); letter.update(dt); style.update(dt); story.update(dt); sound.update(dt, hero, { night: sky.name === 'night', job: jobs.stage === 'run' });
 }
 
+const paint = () => { if (!lens) return renderer.render(scene, camera); lens.u.uWet.value = sky.wet; lens.render(scene, camera); };
+
 function draw() {
   hero.drawGear(camera); traffic.draw(camera.position); people.draw(camera.position, quality.detail);
   sky.follow(hero.pos, camera.getWorldDirection(new THREE.Vector3()));
@@ -161,7 +165,7 @@ function draw() {
   if (tick % 15 === 0) { $('street').textContent = map.street(hero.pos.x, hero.pos.z); $('fps').textContent = quality.fps ? `${quality.fps} fps at ${Math.round(quality.scale * 100)}%` : ''; }
   if (tick++ % 3 === 1) map.draw(hero.pos, hero.heading, follow.yaw, jobs);
   jobs.draw(camera); surprises.draw(); drones.draw(); rewards.draw(camera.position); story.draw(camera);
-  renderer.render(scene, camera);
+  paint();
 }
 
 function loop(now) {
@@ -197,8 +201,8 @@ addEventListener('resize', () => { quality.apply(camera); if (title.on) title.fr
 
 setTime('golden'); quality.apply(camera); title.enter();
 stage('Preparing the light', 0.66, 2);
-await Promise.all([sky.ready, rewards.dressed]); await renderer.compileAsync(scene, camera); const mend = await upload(renderer, scene, camera, env, quality.phone, (k) => stage('Preparing the light', 0.7 + 0.3 * k)); // all of it goes up before play, or frames stall when a part is first seen
-renderer.shadowMap.needsUpdate = true; draw();
+await Promise.all([sky.ready, rewards.dressed]); renderer.setRenderTarget(lens?.small ?? null); await renderer.compileAsync(scene, camera); const mend = await upload(renderer, scene, camera, env, quality.phone, (k) => stage('Preparing the light', 0.7 + 0.3 * k)); // all of it goes up before play, or frames stall when a part is first seen
+renderer.setRenderTarget(null); renderer.shadowMap.needsUpdate = true; draw();
 if (story.ever.size || rewards.data.rivets.length) { $('saved').textContent = `${story.ever.size} of ${story.chapters.length} chapters done · ${rewards.data.rivets.length} of ${RIVETS.length} rivets`; $('saved').hidden = false; }
 $('fresh').hidden = !begun(); $('stage').hidden = true; $('play').hidden = false; if (!document.querySelector('dialog[open]')) $('play').focus({ focusVisible: false }); // someone may be reading the controls
 $('poster').classList.add('gone'); setTimeout(() => $('poster').remove(), 1500); title.run(draw); // the still gives way to the live view, and its memory with it
@@ -217,7 +221,8 @@ window.shot = (o) => {
   traffic.draw(camera.position); people.draw(camera.position);
   const f = camera.getWorldDirection(new THREE.Vector3()); sky.follow(o.hero ? hero.pos : camera.position, f);
   env.uTime.value = 10; city.cull(camera.position, env.uNight.value > 0.5);
-  renderer.render(scene, camera);
-  return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, hero: hero.pos.toArray(), url: renderer.domElement.toDataURL('image/jpeg', 0.92) };
+  paint();
+  const { calls, triangles } = lens?.info ?? renderer.info.render;
+  return { calls, tris: triangles, hero: hero.pos.toArray(), url: renderer.domElement.toDataURL('image/jpeg', 0.92) };
 };
-window.game = { scene, traffic, people, world, hero, input, follow, step, draw, put, map, quality, data, PLACES, jobs, story, travel, sky, sound, style, surprises, rewards, wardrobe, title, begin, drones, opening, letter }; window.ready = true;
+window.game = { scene, traffic, people, world, hero, input, follow, step, draw, put, map, quality, data, PLACES, jobs, story, travel, sky, sound, style, surprises, rewards, wardrobe, title, begin, drones, opening, letter, lens }; window.ready = true;
