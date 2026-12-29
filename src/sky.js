@@ -4,9 +4,9 @@ import * as THREE from 'three';
 const c = (hex) => new THREE.Color(hex);
 export const TIMES = {
   // photo: a picture of a real sky, with the sun in the middle
-  golden: { photo: 'sky_golden.jpg', label: 'Golden hour', sun: [-0.27, 0.43, -0.86], sunColor: c('#ffc58a'), power: 8.2, zenith: c('#4a6fa8'), horizon: c('#f2cfae'), skyLight: c('#a9c0e2'), bounce: c('#a39a92'), ambient: 5.0, canyon: 1.45, haze: 0.0003, night: 0.1, exposure: 1.4 },
-  day: { photo: 'sky_day.jpg', label: 'Midday', sun: [-0.3, 0.8, -0.62], sunColor: c('#fff0da'), power: 5.4, zenith: c('#3f6fb4'), horizon: c('#c3d3e4'), skyLight: c('#a9c4e8'), bounce: c('#a39a8a'), ambient: 4.8, canyon: 1.9, haze: 0.00014, night: 0, exposure: 0.95 },
-  night: { label: 'Night', sun: [0.5, 0.62, 0.5], sunColor: c('#8fb0ff'), power: 1.1, zenith: c('#0a1230'), horizon: c('#3a3a5e'), skyLight: c('#6a7fc0'), bounce: c('#6a5a62'), ambient: 3.2, canyon: 1.6, haze: 0.0003, night: 1, exposure: 1.5 },
+  golden: { photo: 'sky_golden.jpg', label: 'Golden hour', sun: [-0.27, 0.43, -0.86], sunColor: c('#ffc58a'), power: 8.2, zenith: c('#4a6fa8'), horizon: c('#f2cfae'), skyLight: c('#a9c0e2'), bounce: c('#a39a92'), ambient: 5.0, canyon: 1.45, haze: 0.0003, night: 0.1, exposure: 1.4, wet: 0.5 },
+  day: { photo: 'sky_day.jpg', label: 'Midday', sun: [-0.3, 0.8, -0.62], sunColor: c('#fff0da'), power: 5.4, zenith: c('#3f6fb4'), horizon: c('#c3d3e4'), skyLight: c('#a9c4e8'), bounce: c('#a39a8a'), ambient: 4.8, canyon: 1.9, haze: 0.00014, night: 0, exposure: 0.95, wet: 0 },
+  night: { label: 'Night', sun: [0.5, 0.62, 0.5], sunColor: c('#8fb0ff'), power: 1.1, zenith: c('#0a1230'), horizon: c('#3a3a5e'), skyLight: c('#6a7fc0'), bounce: c('#6a5a62'), ambient: 3.2, canyon: 1.6, haze: 0.0003, night: 1, exposure: 1.5, wet: 1 },
 };
 
 export const env = {
@@ -147,7 +147,7 @@ export class Sky {
     env.uHaze.value = t.haze; env.uNight.value = t.night;
     this.sun.color.copy(t.sunColor); this.sun.intensity = t.power;
     this.fill.color.copy(t.skyLight); this.fill.groundColor.copy(t.bounce); this.fill.intensity = t.ambient;
-    this.exposure = t.exposure; renderer.toneMappingExposure = t.exposure * (this.eyes ?? 1);
+    this.wet = t.wet; this.exposure = t.exposure; renderer.toneMappingExposure = t.exposure * (this.eyes ?? 1);
     env.uBounce.value.copy(t.bounce).lerp(t.horizon, 0.25).multiplyScalar(t.canyon);
   }
 
