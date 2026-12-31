@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { Leg, gaitAt } from './stride.js';
 
-const RAD = Math.PI / 180;
+const RAD = Math.PI / 180, SPARE = 0.42; // SPARE: the elbow bends below are counted from an arm this much straighter than the one modelled
+const HALVES = ['arm', 'forearm', 'thigh', 'shin'].flatMap((n) => ['L', 'R'].map((s) => [`${n}Half${s}`, n + s])), NONE = new THREE.Quaternion(); // bones that turn half as far as a joint, so that skin and cloth stay round where it bends
 
 const UP = new THREE.Vector3(0, 1, 0), AIM = new THREE.Vector3(), PULL = new THREE.Vector3();
 const ease = (a, b, rate, dt) => a + (b - a) * (1 - Math.exp(-rate * dt));
@@ -12,7 +13,7 @@ const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 export class Pose {
   constructor(bones, rest) {
     this.bones = bones; this.rest = rest;
-    const drop = rest.forearmL; // how far the modelling pose holds the arms out
+    const drop = rest.forearmL; // how far the arms are held out as modelled
     this.armOut = Math.atan2(drop.x, -drop.y);
     this.elbow = [1, -1].map((s) => new THREE.Vector3(-Math.cos(this.armOut), -Math.sin(this.armOut) * s, 0));
     this.phase = 0; this.time = 0; this.crouch = 0; this.dip = 0; this.sway = 0; this.aloft = 0; this.swing = 0; this.tuck = 0; this.brace = 0; this.reach = 0; this.over = 0; this.haul = 0; this.still = 0; this.climb = 0; this.dive = 0; this.wall = 0; this.step = 0; this.aim = 0; this.go = 0; this.sure = 0; this.drive = 0; this.slope = 0; this.up = true; this.down = 0;
@@ -58,7 +59,7 @@ export class Pose {
 
     const hang = this.swing, air = this.aloft, { over, haul, brace, tuck, reach, climb } = this, roll = h.roll ? Math.sin(Math.PI * clamp(h.roll.t / h.roll.time * 1.05)) ** 0.5 : 0, crouch = this.dip;
     const drop = clamp((-vel.y - 12) / 16) * (1 - hang) * (1 - reach), kick = clamp(vel.y / 13, -1, 1), fast = clamp(speed / 26); // drop: a long fall; kick: legs lead on the way up
-    const breathe = Math.sin(this.time * 1.7), rising = clamp(vel.y / 7, -1, 1), shift = clamp(this.still - 2) * Math.sin(this.time * 0.55), glance = clamp(this.still - 3) * Math.sin(this.time * 0.37) * Math.sin(this.time * 0.83 + 1);
+    const breathe = Math.sin(this.time * 1.7), rising = clamp(vel.y / 7, -1, 1), shift = (1 - this.go) * (stuck ? 0.55 + clamp(this.still - 2) * 0.45 * Math.sin(this.time * 0.4) : 0), glance = clamp(this.still - 3) * Math.sin(this.time * 0.37) * Math.sin(this.time * 0.83 + 1);
     const swing = Math.cos((this.phase - 0.87) * 2 * Math.PI), walk = Math.sin(this.time * 9); // swing: 1 as the left thigh is furthest forward, -1 for the right
     this.rate = 1 - Math.exp(-(roll ? 26 : stuck ? 34 : 17) * dt);
 
@@ -87,15 +88,15 @@ export class Pose {
       hip = mix(hip, 4 + side * 3, this.dive); knee = mix(knee, 9, this.dive); // head first, legs together
       hip = mix(hip, 118, roll); knee = mix(knee, 128, roll);
       const inward = mix(mix(0.05, 0.13, move), 0.165, run * move) * (1 - air * 0.6) - crouch * 0.1; // feet land closer to one line the faster he goes
-      this.#turn('thigh' + s, -hip * RAD, -hy * (1 - air), side * (-inward + over * (lead ? 0.12 : -0.34)) - hz * (1 - air), sure);
+      this.#turn('thigh' + s, -hip * RAD, -hy * (1 - air) + side * 0.13 * (1 - move) * (1 - air), side * (-inward + over * (lead ? 0.12 : -0.34)) - hz * (1 - air), sure);
       this.#turn('shin' + s, knee * RAD, 0, 0, sure);
       this.#turn('foot' + s, -mix(mix(-on('foot') / RAD, leap.ankle, air), 6, Math.max(reach * air, climb)) * RAD, 0, side * inward * 0.7 * (1 - air), sure);
       this.#turn('toe' + s, on('toe') * (1 - air), 0, 0, sure);
 
-      if (this.sure > 0.01) this.#place(s, side * mix(mix(0.155, 0.075, move), 0.04, run * move), this.sure * (1 - air));
+      if (this.sure > 0.01) this.#place(s, side * mix(mix(0.128, 0.075, move), 0.04, run * move), this.sure * (1 - air));
 
       const back = swing * side, power = mix(0.62, 0.86, sprint) * (1 + this.drive * 0.15); // arms oppose the legs: back as this side's thigh comes forward
-      let raise = mix((back * mix(0.34, power, run) + mix(0.1, 0.27, run)) * move / RAD, mix(-10, -46, rising * 0.5 + 0.5), air) * RAD, wide = mix(0.1 + run * 0.06, mix(1.15, 0.5, rising * 0.5 + 0.5), air), bend = mix(-6 + move * mix(-8 - back * 9, 72 - back * mix(4, 9, sprint), run) + breathe, 32, air) * RAD;
+      let raise = mix((back * mix(0.34, power, run) + mix(0.1, 0.27, run)) * move / RAD, mix(-10, -46, rising * 0.5 + 0.5), air) * RAD, wide = mix(0.1 + run * 0.06, mix(1.15, 0.5, rising * 0.5 + 0.5), air), bend = mix(mix(-16 + side * 4, -14 - back * 9, move) + move * run * (80 - back * mix(-5, 0, sprint)) + breathe, 32, air) * RAD;
       raise = mix(raise, -0.5 + flail * 0.02, drop * air); wide = mix(wide, 1.25 + flail * 0.012, drop * air);
       wide = mix(wide, 0.95, Math.max(reach * air * 0.7, crouch * 0.8, brace * 0.5)); raise = mix(raise, -0.55, Math.max(reach * air, crouch * 0.7)); bend = mix(bend, 0.7, crouch * 0.6); // arms out for balance
       raise = mix(raise, lead ? -0.75 : 0.5, over); wide = mix(wide, lead ? 0.28 : 0.9, over); bend = mix(bend, lead ? 0.12 : 0.7, over); // one hand plants on top
@@ -106,7 +107,8 @@ export class Pose {
       const aim = this.aim * 0.6; if (i === gear.arm) { raise = mix(raise, -1.75, aim); wide = mix(wide, 0.3, aim); bend = mix(bend, 0.3, aim); raise = mix(raise, -3.02, hang); wide = mix(wide, 0.06, hang); bend = mix(bend, 0.06 + climb * 0.5 + clamp(kick) * 0.1, hang); } // this arm holds the strand; which one depends on the side it went to
       else { raise = mix(raise, mix(0.35 - kick * 0.75, -2.75, climb), hang); wide = mix(wide, mix(0.95 - fast * 0.3, -0.1, climb), hang); bend = mix(bend, mix(0.5 + kick * 0.2, 0.75, climb), hang); } // the other balances, or reaches for the strand on the way up
       this.#turn('arm' + s, raise, side * -run * move * (0.1 - back * 0.16) * (1 - air), side * -(this.armOut - wide));
-      const f = (this.now['bend' + s] ??= [bend]); f[0] += (bend - f[0]) * this.rate; b['forearm' + s].quaternion.setFromAxisAngle(this.elbow[i], f[0]);
+      if (b['fingers' + s]) this.#turn('fingers' + s, 0, 0, side * -mix(mix(0.05, 0.75, run * move), mix(0.15, i === gear.arm ? 1.25 : 0.1, hang), Math.max(air, hang))); // loose at rest, half a fist at a run, shut round the strand
+      const f = (this.now['bend' + s] ??= [bend + SPARE]); f[0] += (bend + SPARE - f[0]) * this.rate; b['forearm' + s].quaternion.setFromAxisAngle(this.elbow[i], f[0]);
       this.#turn('clavicle' + s, 0, side * back * mix(0.06, 0.12, run) * move, side * (breathe * 0.008 + run * move * 0.03 + hang * (i === gear.arm ? 0.38 : climb * 0.3) + haul * 0.2));
     });
     const twist = swing * move * (1 - air), into = clamp(this.sway, -0.8, 0.8), level = clamp(h.lean.x * Math.cos(h.heading) - h.lean.z * Math.sin(h.heading), -0.4, 0.4); // the shoulders turn against the hips, the eyes stay on the way ahead
@@ -114,5 +116,6 @@ export class Pose {
     this.#turn('chest', run * move * 0.05 + breathe * 0.012 + crouch * 0.1 + Math.cos(beat) * 0.02 * run * move - hang * kick * 0.1 + roll * 0.5, twist * mix(0.08, 0.17, run) + into * 0.12, -this.sway * 0.08 - over * 0.12);
     this.#turn('neck', -run * move * 0.08 - crouch * 0.2 - lean * 0.35 * (1 - air) + roll * 0.4, -twist * mix(0.04, 0.085, run) + into * 0.15 + glance * 0.25, level * 0.3 * (1 - air));
     this.#turn('head', -run * move * 0.09 - Math.cos(beat) * 0.02 * run * move - crouch * 0.3 - air * rising * 0.18 * (1 - hang) - hang * (0.12 - kick * 0.2) - lean * 0.35 * (1 - air) + reach * air * 0.3 - this.dive * 0.7 - over * 0.2 + roll * 0.4, -twist * mix(0.04, 0.085, run) + into * 0.2 + glance * 0.45, this.sway * 0.1 + level * 0.3 * (1 - air));
+    for (const [half, whole] of HALVES) if (b[half]) b[half].quaternion.slerpQuaternions(NONE, b[whole].quaternion, 0.5);
   }
 }

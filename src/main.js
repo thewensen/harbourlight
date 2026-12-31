@@ -76,6 +76,7 @@ const TIMES = ['golden', 'day', 'night'];
 const input = new Input($('view'), { stick: $('stick'), knob: $('knob'), jump: $('jump'), swing: $('swing'), trick: $('trick') });
 const follow = new Follow(camera, world), quality = new Quality(renderer, lens), map = new CityMap(data, $('minimap'), $('map'), travel);
 if (lens) { lens.watch(scene.getObjectByName('water')); lens.sun = sky.sun; lens.body = hero.pos; }
+hero.fine(renderer, quality.phone ? 768 : 1024);
 const specks = new Particles(scene, quality.phone ? 260 : 420);
 const sound = new Sound(world, data); const style = new Style(hero, { chime: (...notes) => sound.chime(...notes) }); hero.on = (what, k, name) => { specks.heard(what, k, hero.pos, hero.vel); sound.hero(what, k, hero.pos); style.heard(what, k, name); drones.heard(what); jobs.missions?.heard(what, k); };
 if (quality.phone) sky.small();

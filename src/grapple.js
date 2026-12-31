@@ -8,20 +8,20 @@ const REACH = 78, CLEAR = 2.6, REEL = 15, CLIMB = 17, HANG = 2.15; // metres; HA
 const TURNS = [14, 26, 40, 56, 74].flatMap((a) => [a, -a]), TILTS = [58, 44, 32, 21];
 
 const NOZZLE = new THREE.Vector3(0, 0.074, 0.05), FLIGHT = 0.11; // where the fibre leaves the cuff, and how long it takes to land
-const DARK = '#2a2e32', STEEL = '#9aa2a8', ORANGE = '#e8762a', LEATHER = '#5b3a24', BRASS = '#c79a4b';
+const DARK = '#2a2e32', STEEL = '#767d83', ORANGE = '#c25a22', LEATHER = '#4a2f1f', BRASS = '#a57c3c';
 const BASIS = new THREE.Matrix4(), [A, B, MID, FOOT, HUB, ALONG, ACROSS, OVER, SIDE, LOOK, LOOSE] = Array.from({ length: 11 }, () => new THREE.Vector3()), clamp = (v) => Math.min(1, Math.max(0, v));
 
 /** Rings along z, from [radius, z, colour] rows. */
-function pipe(s, x, y, rows, n = 12) {
+function pipe(s, x, y, rows, n = 20) {
   for (let i = 0; i + 1 < rows.length; i++) { const [r0, z0, hex] = rows[i], [r1, z1] = rows[i + 1], k = Math.hypot(r1 - r0, z1 - z0) || 1; if (hex) s.color(hex); for (let j = 0; j < n; j++) { const a = (j / n) * 6.2832, b = ((j + 1) / n) * 6.2832, m = (a + b) / 2, P = (t, r, z) => [x + Math.cos(t) * r, y + Math.sin(t) * r, z]; s.quad(P(a, r0, z0), P(b, r0, z0), P(b, r1, z1), P(a, r1, z1), [(Math.cos(m) * (z1 - z0)) / k, (Math.sin(m) * (z1 - z0)) / k, (r0 - r1) / k + 1e-5]); } }
 }
 
 /** The wrist device: a rigger's leather cuff with a canister, a tension wheel and a nozzle. The forearm runs along +z, and +y is the back of the hand. */
 function cuff() {
-  const s = new Shape(); pipe(s, 0, 0, [[0.05, -0.062, STEEL], [0.059, -0.062], [0.059, -0.052], [0.056, -0.05, LEATHER], [0.056, 0.022], [0.059, 0.024, STEEL], [0.059, 0.034], [0.046, 0.034]], 16);
-  for (const z of [-0.032, 0.004]) pipe(s, 0, 0, [[0.056, z - 0.007, DARK], [0.0595, z - 0.006], [0.0595, z + 0.006], [0.056, z + 0.007]], 16); // straps
+  const s = new Shape(); pipe(s, 0, 0, [[0.05, -0.062, STEEL], [0.059, -0.062], [0.059, -0.052], [0.056, -0.05, LEATHER], [0.056, 0.022], [0.059, 0.024, STEEL], [0.059, 0.034], [0.046, 0.034]], 36);
+  for (const z of [-0.032, 0.004]) pipe(s, 0, 0, [[0.056, z - 0.007, DARK], [0.0595, z - 0.006], [0.0595, z + 0.006], [0.056, z + 0.007]], 36); // straps
   s.color(DARK).box(0, 0.05, -0.012, 0.05, 0.018, 0.082); // the plate the works sit on
-  pipe(s, 0.011, 0.08, [[0, -0.056, BRASS], [0.012, -0.054], [0.0145, -0.045], [0.0145, 0.004], [0.009, 0.014, STEEL], [0.009, 0.022]], 10); // canister
+  pipe(s, 0.011, 0.08, [[0, -0.056, BRASS], [0.012, -0.054], [0.0145, -0.045], [0.0145, 0.004], [0.009, 0.014, STEEL], [0.009, 0.022]], 20); // canister
   pipe(s, 0.0, 0.074, [[0.009, 0.018, ORANGE], [0.0135, 0.02], [0.0135, 0.046], [0.0095, 0.052, DARK], [0.005, 0.052], [0.005, 0.04, '#0b0c0d'], [0, 0.04]], 10); // nozzle
   for (const e of [1, -1]) for (let i = 0; i < 12; i++) { const a = (i / 12) * 6.2832, b = ((i + 1) / 12) * 6.2832, P = (t, r, x) => [-0.017 + x, 0.079 + Math.cos(t) * r, -0.022 + Math.sin(t) * r]; s.color(i % 3 ? STEEL : ORANGE).tri(P(0, 0, e * 0.005), P(a, 0.018, e * 0.005), P(b, 0.018, e * 0.005), [e, 0, 0]); if (e > 0) s.quad(P(a, 0.018, 0.005), P(b, 0.018, 0.005), P(b, 0.018, -0.005), P(a, 0.018, -0.005), [0, Math.cos((a + b) / 2), Math.sin((a + b) / 2)]); } // tension wheel
   return s;
@@ -167,7 +167,7 @@ export class Grapple {
   /** wrists: for the left and the right, where it is (at), which way the forearm points (along) and the back of the hand (out). */
   draw(wrists, show, camera, vel) {
     if (this.locked) show = false; const eye = camera.position, now = performance.now() / 1000, dt = Math.min(0.05, Math.max(0, now - this.clock)); this.clock = now; const l = this.line;
-    wrists.forEach(({ at, along, out }, i) => { const m = this.cuffs[i], x = A.crossVectors(out, along).normalize(), y = B.crossVectors(along, x); m.visible = show; m.quaternion.setFromRotationMatrix(BASIS.makeBasis(x, y, along)); m.position.copy(at).addScaledVector(along, -0.035); m.scale.set(1.16, 1.16, 1.05); });
+    wrists.forEach(({ at, along, out }, i) => { const m = this.cuffs[i], x = A.crossVectors(out, along).normalize(), y = B.crossVectors(along, x); m.visible = show; m.quaternion.setFromRotationMatrix(BASIS.makeBasis(x, y, along)); m.position.copy(at).addScaledVector(along, -0.035); m.scale.set(1.04, 1.04, 1); });
     if (l !== this.drawn) { // a new strand, or none; the old one falls away
       if (this.strand) { this.strand.drop(this.tip, vel); this.strand = null; }
       if (l) { this.strand = this.strands.find((t) => !t.gone && t !== this.strand) ?? this.strands.reduce((a, b) => (a.gone > b.gone ? a : b)); this.strand.stick(this.world, l); }
