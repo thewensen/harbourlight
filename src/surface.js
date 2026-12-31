@@ -125,7 +125,7 @@ vec3 bricks(vec2 p, vec2 fw, vec3 c) {
 /** A flat roof, by place in the city: rolled-out membrane with laps, patches and marks where rain stood, or ribbed iron where the roof is red. */
 void roof(inout vec3 col, float seed, float dist) {
   vec2 g = vRay.xz + cameraPosition.xz, q = mat2(.9942, .1078, -.1078, .9942) * g; if (fract(seed * 5.3) > .5) q = q.yx; vec2 fw = fwidth(q);
-  float grit = dot(texel(q / 2.4, 0.), vec3(.33)) / .085, worn = noise(g * .07 + seed * 20.), near = 1. - smoothstep(25., 90., dist);
+  rough = .8; float grit = dot(texel(q / 2.4, 0.), vec3(.33)) / .085, worn = noise(g * .07 + seed * 20.), near = 1. - smoothstep(25., 90., dist);
   float pond = smoothstep(.52, .72, noise(g * .19 + seed * 9.) * .7 + noise(g * .9) * .3);
   if (col.r > col.b * 1.35) { // iron sheets, 0.76 m wide
     float rib = fract(q.x / .19), sheet = hash(vec2(floor(q.x / .76), floor(q.y / 6.) + seed)), soft = smoothstep(.5, .15, fw.x / .19);
@@ -136,7 +136,7 @@ void roof(inout vec3 col, float seed, float dist) {
   vec2 cell = floor(q / vec2(5., 4.)), at = fract(q / vec2(5., 4.)) - .5, big = .12 + .22 * vec2(hash(cell + seed), hash(cell + seed + 4.)); vec2 e = smoothstep(fw / 4. + .004, vec2(0.), abs(at) - big);
   float patched = step(.8, hash(cell + seed * 3.)) * e.x * e.y;
   col = mix(vec3(dot(col, vec3(.33))), col, .7) * (.36 + .28 * grit + .2 * worn) * (.93 + .14 * hash(vec2(row, seed + 2.))) * (1. - .32 * lap) * (1. - .3 * join);
-  col *= 1. - .16 * patched; col *= mix(1., .8, pond) * (1. + .1 * smoothstep(.0, .12, pond) * smoothstep(.3, .12, pond)); // dark where water stood, with a pale tide mark
+  rough = mix(.88, .64, pond) - .1 * clamp(grit - .8, 0., .8); col *= 1. - .16 * patched; col *= mix(1., .8, pond) * (1. + .1 * smoothstep(.0, .12, pond) * smoothstep(.3, .12, pond)); // dark where water stood, with a pale tide mark
   bump = mix(vec3(0., 0., 1.), texelNormal(q / 2.4, 0., .8), near);
 }
 
@@ -178,7 +178,7 @@ void facade(inout vec3 col, vec3 n, vec3 view, float vis) {
   float streak = noise(vec2(p.x * 2.2 + seed * 30., p.y * .12)), stain = noise(p * vec2(.15, .08) + seed * 9.);
   wall *= .68 + .3 * streak + .28 * stain;
   if (curtain) wall = mix(vec3(.05, .055, .06), col * .4, .3);
-  bump = curtain ? vec3(0., 0., 1.) : texelNormal(uv, layer, 1.1);
+  bump = curtain ? vec3(0., 0., 1.) : texelNormal(uv, layer, 1.1); rough = curtain ? .35 : layer == 1. ? .42 : clamp(1.08 - .3 * grey, .55, .95); // polished stone, or matt where the photo is dark and pitted
   vec2 at = fract(q) * cell, open = frac * cell;
   vec3 T = vec3(-n.z, 0., n.x), sun = vec3(dot(uSun, T), uSun.y, dot(uSun, n)); // the sun as this wall sees it
   float sunny = smoothstep(.02, .2, sun.z) * (1. - uNight) * vis, crisp = 1. - far, soft = max(fw.y, .012); vec2 sunSlide = sun.xy / max(sun.z, .15);
@@ -271,6 +271,6 @@ void facade(inout vec3 col, vec3 n, vec3 view, float vis) {
   float paint = fract(seed * 17.9); vec3 metal = office ? (paint < .4 ? vec3(.07, .06, .05) : paint < .75 ? vec3(.3, .3, .3) : vec3(.12, .13, .14)) : ware ? vec3(.05, .06, .06) : paint < .6 ? vec3(.5, .48, .43) : vec3(.05, .08, .07); // bronze or aluminium in offices, painted wood or steel elsewhere
   col = mix(col, curtain || shop ? vec3(.045, .047, .05) : metal, inside * frame);
   col *= 1. - isGlass;
-  bump = mix(bump, vec3(0., 0., 1.), inside);
+  bump = mix(bump, vec3(0., 0., 1.), inside); rough = mix(rough, .4, inside * frame);
   col *= mix(.72, 1., smoothstep(0., 1.6, p.y));
 }`;

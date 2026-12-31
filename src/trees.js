@@ -59,7 +59,8 @@ export class Forest {
       // leaves close to the camera thin out, so swinging through a tree never blocks the view
       s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', 'if (length(vRay) < 3. + 6. * fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(.0671, .00584))))) discard;\n#include <map_fragment>');
       s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);') // soft shading for the whole crown
-        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * vec3(1.2, 1., .4) * (skyVisible(vRay + cameraPosition, vec3(0.)) * .12 + pow(max(dot(normalize(vRay), uSun), 0.), 3.) * .8) * (1. - uNight);');
+        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * vec3(1.2, 1., .4) * (skyVisible(vRay + cameraPosition, vec3(0.)) * .12 + pow(max(dot(normalize(vRay), uSun), 0.), 3.) * .2) * (1. - uNight);')
+        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n{ float past = pow(max(dot(-geometryViewDir, directLight.direction), 0.), 3.), back = max(-dot(normal, directLight.direction), 0.); reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.35, 1.1, .3) * directLight.color * RECIPROCAL_PI * (back * .5 + past * 1.3); }'); // sun shining through a leaf turns it yellow-green
     });
     this.trees = data.trees.map(([X, Z]) => {
       const x = X / 10, z = Z / 10, park = inPark(X, Z), k = rand(x, z, 2);

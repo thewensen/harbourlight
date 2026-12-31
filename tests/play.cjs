@@ -1,4 +1,4 @@
-// Plays the game in headless Chromium: node tests/play.cjs   (needs Playwright; writes screenshots to the folder in argv[2], if given; argv[3] = title, opening, menu, drones, desktop, traffic, swing, rewards, outfits, jobs, story, juno, missions, solid, cliffs, moves, sound, pacing, phone or memory runs just that part)
+// Plays the game in headless Chromium: node tests/play.cjs   (needs Playwright; writes screenshots to the folder in argv[2], if given; argv[3] = title, opening, menu, drones, desktop, traffic, swing, rewards, outfits, jobs, story, juno, missions, solid, cliffs, moves, sound, pacing, phone, memory or effects runs just that part)
 const { chromium, devices } = require('playwright'), fs = require('fs'), http = require('http'), path = require('path');
 const root = path.join(__dirname, '..'), out = process.argv[2], types = { '.js': 'text/javascript', '.html': 'text/html', '.json': 'application/json' };
 let failures = 0;
@@ -16,7 +16,7 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
     return page;
   };
   const only = process.argv[3];
-  for (const [name, run] of [['title', titleTest], ['opening', openingTest], ['menu', menuTest], ['drones', dronesTest], ['desktop', desktop], ['traffic', trafficTest], ['swing', swingTest], ['stunts', stuntsTest], ['surprises', surprisesTest], ['rewards', rewardsTest], ['outfits', outfitsTest], ['jobs', jobsTest], ['story', storyTest], ['juno', junoTest], ['missions', missionsTest], ['solid', solidTest], ['cliffs', cliffsTest], ['moves', movesTest], ['sound', soundTest], ['pacing', pacingTest], ['phone', phoneTest], ['memory', memoryTest]]) if (!only || only === name) await run();
+  for (const [name, run] of [['title', titleTest], ['opening', openingTest], ['menu', menuTest], ['drones', dronesTest], ['desktop', desktop], ['traffic', trafficTest], ['swing', swingTest], ['stunts', stuntsTest], ['surprises', surprisesTest], ['rewards', rewardsTest], ['outfits', outfitsTest], ['jobs', jobsTest], ['story', storyTest], ['juno', junoTest], ['missions', missionsTest], ['solid', solidTest], ['cliffs', cliffsTest], ['moves', movesTest], ['sound', soundTest], ['pacing', pacingTest], ['phone', phoneTest], ['memory', memoryTest], ['effects', effectsTest]]) if (!only || only === name) await run();
   await browser.close(); server.close(); process.exit(failures ? 1 : 0);
 
   async function titleTest() {
@@ -310,6 +310,16 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
   if (out) { await page.evaluate(() => game.rewards.sheet()); await page.waitForTimeout(400); await page.screenshot({ path: `${out}/outfits-sheet.jpg` }); }
   check('no page errors', !errors.length, errors.join('\n')); await page.close();
   }
+  async function effectsTest() { // the second drawing for the harbour's mirror happens only by the water, blur can be switched off, and landing throws up dust
+    const page = await open({ viewport: { width: 480, height: 270 } }); await page.evaluate(() => { window.requestAnimationFrame = () => 0; game.begin(); });
+    const r = await page.evaluate(async () => {
+      const { lens, put, step, draw, specks, hero } = game, out = {}, look = async (x, z, h) => { put(x, z, 0, h); lens.seen = 0; for (let i = 0; i < 30; i++) { step(1 / 60); draw(); lens.renderer.getContext().finish(); if (i % 3 === 0) await new Promise((r) => setTimeout(r, 5)); } return lens.mirrored.value; };
+      out.quay = await look(519, -1012, 2.5); out.street = await look(56, 90, 3.03); const at = specks.next; hero.vel.set(0, 0, 0); hero.on('land', 0.8); out.dust = specks.next - at;
+      lens.first = false; const go = (on) => { lens.blur = on; lens.at = performance.now() - 16; lens.last.copy(game.follow.camera.position).x += 0.6; lens.render(game.scene, game.follow.camera); return lens.u.uBlur.value; }; out.blur = [go(true), go(false)]; lens.blur = true; return out; });
+    check('the harbour mirrors the city by the water, and costs nothing in the streets', r.quay > 0.5 && r.street === 0, JSON.stringify(r)); check('a landing throws up dust', r.dust > 10, String(r.dust)); check('speed blurs the picture, unless that is switched off', r.blur[0] > 0.1 && r.blur[1] === 0, String(r.blur));
+    await page.evaluate(() => document.getElementById('blur').click()); await page.reload(); await page.waitForFunction('window.ready', null, { timeout: 90000 }); check('the choice about blur is kept', await page.evaluate(() => game.lens.blur === false && document.getElementById('blur').getAttribute('aria-pressed') === 'false')); check('no effects errors', !page.errors.length, page.errors.join('\n')); await page.close();
+  }
+
   async function memoryTest() {
   const c = await browser.newContext({ ...devices['iPhone 13'], defaultBrowserType: undefined }), page = await c.newPage(), errors = []; page.on('pageerror', (e) => errors.push(e.stack));
   await page.addInitScript(() => { localStorage.setItem('harbourlight.gear', JSON.stringify({ spent: 2000, up: {}, own: ['grey', 'rigger'], wear: 'rigger', rivets: [], read: 0, kept: true })); // in one of the heaviest outfits
@@ -544,13 +554,13 @@ R.climb = []; for (const [x, z, yaw] of [[-56, -120, 3.1], [-205, 420, 0], [60, 
   const r = await page.evaluate(() => {
     const Q = game.quality.constructor, now = performance.now; let clock = 0; performance.now = () => clock; const cam = { updateProjectionMatrix() {} };
     let seed = 1; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, run = (fixed, fill, screen = 1000 / 60, hitches = 0, extra = 0) => { const q = new Q({ shadowMap: {}, setPixelRatio() {}, setSize() {} }, extra ? {} : null), late = []; let changes = 0, level = q.level, due = 0; clock = 0; let last = 0;
-      while (clock < 120000) { const cost = fixed * (0.7 + 0.3 * q.detail) + fill * q.scale ** 2 + (q.rich ? extra : 0) + (hitches && clock < 8000 && rnd() < 0.06 ? 40 + rnd() * 60 : 0) + (rnd() < hitches * screen / 1000 ? 14 + rnd() * 14 : 0); let t = clock + screen; while (t < due) t += screen; clock = t; if (!q.ready(clock - last)) continue; due = Math.max(due, clock - screen) + cost; const ms = clock - last; last = clock; if (clock > 60000) late.push(ms); q.frame(ms / 1000, cam); if (q.level !== level) { level = q.level; if (clock > 60000) changes++; } }
+      while (clock < 120000) { const cost = fixed * (0.7 + 0.3 * q.detail) + fill * q.scale ** 2 + (q.rich * extra) / 2 + (hitches && clock < 8000 && rnd() < 0.06 ? 40 + rnd() * 60 : 0) + (rnd() < hitches * screen / 1000 ? 14 + rnd() * 14 : 0); let t = clock + screen; while (t < due) t += screen; clock = t; if (!q.ready(clock - last)) continue; due = Math.max(due, clock - screen) + cost; const ms = clock - last; last = clock; if (clock > 60000) late.push(ms); q.frame(ms / 1000, cam); if (q.level !== level) { level = q.level; if (clock > 60000) changes++; } }
       const mid = late.slice().sort((a, b) => a - b)[late.length >> 1]; return { fps: Math.round(1000 / mid), uneven: +(late.filter((v) => Math.abs(v - mid) > 3).length / late.length).toFixed(3), changes, scale: q.scale, rich: q.rich }; };
     const out = { fast: run(4, 1.5), phone: run(12, 3.5), slow: run(24, 3), saver: run(5, 1, 1000 / 30), loading: run(11, 1, 1000 / 60, 1), fill: run(7, 6), weak: run(20, 6), fixed: run(18, 1.5), able: run(8, 3, 1000 / 60, 0, 8), unable: run(16, 3, 1000 / 60, 0, 14) }; performance.now = now; return out;
   });
   check('settles on a steady rate, fast or slow', Object.values(r).every((v) => v.uneven < 0.05 && v.changes <= 4) && r.fast.fps === 60 && r.fast.scale === 2 && r.phone.fps === 30 && r.slow.fps === 30 && r.weak.fps === 30 && r.saver.fps === 30, JSON.stringify(r));
   check('the picture stays sharp down to 30, and softens only below that', ['fast', 'phone', 'saver', 'loading', 'fill', 'fixed'].every((k) => r[k].scale === 2) && r.loading.fps === 60 && r.weak.scale < 2 && r.weak.scale >= 1, JSON.stringify(r));
-  check('soft shade and wet streets go before sharpness does', r.able.rich && r.able.scale === 2 && !r.unable.rich && r.unable.scale === 2 && r.unable.fps === 30, JSON.stringify([r.able, r.unable]));
+  check('the richest effects go before sharpness does', r.able.rich === 2 && r.able.scale === 2 && !r.unable.rich && r.unable.scale === 2 && r.unable.fps === 30, JSON.stringify([r.able, r.unable]));
   const fresh = await page.evaluate(() => { const { travel, PLACES, step, draw, follow, quality: { renderer } } = game, had = renderer.info.memory.geometries, programs = renderer.info.programs.length; travel(PLACES.find(([n]) => n.includes('Tower'))); for (let i = 0; i < 24; i++) { follow.yaw += 0.27; step(1 / 60); draw(); } return [renderer.info.memory.geometries - had, renderer.info.programs.length - programs]; });
   check('nothing is loaded late on the tower deck', fresh[0] <= 0 && fresh[1] <= 0, String(fresh)); await page.close();
   }

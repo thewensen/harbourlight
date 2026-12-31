@@ -180,6 +180,13 @@ export function dressStreets(data, scene, trees, world) {
     fragmentShader: 'varying vec2 vU; void main() { float d = max(0., 1. - length(vU)); gl_FragColor = vec4(vec3(1., .62, .3) * d * d * .55, 1.); }',
   });
   const glow = scatter(scene, pool, poolMat, lamps.map((l) => ({ x: l.x + Math.sin(l.turn) * 1.4, z: l.z + Math.cos(l.turn) * 1.4, y: 0.04 })), { reach: 420, cast: false, tilt: true });
+  // the light itself, hanging in the damp air under each lamp
+  const beam = new THREE.CylinderGeometry(0.16, 2.6, 6.8, 20, 1, true).translate(0, 3.5, 0), beamMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    vertexShader: 'varying float vH; varying vec3 vN, vE; void main() { vH = uv.y; vec4 e = modelViewMatrix * instanceMatrix * vec4(position, 1.); vE = e.xyz; vN = mat3(modelViewMatrix) * mat3(instanceMatrix) * normal; gl_Position = projectionMatrix * e; }',
+    fragmentShader: 'varying float vH; varying vec3 vN, vE; void main() { float a = abs(dot(normalize(vN), normalize(vE))); gl_FragColor = vec4(vec3(1., .66, .34) * a * a * a * vH * vH * .2 * smoothstep(1., 5., -vE.z), 1.); }',
+  });
+  glow.push(...scatter(scene, beam, beamMat, lamps.map((l) => ({ x: l.x + Math.sin(l.turn) * 1.55, z: l.z + Math.cos(l.turn) * 1.55 })), { reach: 170, cast: false }));
   return {
     culled: [...out, ...glow], glow,
     shops(eye) { for (const t of shops) { const near = Math.hypot(t.at.center.x - eye.x, t.at.center.z - eye.z) < DETAIL; for (const o of t.detail) o.visible = near; t.plain.visible = !near; } },

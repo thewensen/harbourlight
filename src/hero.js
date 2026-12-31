@@ -26,7 +26,8 @@ export async function loadHero(renderer, reflect) {
     const m = o.material;
     if (m.name === 'jeans') m.normalMap.userData.small = true; if (m.name === 'hair') m.map.userData.small = true; if (m.alphaTest) m.alphaToCoverage = true; m.envMap = envMap; m.envMapIntensity = { skin: 0.45, hair: 0.8, eyes: 1.2 }[m.name] ?? 0.4;
     lit(m, 'hero-' + m.name, m.name !== 'skin' ? null : ((s) => { // light bleeding softly through skin
-      s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n{ float rim = pow(1. - abs(dot(normalize(vViewPosition), normalize(vNormal))), 3.); totalEmissiveRadiance += diffuseColor.rgb * vec3(.36, .17, .12) * (.06 + rim * .22) * (1. - uNight * .8); }');
+      s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n{ float rim = pow(1. - abs(dot(normalize(vViewPosition), normalize(vNormal))), 3.); totalEmissiveRadiance += diffuseColor.rgb * vec3(.36, .17, .12) * (.06 + rim * .22) * (1. - uNight * .8); }')
+        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n{ float nl = dot(normal, directLight.direction), past = pow(max(dot(-geometryViewDir, directLight.direction), 0.), 3.); vec3 w = vec3(.5, .2, .1), soft = max((nl + w) / ((1. + w) * (1. + w)), 0.) - max(nl, 0.); reflectedLight.directDiffuse += diffuseColor.rgb * directLight.color * RECIPROCAL_PI * (max(soft, 0.) * vec3(1.4, .8, .7) + vec3(.9, .22, .1) * past * (1. - abs(nl)) * .7); }'); // red travels furthest under skin, so the edge of the light is red and thin parts glow
     }));
   });
   return gltf.scene;

@@ -1,6 +1,7 @@
-// What happens to the picture after the city is drawn: soft shade where things meet, wet streets that mirror the city, glow round lights, shafts of sun, and colour.
+// What happens to the picture after the city is drawn: soft shade where things meet, wet streets that mirror the city, beams of light in the haze, glow round lights, shafts of sun, blur at speed, and colour.
+// Before it, the city is drawn a second time upside down for the harbour, but only while some of the water shows.
 // The city is drawn into a picture with real brightness (brighter than white is kept), then these steps work on that. Devices that can't do it get the plain picture.
-// rich: shade and wet streets are on. They cost the most, so quality.js drops them before it lets the picture get softer.
+// rich: 2 for everything, 1 without the mirrored harbour, the beams and the blur, 0 without shade and wet streets too. quality.js goes down these steps before it lets the picture get softer.
 import * as THREE from 'three';
 import { env, SKY_GLSL } from './sky.js';
 
@@ -56,7 +57,7 @@ void main() {
     was = t; t *= 1.24; }
   vec2 edge = smoothstep(vec2(.5), vec2(.38), abs(at - .5)); hit *= edge.x * edge.y;
   vec3 dir = (inverse(uView) * vec4(r, 0.)).xyz; dir.y = abs(dir.y) + .02; float open = skyVisible(w, vec3(0.));
-  vec3 seen = mix(skyColor(normalize(dir)) * mix(.12, .8, open), min((texture2D(tScene, at).rgb * 2. + texture2D(tScene, at + vec2(uPx.x, uPx.y * 1.5)).rgb + texture2D(tScene, at - vec2(uPx.x, uPx.y * 1.5)).rgb) * .25, vec3(6.)), hit);
+  vec3 seen = mix(skyView(normalize(dir)) * mix(.12, .8, open), min((texture2D(tScene, at).rgb * 2. + texture2D(tScene, at + vec2(uPx.x, uPx.y * 1.5)).rgb + texture2D(tScene, at - vec2(uPx.x, uPx.y * 1.5)).rgb) * .25, vec3(6.)), hit);
   gl_FragColor = vec4(seen, damp * clamp(f * 1.5 + .05, 0., .85) * smoothstep(140., 80., -p.z));
 }`;
 
@@ -73,22 +74,33 @@ varying vec2 vUv; uniform sampler2D tScene; uniform vec2 uSunAt; uniform float u
 void main() { vec2 go = (uSunAt - vUv) / 20., at = vUv + go * dither(gl_FragCoord.xy); float sum = 0., k = 1.; for (int i = 0; i < 20; i++) { float open = step(.99999, texture2D(tDepth, at).x); vec3 c = texture2D(tScene, at).rgb; sum += open * min(dot(c, vec3(.33)) * uExposure, 5.) * k; k *= .95; at += go; }
   gl_FragColor = vec4(vec3(sum / 13. * uShaft * smoothstep(1.1, .1, length(uSunAt - vUv))), 1.); }`;
 
+/** Beams: how much of the way to each dot the sun reaches, asked of the shadow map at points along it. Buildings and trees leave dark gaps in the haze. */
+const BEAMS = /* glsl */ `
+precision highp sampler2DShadow; varying vec2 vUv; uniform sampler2DShadow uShadow; uniform mat4 uShadowAt, uViewBack; uniform vec3 uSun; uniform float uNight; ${DEPTH}
+void main() { vec3 p = place(vUv), o = uViewBack[3].xyz; float end = min(length(p), 130.); vec3 d = (uViewBack * vec4(normalize(p), 0.)).xyz; float sum = 0., j = dither(gl_FragCoord.xy);
+  for (int i = 0; i < 16; i++) { vec4 c = uShadowAt * vec4(o + d * end * (float(i) + j) / 16., 1.); vec3 q = c.xyz / c.w; sum += any(greaterThan(abs(q - .5), vec3(.499))) ? .6 : texture(uShadow, vec3(q.xy, q.z - .001)); }
+  float s = dot(d, uSun), phase = .16 + .75 * pow(max(s, 0.), 5.); gl_FragColor = vec4(vec3((1. - exp(-sum / 16. * end * .0024 * phase)) * mix(1., .35, uNight)), 1.); }`;
+
 const FINISH = /* glsl */ `
-varying vec2 vUv; uniform sampler2D tScene, tShade, tWet, tGlow, tShaft; uniform vec2 uHalf; uniform float uRich, uGlow, uNight, uShaft, uWet, uTime; uniform vec3 uSunColor; ${DEPTH}
+varying vec2 vUv; uniform sampler2D tScene, tShade, tWet, tGlow, tShaft; uniform vec2 uHalf; uniform float uRich, uGlow, uNight, uShaft, uWet, uTime, uBeam, uBlur, uColour, uLift; uniform vec3 uSunColor, uBody, uLow, uHigh; uniform mat4 uWas; ${DEPTH}
 void main() {
   vec3 c = texture2D(tScene, vUv).rgb;
+  if (uBlur > 0.) { // smear along the way each thing has moved across the screen, but keep Eddie sharp
+    vec3 p = place(vUv); if (distance(p, uBody) > 1.5) {
+      vec4 was = uWas * vec4(p, 1.); vec2 v = (vUv - (was.xy / was.w * .5 + .5)) * uBlur; float l = length(v); v *= min(1., .035 / max(l, 1e-5)) * step(0., was.w); float j = dither(gl_FragCoord.xy) - .5, all = 1.;
+      if (l > .0012) { for (int i = 0; i < 7; i++) { vec2 at = clamp(vUv + v * ((float(i) + j) / 6. - .5), vec2(.001), vec2(.999)); float w = step(1.5, distance(place(at), uBody)); c += texture2D(tScene, at).rgb * w; all += w; } c /= all; } } }
   if (uRich > .5) {
     float z = away(vUv), all = 0., ao = 0.; vec4 wet = vec4(0.); vec2 at = vUv / uHalf - .5, f = fract(at); at = (floor(at) + .5) * uHalf; // from the half-size steps, keeping to this side of any edge
     for (int i = 0; i < 4; i++) { vec2 o = vec2(i % 2, i / 2), q = at + o * uHalf; float w = (o.x > .5 ? f.x : 1. - f.x) * (o.y > .5 ? f.y : 1. - f.y) * max(0., 1. - abs(away(q) - z) / (.05 * z + .05)) + 1e-5; ao += texture2D(tShade, q).r * w; wet += texture2D(tWet, q) * w; all += w; }
     ao /= all; wet /= all; float l = dot(c, vec3(.3, .6, .1)); ao = mix(ao, 1., smoothstep(.6, 3., l) * .6); c *= mix(vec3(ao), vec3(1.), (1. - ao) * vec3(.16, .1, .1)); // shade keeps a little warmth
     if (uWet > .01) c = mix(c * (1. - .35 * min(wet.a * 2., 1.)), wet.rgb, wet.a);
   }
-  c += texture2D(tGlow, vUv).rgb * uGlow / toneMappingExposure; if (uShaft > .001) c += texture2D(tShaft, vUv).r * uSunColor / toneMappingExposure;
+  c += texture2D(tGlow, vUv).rgb * uGlow / toneMappingExposure; if (uShaft > .001 || uBeam > .5) c += texture2D(tShaft, vUv).r * uSunColor / toneMappingExposure;
   gl_FragColor = vec4(max(c, 0.), 1.);
   #include <tonemapping_fragment>
   vec3 g = gl_FragColor.rgb; float l = dot(g, vec3(.2126, .7152, .0722));
-  g *= mix(vec3(1.), mix(vec3(.93, .99, 1.09), vec3(1.045, 1., .95), smoothstep(.02, .5, l)), .75); g = mix(vec3(l), g, 1.07); // cool shadows, warm lights
-  g *= 1. + (.65 - .5 * uNight) * exp(-l * 9.); // light finds its way into shaded streets
+  g *= mix(uLow, uHigh, smoothstep(.015, .5, l)); g = max(mix(vec3(l), g, uColour), 0.); // each time of day has its own colours for shadows and lights
+  g *= 1. + uLift * exp(-l * 9.); // light finds its way into shaded streets
   vec2 v = vUv - .5; g *= 1. - dot(v, v) * .42; gl_FragColor.rgb = g;
   #include <colorspace_fragment>
   gl_FragColor.rgb += (dither(gl_FragCoord.xy + fract(uTime) * 61.) - .5) / 170.; // a breath of grain, which hides banding
@@ -104,13 +116,14 @@ export function canLens() {
   gl.getExtension('WEBGL_lose_context')?.loseContext(); return ok;
 }
 
-export class Lens {
+export class Lens { // blur: whether the player wants it. seen: for how many pictures the water still counts as in view. body: where Eddie is
   constructor(renderer, { samples = 4 } = {}) {
-    this.renderer = renderer; this.rich = true; this.first = true; this.samples = samples; this.size = new THREE.Vector2(); this.w = this.h = 0;
+    this.renderer = renderer; this.rich = 2; this.first = true; this.blur = true; this.seen = 0; this.body = null; this.mirrored = env.uMirrorOn; this.samples = samples; this.size = new THREE.Vector2(); this.w = this.h = 0;
     this.small = this.#target(8, 8, { samples, depth: true }); // a stand-in with the same make-up, for getting things ready
-    const u = (this.u = { uTan: { value: new THREE.Vector2() }, uClip: { value: new THREE.Vector2() }, uFull: { value: new THREE.Vector2(1, 1) }, tDepth: { value: null }, tScene: { value: null }, uExposure: { value: 1 }, uView: { value: new THREE.Matrix4() }, uScale: { value: 1 }, uWet: { value: 0 }, uShaft: { value: 0 }, uSunAt: { value: new THREE.Vector2() }, uHalf: { value: new THREE.Vector2() }, uRich: { value: 1 }, uGlow: { value: 0.16 }, tShade: { value: null }, tWet: { value: null }, tGlow: { value: null }, tShaft: { value: null } });
+    const u = (this.u = { uTan: { value: new THREE.Vector2() }, uClip: { value: new THREE.Vector2() }, uFull: { value: new THREE.Vector2(1, 1) }, tDepth: { value: null }, tScene: { value: null }, uExposure: { value: 1 }, uView: { value: new THREE.Matrix4() }, uScale: { value: 1 }, uWet: { value: 0 }, uShaft: { value: 0 }, uSunAt: { value: new THREE.Vector2() }, uHalf: { value: new THREE.Vector2() }, uRich: { value: 1 }, uGlow: { value: 0.16 }, uBeam: { value: 0 }, uBlur: { value: 0 }, uBody: { value: new THREE.Vector3() }, uWas: { value: new THREE.Matrix4() }, uShadow: { value: null }, uShadowAt: { value: new THREE.Matrix4() }, uViewBack: { value: new THREE.Matrix4() }, uLow: { value: new THREE.Vector3(1, 1, 1) }, uHigh: { value: new THREE.Vector3(1, 1, 1) }, uColour: { value: 1 }, uLift: { value: 0 }, tShade: { value: null }, tWet: { value: null }, tGlow: { value: null }, tShaft: { value: null } });
     const mat = (fragmentShader, more = {}) => new THREE.ShaderMaterial({ vertexShader: QUAD, fragmentShader, uniforms: { ...env, ...u, uPx: { value: new THREE.Vector2() }, tFrom: { value: null }, ...more }, depthTest: false, depthWrite: false });
-    this.m = { shade: mat(SHADE), soften: mat(SOFTEN, { tShade: { value: null } }), wet: mat(WET), bright: mat(BRIGHT), down: mat(DOWN), up: mat(UP), shafts: mat(SHAFTS), finish: mat(FINISH) }; Object.assign(this.m.up, { blending: THREE.AdditiveBlending, transparent: true });
+    this.m = { shade: mat(SHADE), soften: mat(SOFTEN, { tShade: { value: null } }), wet: mat(WET), bright: mat(BRIGHT), down: mat(DOWN), up: mat(UP), shafts: mat(SHAFTS), beams: mat(BEAMS), finish: mat(FINISH) }; for (const k of ['up', 'shafts']) Object.assign(this.m[k], { blending: THREE.AdditiveBlending, transparent: true });
+    this.twin = new THREE.PerspectiveCamera(); this.plane = new THREE.Plane(); this.clip = new THREE.Vector4(); this.was = new THREE.Matrix4(); this.last = new THREE.Vector3(); this.at = 0;
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.m.finish); this.quad.frustumCulled = false; this.scene = new THREE.Scene().add(this.quad); this.eye = new THREE.Camera(); this.v = new THREE.Vector3();
   }
 
@@ -121,30 +134,56 @@ export class Lens {
 
   /** Make the pictures this works in, whenever the screen's size changes. */
   #fit() {
-    const { size } = this; this.renderer.getDrawingBufferSize(size); const w = size.x, h = size.y; if (w === this.w && h === this.h && this.made === this.rich) return; const same = w === this.w && h === this.h; this.made = this.rich; if (same) { if (this.rich) this.#half(w, h); else this.#less(); return; } this.drop(); this.w = w; this.h = h;
+    const { size } = this; this.renderer.getDrawingBufferSize(size); const w = size.x, h = size.y; if (w === this.w && h === this.h && this.made === this.rich) return; const same = !!this.full && w === this.w && h === this.h; this.made = this.rich; if (same) { this.#less(); if (this.rich) this.#half(w, h); return; } this.drop(); this.w = w; this.h = h;
     this.full = this.#target(w, h, { samples: this.samples, depth: true }); if (this.rich) this.#half(w, h);
-    this.glow = []; for (let k = 4; k <= 64 && h / k > 6; k *= 2) this.glow.push(this.#target(Math.ceil(w / k), Math.ceil(h / k))); this.shaft = this.#target(Math.ceil(w / 4), Math.ceil(h / 4), { plain: true });
+    this.glow = []; for (let k = 4; k <= 64 && h / k > 6; k *= 2) this.glow.push(this.#target(Math.ceil(w / k), Math.ceil(h / k))); this.shaft = [0, 1].map(() => this.#target(Math.ceil(w / 4), Math.ceil(h / 4), { plain: true }));
   }
 
-  #half(w, h) { const a = Math.ceil(w / 2), b = Math.ceil(h / 2); this.shade = [0, 1].map(() => this.#target(a, b, { plain: true })); this.wet = [0, 1].map(() => new THREE.WebGLRenderTarget(a, b, { type: THREE.HalfFloatType, depthBuffer: false })); }
-  #less() { for (const t of [...(this.shade ?? []), ...(this.wet ?? [])]) t?.dispose(); this.shade = this.wet = null; this.u.tShade.value = this.u.tWet.value = null; }
+  #half(w, h) { const a = Math.ceil(w / 2), b = Math.ceil(h / 2); this.shade = [0, 1].map(() => this.#target(a, b, { plain: true })); this.wet = [0, 1].map(() => new THREE.WebGLRenderTarget(a, b, { type: THREE.HalfFloatType, depthBuffer: false })); if (this.rich > 1) this.under = this.#target(Math.ceil(w / 2.5), Math.ceil(h / 2.5), { depth: true }); }
+  #less() { this.under?.depthTexture.dispose(); this.under?.dispose(); this.under = env.uMirror.value = null; env.uMirrorOn.value = 0; for (const t of [...(this.shade ?? []), ...(this.wet ?? [])]) t?.dispose(); this.shade = this.wet = null; this.u.tShade.value = this.u.tWet.value = null; }
 
-  drop() { this.#less(); for (const t of [this.full, ...(this.glow ?? []), this.shaft]) { t?.depthTexture?.dispose(); t?.dispose(); } this.full = this.glow = this.shaft = null; this.w = 0; }
+  drop() { this.#less(); for (const t of [this.full, ...(this.glow ?? []), ...(this.shaft ?? [])]) { t?.depthTexture?.dispose(); t?.dispose(); } this.full = this.glow = this.shaft = null; this.w = 0; }
 
   #pass(material, to, from, w = from?.width, h = from?.height) { const { renderer, quad } = this; if (from) { material.uniforms.uPx.value.set(1 / w, 1 / h); material.uniforms.tFrom.value = from.texture ?? from; } quad.material = material; renderer.setRenderTarget(to); renderer.render(this.scene, this.eye); }
 
+  /** Ask the graphics chip whether any of the water shows. The answer comes a frame or two later. */
+  watch(water) {
+    const gl = this.renderer.getContext(), q = gl.createQuery(); let asked = false, open = false; this.water = water;
+    water.onBeforeRender = (r, s, camera) => { if (asked || camera !== this.camera || this.rich < 2) return; gl.beginQuery(gl.ANY_SAMPLES_PASSED_CONSERVATIVE, q); open = asked = true; };
+    water.onAfterRender = () => { if (open) { gl.endQuery(gl.ANY_SAMPLES_PASSED_CONSERVATIVE); open = false; } };
+    this.answer = () => { if (!asked || !gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) return; asked = false; if (gl.getQueryParameter(q, gl.QUERY_RESULT)) this.seen = 20; };
+  }
+
+  /** The city from under the water, looking up: what a flat harbour would mirror. Small things that come in hundreds are left out. */
+  #mirror(scene, camera) {
+    const { water, twin, under, plane, clip, v } = this, y = water.position.y, e = camera.matrixWorld.elements; if (e[13] < y + 0.2) return false;
+    twin.projectionMatrix.copy(camera.projectionMatrix); twin.far = camera.far; twin.position.set(e[12], 2 * y - e[13], e[14]); twin.up.set(e[4], -e[5], e[6]); twin.lookAt(v.set(twin.position.x - e[8], twin.position.y + e[9], twin.position.z - e[10])); twin.updateMatrixWorld();
+    env.uMirrorAt.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(twin.projectionMatrix).multiply(twin.matrixWorldInverse);
+    plane.set(v.set(0, 1, 0), -y).applyMatrix4(twin.matrixWorldInverse); clip.set(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant); const p = twin.projectionMatrix.elements; // cut off all that is under water, by leaning the near side of the view
+    const q = new THREE.Vector4((Math.sign(clip.x) + p[8]) / p[0], (Math.sign(clip.y) + p[9]) / p[5], -1, (1 + p[10]) / p[14]); clip.multiplyScalar(2 / clip.dot(q)); p[2] = clip.x; p[6] = clip.y; p[10] = clip.z + 1; p[14] = clip.w; twin.projectionMatrixInverse.copy(twin.projectionMatrix).invert();
+    const off = []; for (const o of scene.children) if (o.visible && ((o.isInstancedMesh && !o.userData.mirrored) || o.isPoints || o === water)) { o.visible = false; off.push(o); }
+    const shadows = this.renderer.shadowMap, due = shadows.needsUpdate; shadows.needsUpdate = false; // or the hidden things would be missing from the shadows too
+    this.renderer.setRenderTarget(under); this.renderer.render(scene, twin); shadows.needsUpdate = due; for (const o of off) o.visible = true; env.uMirror.value = under.texture; return true;
+  }
+
   render(scene, camera) {
-    this.#fit(); const { renderer, u, m, full, rich, glow } = this, auto = renderer.shadowMap.autoUpdate;
+    this.#fit(); this.camera = camera; const now = performance.now(), dt = Math.min(0.1, Math.max(0.004, (now - this.at) / 1000)); this.at = now; this.answer?.(); this.seen--;
+    { const show = this.water && this.under && (this.seen > 0 || this.first) && (camera.updateMatrixWorld(), this.#mirror(scene, camera)), on = env.uMirrorOn; on.value = this.still ? +!!show : Math.min(1, Math.max(0, on.value + (show ? 1 : -1) * dt * 4)); if (!show) on.value = 0; } const { renderer, u, m, full, rich, glow } = this, auto = renderer.shadowMap.autoUpdate;
     renderer.setRenderTarget(full); renderer.render(scene, camera); this.info = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
     const clear = renderer.autoClear; renderer.autoClear = false; renderer.shadowMap.autoUpdate = false;
     const tan = Math.tan((camera.fov * Math.PI) / 360); u.uTan.value.set(tan * camera.aspect, tan); u.uClip.value.set(camera.near, camera.far); u.uFull.value.set(full.width, full.height); u.uScale.value = 0.5 / tan; u.uView.value.copy(camera.matrixWorldInverse); u.tDepth.value = full.depthTexture; u.tScene.value = full.texture; u.uExposure.value = renderer.toneMappingExposure; u.uRich.value = rich ? 1 : 0;
+    { // how things moved since the last picture. A jump across town isn't movement
+      const step = this.last.distanceTo(camera.position); u.uWas.value.multiplyMatrices(this.was, camera.matrixWorld); u.uBlur.value = this.first || (this.blur && rich > 1 && step < 8 && step / dt > 5) ? Math.min(1, (0.009 / dt) * THREE.MathUtils.smoothstep(step / dt, 5, 22)) : 0;
+      this.was.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); this.last.copy(camera.position); if (this.body) u.uBody.value.set(this.body.x, this.body.y + 0.9, this.body.z).applyMatrix4(camera.matrixWorldInverse); }
     if (rich) {
       const [a, b] = this.shade; this.#pass(m.shade, a, a); m.soften.uniforms.tShade.value = a.texture; this.#pass(m.soften, b, a); u.tShade.value = b.texture; u.uHalf.value.set(1 / b.width, 1 / b.height);
       const [c, d] = this.wet; if (u.uWet.value > 0.01 || this.first) { this.#pass(m.wet, c, c); m.soften.uniforms.tShade.value = c.texture; this.#pass(m.soften, d, c); } u.tWet.value = d.texture;
     }
     this.#pass(m.bright, glow[0], full, full.width / 1, full.height / 1); for (let i = 1; i < glow.length; i++) this.#pass(m.down, glow[i], glow[i - 1]); for (let i = glow.length - 1; i > 0; i--) this.#pass(m.up, glow[i - 1], glow[i]); u.tGlow.value = glow[0].texture;
-    const s = this.v.copy(env.uSun.value).transformDirection(camera.matrixWorldInverse), front = -s.z; u.uShaft.value = 0; if (front > 0.15 && env.uNight.value < 0.5) { u.uSunAt.value.set((s.x / front / u.uTan.value.x) * 0.5 + 0.5, (s.y / front / u.uTan.value.y) * 0.5 + 0.5); const off = Math.max(Math.abs(u.uSunAt.value.x - 0.5), Math.abs(u.uSunAt.value.y - 0.5)); u.uShaft.value = 0.14 * THREE.MathUtils.smoothstep(1.1 - off, 0, 0.6); }
-    if (u.uShaft.value > 0.001 || this.first) { this.#pass(m.shafts, this.shaft); u.tShaft.value = this.shaft.texture; }
+    const s = this.v.copy(env.uSun.value).transformDirection(camera.matrixWorldInverse), front = -s.z; u.uShaft.value = 0; if (front > 0.15 && env.uNight.value < 0.5) { u.uSunAt.value.set((s.x / front / u.uTan.value.x) * 0.5 + 0.5, (s.y / front / u.uTan.value.y) * 0.5 + 0.5); const off = Math.max(Math.abs(u.uSunAt.value.x - 0.5), Math.abs(u.uSunAt.value.y - 0.5)); u.uShaft.value = 0.075 * THREE.MathUtils.smoothstep(1.1 - off, 0, 0.6); }
+    const [ray, rays] = this.shaft, sun = this.sun?.shadow, beam = !!sun?.map && (rich > 1 || this.first); u.uBeam.value = beam ? 1 : 0; u.tShaft.value = rays.texture;
+    if (beam) { u.uShadow.value = sun.map.depthTexture; u.uShadowAt.value.copy(sun.matrix); u.uViewBack.value.copy(camera.matrixWorld); this.#pass(m.beams, ray, ray); m.soften.uniforms.tShade.value = ray.texture; this.#pass(m.soften, rays, ray); }
+    if (u.uShaft.value > 0.001 || this.first) { if (!beam) { renderer.setRenderTarget(rays); renderer.clear(); } this.#pass(m.shafts, rays); }
     this.#pass(m.finish, null); this.first = false; // the first picture runs every step, so none has to be got ready mid-game
     renderer.autoClear = clear; renderer.shadowMap.autoUpdate = auto;
   }
