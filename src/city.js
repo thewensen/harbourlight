@@ -78,7 +78,7 @@ function groundMaterial(kind, color) {
   const mat = new THREE.MeshLambertMaterial({ color });
   return lit(mat, 'ground-' + kind, (s) => {
     s.fragmentShader = s.fragmentShader.replace('void main() {', `${GRAIN}\nfloat gloss = 0.;\nvoid main() {`)
-      .replace('#include <color_fragment>', `{ vec2 p = vRay.xz + cameraPosition.xz; vec3 col = diffuseColor.rgb; ${GROUND[kind]} diffuseColor.rgb = col; bump = mix(bump, vec3(0., 0., 1.), smoothstep(15., 90., length(vRay))); }`)
+      .replace('#include <color_fragment>', `{ vec2 p = vRay.xz + cameraPosition.xz; vec3 col = diffuseColor.rgb; ${GROUND[kind]} ${kind === 'grass' ? '' : 'rough = clamp(1.02 - gloss * .8 - .22 * (dot(texel(p * .7, 0.), vec3(.33)) / .085 - 1.), .3, .96);'} diffuseColor.rgb = col; bump = mix(bump, vec3(0., 0., 1.), smoothstep(15., 90., length(vRay))); }`)
       .replace('#include <normal_fragment_maps>', BUMP('vec3(1., 0., 0.)'))
       .replace('#include <emissivemap_fragment>', `{ vec3 v = normalize(vRay), n = normalize(vec3(bump.x * .5, 1., -bump.y * .5)), r = reflect(v, n);
         float f = pow(1. - max(dot(-v, n), 0.), 5.) * gloss, vis = skyVisible(vRay + cameraPosition, vec3(0.));
@@ -88,7 +88,7 @@ function groundMaterial(kind, color) {
 
 function waterMaterial() {
   return lit(new THREE.MeshBasicMaterial({ color: 0x0b3040 }), 'water', (s) => {
-    s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', /* glsl */ `{
+    s.fragmentShader = s.fragmentShader.replace('void main() {', 'uniform sampler2D uMirror; uniform mat4 uMirrorAt; uniform float uMirrorOn;\nvoid main() {').replace('#include <color_fragment>', /* glsl */ `{
       vec2 p = vRay.xz + cameraPosition.xz; float dist = length(vRay), t = uTime * .8;
       vec3 v = vRay / dist;
       float calm = 1. / (1. + dist * .0035), e = .35;
@@ -96,9 +96,11 @@ function waterMaterial() {
       float h = WAVE(p);
       vec3 n = normalize(vec3((h - WAVE(p + vec2(e, 0))) * calm, e * 1.5, (h - WAVE(p + vec2(0, e))) * calm));
       vec3 r = reflect(v, n); r.y = abs(r.y);
-      float f = .04 + .96 * pow(1. - max(dot(-v, n), 0.), 4.);
+      float f = .04 + .96 * pow(1. - max(dot(-v, n), 0.), 4.); vec3 sky = skyView(r);
+      if (uMirrorOn > .01) { vec4 at = uMirrorAt * vec4(vRay + cameraPosition, 1.); vec2 uv = at.xy / at.w, o = vec2(n.x * viewMatrix[0].x + n.z * viewMatrix[2].x, n.x * viewMatrix[0].z + n.z * viewMatrix[2].z) * vec2(.07, .16) * smoothstep(0., 40., dist); // the real city, bent by the waves
+        vec3 seen = texture2D(uMirror, uv + o).rgb * .5 + texture2D(uMirror, uv + o * 1.7).rgb * .3 + texture2D(uMirror, uv + o * .4).rgb * .2; sky = mix(sky, seen, uMirrorOn); }
       vec3 deep = mix(vec3(.012, .1, .12), vec3(.004, .014, .03), uNight);
-      diffuseColor.rgb = mix(deep, skyView(r), min(f, .85)) + uSunColor * pow(max(dot(r, uSun), 0.), 260.) * 2.5 * (1. - uNight * .8);
+      diffuseColor.rgb = mix(deep, sky, min(f, .85)) + uSunColor * pow(max(dot(r, uSun), 0.), 260.) * 2.5 * (1. - uNight * .8);
     }`);
   });
 }
@@ -171,7 +173,7 @@ function addGround(data, world, scene) {
   }), scene, { order: -1 });
 
   const water = new THREE.Mesh(new THREE.PlaneGeometry(14000, 14000).rotateX(-Math.PI / 2), waterMaterial());
-  water.position.y = -1.6; water.renderOrder = 12;
+  water.position.y = -1.6; water.renderOrder = 25; water.name = 'water'; // after the ground, so lens.js can ask whether any of it shows
   scene.add(water);
 }
 

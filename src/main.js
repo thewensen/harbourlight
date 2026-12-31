@@ -25,6 +25,7 @@ import { CityMap, PLACES } from './map.js';
 import { Jobs } from './jobs.js';
 import { slimAll, upload } from './lean.js';
 import { Lens, canLens } from './lens.js';
+import { Particles } from './particles.js';
 import { startPacking } from './pack.js';
 import { Story } from './story.js';
 import { Missions } from './missions.js';
@@ -69,13 +70,14 @@ await shrink(); stage('Waking the city', 0.58); await breathe();
 const traffic = new Traffic(data, world, scene), people = new People(await (await fetch(stamped('./assets/people.json'))).json(), await peoplePicture(), data, world, scene);
 for (const o of scene.children) if (o.isMesh && !o.children.length) { o.updateMatrix(); o.matrixAutoUpdate = false; } // the city never moves, and traffic and people place their own copies
 const hero = new Hero(world, scene, await loadHero(renderer, reflect));
-sky.set('golden', renderer);
-
+sky.set('golden', renderer); traffic.ferryMesh.userData.mirrored = true;
 
 const TIMES = ['golden', 'day', 'night'];
 const input = new Input($('view'), { stick: $('stick'), knob: $('knob'), jump: $('jump'), swing: $('swing'), trick: $('trick') });
 const follow = new Follow(camera, world), quality = new Quality(renderer, lens), map = new CityMap(data, $('minimap'), $('map'), travel);
-const sound = new Sound(world, data); const style = new Style(hero, { chime: (...notes) => sound.chime(...notes) }); hero.on = (what, k, name) => { sound.hero(what, k, hero.pos); style.heard(what, k, name); drones.heard(what); jobs.missions?.heard(what, k); };
+if (lens) { lens.watch(scene.getObjectByName('water')); lens.sun = sky.sun; lens.body = hero.pos; }
+const specks = new Particles(scene, quality.phone ? 260 : 420);
+const sound = new Sound(world, data); const style = new Style(hero, { chime: (...notes) => sound.chime(...notes) }); hero.on = (what, k, name) => { specks.heard(what, k, hero.pos, hero.vel); sound.hero(what, k, hero.pos); style.heard(what, k, name); drones.heard(what); jobs.missions?.heard(what, k); };
 if (quality.phone) sky.small();
 const jobs = new Jobs(world, scene, hero, {
   go: (x, z, heading) => { put(x, z, 0, heading); if (matchMedia('(pointer: fine)').matches) input.capture(); },
@@ -125,7 +127,7 @@ function mute() { sound.mute(); showSound(); }
 
 /** Forget everything but the sound settings, and begin again as a new player. */
 function startOver() {
-  try { for (const k of Object.keys(localStorage)) if (k.startsWith('harbourlight.') && k !== 'harbourlight.sound') localStorage.removeItem(k); } catch { /* storage is off */ }
+  try { for (const k of Object.keys(localStorage)) if (k.startsWith('harbourlight.') && k !== 'harbourlight.sound' && k !== 'harbourlight.blur') localStorage.removeItem(k); } catch { /* storage is off */ }
   surprises.stop(); drones.stop(); for (const part of [jobs, story, style, surprises, drones, rewards]) part.forget();
   $('wipe').close(); page(null); if (playing) opening.start(); else play();
 }
@@ -134,7 +136,7 @@ const begun = () => opening.seen || style.total > 0 || rewards.data.rivets.lengt
 function askStartOver() {
   const some = (n, one, many = `${one}s`) => n > 0 && `${n.toLocaleString('en-AU')} ${n === 1 ? one : many}`, d = rewards.data;
   const list = [some(story.ever.size, 'story chapter'), some(rewards.purse, 'point'), some(Object.values(d.up).reduce((a, b) => a + b, 0), 'upgrade'), some(d.own.length - 1, 'outfit you bought', 'outfits you bought'), some(d.rivets.length, 'rivet'), some(Object.keys(jobs.best).length, 'best time')].filter(Boolean);
-  $('loss').textContent = `${list.length ? `You’ll lose ${new Intl.ListFormat('en-AU').format(list)}` : 'You’ll lose any progress so far'}. Your sound settings stay.`; $('wipe').showModal(); $('wipe').querySelector('.shut').focus({ focusVisible: false });
+  $('loss').textContent = `${list.length ? `You’ll lose ${new Intl.ListFormat('en-AU').format(list)}` : 'You’ll lose any progress so far'}. Your settings stay.`; $('wipe').showModal(); $('wipe').querySelector('.shut').focus({ focusVisible: false });
 }
 
 /** Advance the game by dt seconds; drawing is separate so tests can run it without a screen. */
@@ -153,10 +155,10 @@ function step(dt) {
   const view = { x: s, z: c };
   traffic.update(dt, hero.pos, view); hero.ride(traffic.riding); people.update(dt, hero.pos, view); hero.sync();
   follow.update(dt, hero, i.look); sky.adjust(dt, world, hero.pos, renderer);
-  env.uTime.value += dt; jobs.update(dt); surprises.update(dt); drones.update(dt); rewards.update(dt); letter.update(dt); style.update(dt); story.update(dt); sound.update(dt, hero, { night: sky.name === 'night', job: jobs.stage === 'run' });
+  env.uTime.value += dt; specks.update(dt, renderer.domElement.height, camera.fov); jobs.update(dt); surprises.update(dt); drones.update(dt); rewards.update(dt); letter.update(dt); style.update(dt); story.update(dt); sound.update(dt, hero, { night: sky.name === 'night', job: jobs.stage === 'run' });
 }
 
-const paint = () => { if (!lens) return renderer.render(scene, camera); lens.u.uWet.value = sky.wet; lens.render(scene, camera); };
+const paint = () => { if (!lens) return renderer.render(scene, camera); const { u } = lens, { low, high, colour, lift } = sky.grade; u.uWet.value = sky.wet; u.uLow.value.set(...low); u.uHigh.value.set(...high); u.uColour.value = colour; u.uLift.value = lift; lens.render(scene, camera); };
 
 function draw() {
   hero.drawGear(camera); traffic.draw(camera.position); people.draw(camera.position, quality.detail);
@@ -193,6 +195,9 @@ $('minimap').addEventListener('click', () => { if (!opening.on) openTab('map'); 
 $('menu').addEventListener('click', () => openTab('jobs')); $('close').addEventListener('click', () => page(null));
 for (const b of $('tabs').querySelectorAll('[data-tab]')) b.addEventListener('click', () => openTab(b.dataset.tab));
 $('times').addEventListener('click', (e) => { if (e.target.dataset.time) setTime(e.target.dataset.time); }); $('mute').addEventListener('click', mute);
+const showBlur = (on) => { if (lens) lens.blur = on; $('blur').setAttribute('aria-pressed', on); $('blur').hidden = !lens; };
+{ let on = !matchMedia('(prefers-reduced-motion: reduce)').matches; try { on = { on: true, off: false }[localStorage.getItem('harbourlight.blur')] ?? on; } catch { /* storage is off */ } showBlur(on); }
+$('blur').addEventListener('click', () => { showBlur(!lens.blur); try { localStorage.setItem('harbourlight.blur', lens.blur ? 'on' : 'off'); } catch { /* storage is off */ } });
 $('unstick').addEventListener('click', () => { put(hero.safe.x, hero.safe.z); page(null); });
 $('restart').addEventListener('click', askStartOver); $('fresh').addEventListener('click', askStartOver); $('wiped').addEventListener('click', startOver);
 for (const n of ['music', 'effects']) $(n).addEventListener('input', () => { if (sound.muted) sound.mute(false); sound.volume(n, $(n).value / 100); showSound(); if (n === 'effects') sound.hero('land', 0.5, hero.pos); });
@@ -220,9 +225,10 @@ window.shot = (o) => {
   if (o.hero) { traffic.fresh = people.fresh = true; const a = { x: Math.sin(hero.heading), z: Math.cos(hero.heading) }; for (let i = 0; i < 60 * (o.wait ?? 2); i++) { traffic.update(1 / 60, hero.pos, a); people.update(1 / 60, hero.pos, a); } }
   traffic.draw(camera.position); people.draw(camera.position);
   const f = camera.getWorldDirection(new THREE.Vector3()); sky.follow(o.hero ? hero.pos : camera.position, f);
+  specks.update(0, h, camera.fov); if (lens) { lens.still = true; lens.seen = o.water ? 2 : 0; }
   env.uTime.value = 10; city.cull(camera.position, env.uNight.value > 0.5);
   paint();
   const { calls, triangles } = lens?.info ?? renderer.info.render;
   return { calls, tris: triangles, hero: hero.pos.toArray(), url: renderer.domElement.toDataURL('image/jpeg', 0.92) };
 };
-window.game = { scene, traffic, people, world, hero, input, follow, step, draw, put, map, quality, data, PLACES, jobs, story, travel, sky, sound, style, surprises, rewards, wardrobe, title, begin, drones, opening, letter, lens }; window.ready = true;
+window.game = { scene, traffic, people, world, hero, input, follow, step, draw, put, map, quality, data, PLACES, jobs, story, travel, sky, sound, style, surprises, rewards, wardrobe, title, begin, drones, opening, letter, lens, specks }; window.ready = true;

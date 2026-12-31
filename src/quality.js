@@ -1,6 +1,6 @@
 // Keeps the picture as sharp as the screen allows. A device that can't hold a steady 60 frames a second gets an even 30 instead,
 // and only if it can't hold 30 either does the picture get softer. Between 30 and 60 some frames show twice as long as others, which looks like stuttering.
-// Soft shade and wet streets (lens.js) are one more level above the sharpest, so they go first when 30 can't be held.
+// The two steps of effects in lens.js are levels above the sharpest, so they go first when 30 can't be held.
 // Every softening is checked: one that runs no better is undone, as the time is going somewhere else. Now and then 60 is tried again.
 const LEVELS = [{ scale: 0.55, detail: 0.45 }, { scale: 0.7, detail: 0.45 }, { scale: 0.85, detail: 0.5 }, { scale: 1, detail: 0.5 }, { scale: 1.15, detail: 0.6 }, { scale: 1.3, detail: 0.8 }, { scale: 1.6, detail: 1 }, { scale: 2, detail: 1 }];
 const WINDOW = 1, SLOW = 0.12, UNEVEN = 0.045; // the last two are shares of frames that miss a screen refresh
@@ -14,10 +14,10 @@ export class Quality {
 
   get scale() { return LEVELS[Math.min(this.level, this.#sharp())].scale; }
   get detail() { return LEVELS[Math.min(this.level, this.#sharp())].detail; }
-  get rich() { return !!this.lens && this.level > this.#sharp(); }
+  get rich() { return this.lens ? Math.max(0, this.level - this.#sharp()) : 0; }
 
   /** The sharpest level this screen can show, and the best one: that with every effect on. */
-  top() { return this.#sharp() + (this.lens ? 1 : 0); }
+  top() { return this.#sharp() + (this.lens ? 2 : 0); }
   #sharp() { let i = 0; while (i < LEVELS.length - 1 && LEVELS[i + 1].scale <= Math.max(1, devicePixelRatio)) i++; return i; }
 
   apply(camera) {
