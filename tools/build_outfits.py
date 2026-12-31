@@ -93,7 +93,7 @@ class Kit:
         for _ in range(2):
             self.levels.append(self.split(*self.levels[-1]))
 
-        d = (Path(__file__).parent.parent / "assets/hero/hero.glb").read_bytes()  # shoes and jeans are the hero's own
+        d = (Path(__file__).parent.parent / "tools/source/hero.glb").read_bytes()  # the shoes are the hero's own
         n = struct.unpack("<I", d[12:16])[0]
         doc, data = json.loads(d[20:20 + n]), d[28 + n:]
 

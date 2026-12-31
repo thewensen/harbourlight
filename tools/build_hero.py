@@ -1,7 +1,7 @@
-"""Build assets/hero/hero.glb: an everyday guy in a plain hoodie and jeans.
+"""Build tools/source/hero.glb: the first Eddie, whose shoes, eyes, brows and skin picture build_figure.py still uses. Its body code is shared with the other tools.
 The body, jeans, shoes and hair are MakeHuman's CC0 assets; the hoodie is modelled here.
 
-Usage: python tools/build_hero.py <makehuman_repo>/makehuman/data <makehuman_assets>/data assets/hero/hero.glb
+Usage: python tools/build_hero.py <makehuman_repo>/makehuman/data <makehuman_assets>/data tools/source/hero.glb
 Needs: numpy pillow
 """
 import io

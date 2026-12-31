@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { clone } from '../vendor/SkeletonUtils.js';
-import { lit } from './sky.js';
+import { dress, NearShade } from './figure.js';
 import { Grapple } from './grapple.js';
 import { Pose } from './pose.js';
 import { findVault, findLedge, follow } from './moves.js';
@@ -24,11 +24,8 @@ export async function loadHero(renderer, reflect) {
     if (!o.isMesh) return;
     o.castShadow = o.receiveShadow = true; o.frustumCulled = false;
     const m = o.material;
-    if (m.name === 'jeans') m.normalMap.userData.small = true; if (m.name === 'hair') m.map.userData.small = true; if (m.alphaTest) m.alphaToCoverage = true; m.envMap = envMap; m.envMapIntensity = { skin: 0.45, hair: 0.8, eyes: 1.2 }[m.name] ?? 0.4;
-    lit(m, 'hero-' + m.name, m.name !== 'skin' ? null : ((s) => { // light bleeding softly through skin
-      s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n{ float rim = pow(1. - abs(dot(normalize(vViewPosition), normalize(vNormal))), 3.); totalEmissiveRadiance += diffuseColor.rgb * vec3(.36, .17, .12) * (.06 + rim * .22) * (1. - uNight * .8); }')
-        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n{ float nl = dot(normal, directLight.direction), past = pow(max(dot(-geometryViewDir, directLight.direction), 0.), 3.); vec3 w = vec3(.5, .2, .1), soft = max((nl + w) / ((1. + w) * (1. + w)), 0.) - max(nl, 0.); reflectedLight.directDiffuse += diffuseColor.rgb * directLight.color * RECIPROCAL_PI * (max(soft, 0.) * vec3(1.4, .8, .7) + vec3(.9, .22, .1) * past * (1. - abs(nl)) * .7); }'); // red travels furthest under skin, so the edge of the light is red and thin parts glow
-    }));
+    if (m.normalMap) m.normalMap.userData.small = m.name === 'hoodie' ? 2 : 1; if (m.name === 'hoodie' || m.name === 'brows') m.map.userData.small = 1; if (m.alphaTest) m.alphaToCoverage = true; m.envMap = envMap; m.envMapIntensity = { skin: 0.45, hair: 0.5, eyes: 1.2 }[m.name] ?? 0.4;
+    dress(m, m.name);
   });
   return gltf.scene;
 }
@@ -235,10 +232,13 @@ export class Hero {
     this.contact.position.set(this.pos.x, Math.max(this.world.floorAt(this.pos.x, this.pos.z, this.pos.y), -9) + 0.015, this.pos.z); this.contact.material.uniforms.uFade.value = Math.max(0, 1 - (this.pos.y - this.contact.position.y) / 2.5);
   }
 
+  /** Shadows of his own, finer than the city's. Only for the figure the player follows. */
+  fine(renderer, size) { this.shade = new NearShade(renderer, this.root, size); }
+
   /** Put the cuffs on the wrists, and draw the strands. Call just before drawing. */
   drawGear(camera) {
     this.root.updateMatrixWorld(true);
     ['L', 'R'].forEach((s, i) => { const w = this.wrists[i], fore = this.bones['forearm' + s]; this.bones['hand' + s].getWorldPosition(w.at); fore.getWorldPosition(w.along); w.along.subVectors(w.at, w.along).normalize(); w.out.copy(this.pose.elbow[i]).multiplyScalar(i ? 1 : -1).applyQuaternion(fore.getWorldQuaternion(TURN)); });
-    this.gear.draw(this.wrists, this.root.visible, camera, this.vel);
+    this.gear.draw(this.wrists, this.root.visible, camera, this.vel); this.shade?.draw(this.bones.hips, this.gear.cuffs.filter((c) => c.visible));
   }
 }

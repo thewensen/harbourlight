@@ -2,7 +2,7 @@
 // Run it after tools/build_outfits.py. It dresses the real figure in a plain studio, without the city.
 const { chromium } = require('playwright'), { execFileSync } = require('child_process'), fs = require('fs'), http = require('http'), os = require('os'), path = require('path');
 const root = path.join(__dirname, '..'), W = 216, H = 288, STUDIO = `<!doctype html><canvas></canvas>
-<script type="importmap">{"imports":{"three":"/vendor/three.module.js","/src/sky.js":"data:text/javascript,export const lit = (m) => m"}}</script>
+<script type="importmap">{"imports":{"three":"/vendor/three.module.js","/src/sky.js":"data:text/javascript,export const lit = (m) => m, env = new Proxy({}, { get: (e, k) => e[k] ??= { value: 0 } })"}}</script>
 <script type="module">
 import * as THREE from 'three'; import { GLTFLoader } from '/vendor/GLTFLoader.js'; import { Pose } from '/src/pose.js'; import { Wardrobe, OUTFITS } from '/src/outfits.js';
 const renderer = new THREE.WebGLRenderer({ canvas: document.querySelector('canvas'), antialias: true, alpha: true, preserveDrawingBuffer: true }), scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(24, ${W / H}, 0.1, 20), V = (...v) => new THREE.Vector3(...v);

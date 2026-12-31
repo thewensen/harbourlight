@@ -485,7 +485,7 @@ def black_tie(kit, path):
     jacket = o.sew(kit.shell(top(0.045, 0.86, 0.005, vee), lambda f: np.where(f["arm"] > 0.5, 0.014 + 0.004 * ramp(0.3, 0.05, f["cuff"]), 0.017 + 0.012 * ramp(1.02, 0.88, f["y"]) + 0.006 * bump(f["y"], 1.42, 0.05)), creases(0.75, 0.3, 0.86, 0.045), 12))
     jacket.settle(ramp(1.02, 0.95, jacket.p[:, 1]) * (jacket.p[:, 2] < 0.03) * hangs(jacket), 24)
     lapels(o, jacket, SATIN)
-    collar(o, SATIN, 0.75, 0.03, 0.05, 0.022, 0.0, "satin")
+    collar(o, SATIN, 1.4, 0.03, 0.05, 0.022, 0.0, "satin")
     collar(o, WHITE, 0.2, 0.04, 0.038, 0.012, 0.018, "linen", back=0.1)
     # bow tie
     neck = np.array([0, 1.462, 0.121])
@@ -502,7 +502,7 @@ def black_tie(kit, path):
             q = band("arm", "L" if s > 0 else "R", 0.445 - i * 0.017)
             o.parts.button("satin", jacket, q[2], 0.0055, "#101014", 0.004)
     # a white handkerchief
-    P, N, W = jacket.near([0.095, 1.295, 0.13])
+    P, N, W = jacket.near([0.128, 1.295, 0.12])
     for dx, up in ((-0.012, 0.018), (0.0, 0.026), (0.012, 0.017)):
         b = P[0] + N[0] * 0.003 + np.array([dx, 0, 0])
         o.parts.loft("linen", [[b + [-0.009, -0.004, 0], b + [0, -0.004, 0.002], b + [0.009, -0.004, 0]], [b + [-0.004, up * 0.6, 0], b + [0, up * 0.6, 0.002], b + [0.004, up * 0.6, 0]], [b + [-0.0004, up, 0], b + [0, up, 0], b + [0.0004, up, 0]]], W[0], WHITE, face=np.tile(N[0], (9, 1)))
@@ -750,7 +750,7 @@ def rivet_coat(kit, path):
     o.parts.add("satin", low.p - n * 0.009, low.w, linear(PURPLE), low.tri[:, ::-1])
     lapels(o, coat, "#1a2438", "wool", 0.085, 1.235, 1.47, lambda y: 0.075 * ramp(1.24, 1.42, y))
     prof = [(0.09, -0.035), (0.092, 0.0), (0.096, 0.035), (0.102, 0.068), (0.107, 0.074), (0.111, 0.066), (0.108, 0.03), (0.106, 0.0), (0.108, -0.03)]  # turned up
-    o.parts.loft("wool", neck_row(prof, 0.6, shape=lambda k, a, r, h: (r + 0.02 * bump(np.minimum(a, 2 * np.pi - a), 0.6, 0.35) * (h > 0.02), h)), {"neck": 0.35, "chest": 0.65}, WOOL)
+    o.parts.loft("wool", neck_row(prof, 0.82, shape=lambda k, a, r, h: (r + 0.02 * bump(np.minimum(a, 2 * np.pi - a), 0.82, 0.35) * (h > 0.02), h)), {"neck": 0.35, "chest": 0.65}, WOOL)
     # scarf, wound once with an end hanging
     wrap = [(0.076, -0.03), (0.09, -0.028), (0.099, -0.01), (0.1, 0.012), (0.093, 0.034), (0.08, 0.042), (0.07, 0.034)]
     o.parts.loft("scarf", neck_row(wrap, 0, 72, 0.045, lambda k, a, r, h: (r + 0.0035 * np.sin(k * 2.2 + a * 3) - 0.004 * np.cos(a) * (k < 5) - 0.014 * np.maximum(0, -np.cos(a)) * (r > 0.085), h + 0.004 * np.sin(a * 4 + k))), {"neck": 0.5, "chest": 0.5}, PURPLE, closed=True)
@@ -792,3 +792,101 @@ def rivet_coat(kit, path):
 
 
 OUTFITS |= {"rigger": rigger, "jumper": jumper, "rivets": rivet_coat}
+
+
+def grey(kit, path):
+    """What Eddie always wears: a heavy grey hoodie and dark jeans. build_figure.py makes them part of the hero himself."""
+    o = Outfit(kit, [])
+    jeans = o.sew(kit.shell(legs(0.072, 1.0), lambda f: 0.007 + 0.016 * ramp(0.8, 0.25, f["y"]), None, 6))
+    top_ = o.sew(kit.shell(top(0.012, 0.9, 0.0), lambda f: np.where(f["arm"] > 0.5, 0.006 + 0.014 * ramp(0.03, 0.09, f["cuff"]), 0.01 + 0.02 * ramp(0.9, 1.0, f["y"]) * ramp(1.45, 1.15, f["y"]) + 0.004), None, 7))
+    # the hood, lying on the back
+    n, neck = 80, np.array([0, 1.528, 0.022])
+    rows = []
+    for i in range(n):
+        a = 2 * np.pi * i / n
+        back = (1 - np.cos(a)) / 2
+        b2, front = back ** 1.7, (1 - back) ** 1.6
+        prof = np.array([(0.070, -0.045), (0.071, -0.01), (0.076, 0.022 + 0.026 * back), (0.088 + 0.01 * b2, 0.036 + 0.036 * back), (0.1 + 0.032 * b2, 0.028 + 0.03 * back), (0.108 + 0.058 * b2, 0.004 + 0.004 * back), (0.11 + 0.072 * b2, -0.03 - 0.05 * b2), (0.105 + 0.064 * b2, -0.052 - 0.11 * b2), (0.092 + 0.04 * b2, -0.062 - 0.15 * b2), (0.08, -0.06 - 0.15 * b2)])
+        prof[:, 0] = 0.07 + (prof[:, 0] - 0.07) * (1 - 0.35 * front)
+        t = np.linspace(0, len(prof) - 1, 30)
+        r, h = (np.interp(t, range(len(prof)), prof[:, k]) for k in (0, 1))
+        for _ in range(2):
+            r[1:-1], h[1:-1] = (r[:-2] + 2 * r[1:-1] + r[2:]) / 4, (h[:-2] + 2 * h[1:-1] + h[2:]) / 4
+        crease = 0.007 * back * np.sin(t * 1.5 + np.sin(a * 2) * 1.4) * bump(t, 6, 2.6) + 0.004 * np.sin(a * 7 + t * 0.5) * back * bump(t, 5, 3)
+        point = 0.03 * front ** 2 * bump(np.sin(a), 0, 0.35)
+        r = r + crease
+        rows.append(np.stack([np.sin(a) * r * 1.1, neck[1] + h - 0.06 * front - point * ramp(1, 5, t), neck[2] + np.cos(a) * r * np.where(np.cos(a) < 0, 0.92, 1)], 1))
+    rows = np.array(rows).transpose(1, 0, 2)
+    shade = np.repeat((1 - 0.35 * bump(np.linspace(0, 9, 30), 0, 1.6) - 0.12 * bump(np.linspace(0, 9, 30), 2.6, 0.25))[:, None, None], n, 1) * np.ones(3)
+    o.parts.loft("hood", rows, {"neck": 0.22, "chest": 0.78}, shade, closed=True)
+    # pocket, with its own thickness
+    u, v = np.meshgrid(np.linspace(-1, 1, 41), np.linspace(0, 1, 25))
+    half = 0.155 - 0.062 * ramp(0.3, 1.0, v)
+    flat = np.stack([u * half, 0.955 + 0.2 * v, np.full(u.shape, 0.16)], -1)
+    P, N, W = top_.near(flat.reshape(-1, 3), 0.02)
+    edge = np.minimum(np.minimum(1 - np.abs(u), 1.0) * half, np.minimum(v, 1 - v) * 0.2).ravel()
+    lift = 0.0015 + 0.0075 * ramp(0, 0.012, edge) + 0.004 * np.sin(u.ravel() * 5 + v.ravel() * 7) * ramp(0, 0.05, edge)
+    c = (1 - 0.28 * bump(edge, 0.009, 0.0022) - 0.2 * bump(edge, 0, 0.003))[:, None] * np.ones(3)
+    o.parts.loft("hood", (P + N * lift[:, None]).reshape(*u.shape, 3), W, c, face=N)
+    for k, l in ((1, 0.2), (-1, 0.17)):  # drawstrings
+        path_ = [[k * 0.03, 1.452, 0.12], [k * 0.036, 1.43, 0.15], [k * 0.041, 1.38, 0.155], [k * (0.043 + 0.004 * k), 1.452 - l * 0.7, 0.16], [k * 0.042, 1.452 - l, 0.16]]
+        from build_outfits import curve
+        q = curve(np.array(path_), 0.01)
+        p, m, w = top_.near(q[3:], 0.012)
+        q[3:] = p + m * 0.005
+        o.parts.tube("cord", q, np.where(np.arange(len(q)) > len(q) - 3, 0.0042, 0.0028), {"chest": 1}, "#cfcac0")
+        o.parts.ball("cord", q[0] + [0, 0, 0.003], [0.007, 0.007, 0.003], {"chest": 1}, "#6d6f72")
+
+    def runners(p, n, c):
+        c[(p[:, 1] > 0.088) & (p[:, 2] < 0.035)] = linear("#23262b")
+        c[(np.abs(n[:, 0]) > 0.45) & (np.abs(p[:, 2] - 0.05 - 0.5 * (p[:, 1] - 0.06)) < 0.011) & (p[:, 1] > 0.045)] = linear("#c9c4b6")
+        c[(p[:, 2] < -0.045) & (p[:, 1] > 0.06)] = linear("#b5622c")
+        return c
+    shoes(o, "#43474e", "#d9d4c6", 0.034, "shoes", runners, 0.004)
+    laces(o, "#e6e1d3", 5, puff=0.0095)
+
+    def denim(c):
+        c.fill("#232c3d")
+        c.twill(0.0026, 0.00018, 0.1)
+        c.grain(0.05, 0.05)
+        c.grain(0.006, 0.07)
+        front = bump(((c.turn + 0.5) % 1) - 0.5, 0, 0.13) * (c.isl >= LEG_L)
+        worn = front * (0.55 * bump(c.f["leg_k"], -0.2, 0.17) + 0.6 * bump(c.f["leg_k"], 0.01, 0.07)) + 0.4 * (c.isl == TORSO) * bump(c.z, 0.13, 0.05)
+        c.fill("#5b6d88", np.clip(worn * (0.75 + 0.35 * noise(c.P, 0.03)), 0, 0.75))
+        c.fill("#4c5c76", 0.35 * np.clip(noise(c.P * [1, 0.25, 1] + 4, 0.012) - 0.3, 0, 1) * front)
+        sew = dict(width=0.004, dark=0.55, deep=0.0014)
+        gold = lambda d: c.fill("#8a6a3c", 0.75 * strip(np.abs(d) - 0.0045, 0.0007, 0.0006) * (np.sin(c.down * 1500) > -0.4))
+        leg, t = c.isl >= LEG_L, c.isl == TORSO
+        for d in (np.where(leg, outside(c), 1), np.where(leg, np.abs(((c.turn - np.where(c.x > 0, 0.25, 0.75) + 0.5) % 1) - 0.5) * 0.5, 1), np.where(t & (c.z > 0), np.where(c.y > 0.86, c.x - 0.004, 1), 1)):
+            c.line(d, **sew)
+            gold(d)
+        for d in (np.where(leg, c.y - 0.098, 1), np.where(t, c.y - 0.965, 1)):
+            c.line(d, **sew)
+            gold(d)
+        for k in (1, -1):  # front and back pockets
+            d = np.where((c.z > 0) & (c.y < 0.965) & (c.x * k > 0.06) & (c.y > 0.85), np.hypot(c.x * k - 0.17, c.y - 0.965) - 0.085, 1)
+            c.line(d, **sew)
+            gold(d)
+            q = np.maximum(np.abs(c.x * k - 0.085) - 0.058, np.maximum(c.y - 0.915, 0.8 + 0.25 * np.abs(c.x * k - 0.085) - c.y))
+            d = np.where(c.z < -0.02, q, 1)
+            c.line(d, **sew)
+            gold(d)
+
+    def fleece(c):
+        c.fill("#7b7d83")
+        c.color *= (1 + 0.05 * noise(c.P * [1, 0.35, 1], 0.0022) + 0.04 * noise(c.P + 7, 0.0035) + 0.03 * noise(c.P, 0.06))[..., None]
+        t = c.isl == TORSO
+        rib = np.where(t, 0.958 - c.y, 0.068 - c.f["cuff"])
+        ribs = np.sin(c.turn * 2 * np.pi * np.where(t, 190, 46))
+        on = np.clip(rib / 0.002, 0, 1)
+        c.h += 0.0011 * ribs * on
+        c.color *= (1 - on * (0.1 - 0.12 * ribs))[..., None]
+        c.line(rib, 0.006, 0.6, 0.002)
+        arm = np.where(t, 1, c.f["arm_s"] - 0.045)  # where the sleeves are set in
+        c.line(arm, 0.004, 0.62, 0.0018, 0.004)
+        c.line(np.where(~t, np.abs(((c.turn + 0.0) % 1) - 0.5) * 0.36, 1), 0.003, 0.75)
+        c.line(np.where(t, side_line(c), 1), 0.003, 0.75, 0.001)
+    o.save(path, [(denim, {"rough": 0.88}), (fleece, {"rough": 0.95})], hood={"rough": 0.95}, cord={"rough": 0.9}, shoes={"rough": 0.75}, linen={"rough": 0.9})
+
+
+OUTFITS |= {"grey": grey}
