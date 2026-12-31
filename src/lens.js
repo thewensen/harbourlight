@@ -46,7 +46,7 @@ void main() {
   gl_FragColor = vec4(0.); vec3 p = place(vUv); if (-p.z > 140.) return;
   vec3 up = (uView * vec4(0., 1., 0., 0.)).xyz, n = facing(vUv, p); if (dot(n, up) < .9) return;
   vec3 w = (inverse(uView) * vec4(p, 1.)).xyz; float over = w.y - groundAt(w.xz); if (over > .7 || over < -.9 || w.y < -1.) return; // streets only, not roofs or the harbour
-  vec3 c = texture2D(tScene, vUv).rgb; if (c.g > c.r * 1.12 && c.g > c.b * 1.12) return; // nor lawns
+  vec3 c = texture2D(tScene, vUv).rgb; float lawn = smoothstep(1.5, 1.9, c.g * c.g / (c.r * c.b + 1e-7)); if (lawn > .99) return; // nor grass: warm or cold light hardly moves this measure of green: 1.1 at most for paving, over 2.4 for a lawn
   float pool = smoothstep(mix(.72, .5, uWet), mix(.8, .64, uWet), noise(w.xz * .16) * .62 + noise(w.xz * .55 + 7.) * .28 + noise(w.xz * 1.9) * .1), damp = mix(.3 * uWet, .4 + .6 * uWet, pool);
   vec2 grain = (vec2(noise(w.xz * 7.), noise(w.xz * 7. + 31.)) - .5) * mix(.07, .008, pool) / (1. - p.z * .12); // finer than a dot further off, so it fades
   vec3 ray = normalize(p), m = normalize(up + (uView * vec4(grain.x, 0., grain.y, 0.)).xyz), r = reflect(ray, m);
@@ -58,7 +58,7 @@ void main() {
   vec2 edge = smoothstep(vec2(.5), vec2(.38), abs(at - .5)); hit *= edge.x * edge.y;
   vec3 dir = (inverse(uView) * vec4(r, 0.)).xyz; dir.y = abs(dir.y) + .02; float open = skyVisible(w, vec3(0.));
   vec3 seen = mix(skyView(normalize(dir)) * mix(.12, .8, open), min((texture2D(tScene, at).rgb * 2. + texture2D(tScene, at + vec2(uPx.x, uPx.y * 1.5)).rgb + texture2D(tScene, at - vec2(uPx.x, uPx.y * 1.5)).rgb) * .25, vec3(6.)), hit);
-  gl_FragColor = vec4(seen, damp * clamp(f * 1.5 + .05, 0., .85) * smoothstep(140., 80., -p.z));
+  gl_FragColor = vec4(seen, (1. - lawn) * damp * clamp(f * 1.5 + .05, 0., .85) * smoothstep(140., 80., -p.z));
 }`;
 
 const BRIGHT = /* glsl */ `
