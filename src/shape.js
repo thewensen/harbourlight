@@ -42,8 +42,8 @@ export class Shape {
   /** Flat polygon (flat rings in metres) facing up at height y. */
   flat(rings, y, info) {
     const v = rings.map((r) => { const o = []; for (let i = 0; i < r.length; i += 2) o.push(new THREE.Vector2(r[i], r[i + 1])); return o; });
-    const all = v.flat();
-    for (const f of THREE.ShapeUtils.triangulateShape(v[0], v.slice(1)))
+    const faces = THREE.ShapeUtils.triangulateShape(v[0], v.slice(1)), all = v.flat(); // in this order: it drops a last point that repeats the first, and counts without it
+    for (const f of faces)
       this.tri(...f.map((i) => [all[i].x, y, all[i].y]), [0, 1, 0], info && f.map(() => info));
     return this;
   }

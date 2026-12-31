@@ -147,6 +147,16 @@ def rings(p):
     return [flat(list(p.exterior.coords)[:-1])] + [flat(list(h.coords)[:-1]) for h in p.interiors if Polygon(h).area > 2]
 
 
+def mend(r):
+    """Rounding to decimetres can make an outline cross itself, which the game would draw spilling over its neighbours. Split such a shape into sound ones."""
+    p = Polygon(list(zip(r[0][::2], r[0][1::2])), [list(zip(h[::2], h[1::2])) for h in r[1:]])
+    if p.is_valid:
+        return [r]
+    p = shapely.set_precision(shapely.make_valid(p, method="structure"), 1)
+    ints = lambda ring: [round(v) for q in list(ring.coords)[:-1] for v in q]
+    return [[ints(q.exterior)] + [ints(h) for h in q.interiors] for q in getattr(p, "geoms", [p]) if q.geom_type == "Polygon" and q.area > 100]
+
+
 def cells(g, size=250):
     """Split a big geometry into grid cells so the game can cull it."""
     out = []
@@ -154,7 +164,7 @@ def cells(g, size=250):
     for i in range(math.floor(bx0 / size), math.ceil(bx1 / size)):
         for j in range(math.floor(bz0 / size), math.ceil(bz1 / size)):
             c = g.intersection(box(i * size, j * size, (i + 1) * size, (j + 1) * size))
-            out += [rings(p) for p in polys(c)]
+            out += [q for p in polys(c) for q in mend(rings(p))]
     return out
 
 

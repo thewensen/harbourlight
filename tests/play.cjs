@@ -1,4 +1,4 @@
-// Plays the game in headless Chromium: node tests/play.cjs   (needs Playwright; writes screenshots to the folder in argv[2], if given; argv[3] = title, opening, menu, drones, desktop, traffic, swing, rewards, outfits, jobs, story, juno, missions, solid, cliffs, moves, sound, pacing, phone, memory or effects runs just that part)
+// Plays the game in headless Chromium: node tests/play.cjs   (needs Playwright; writes screenshots to the folder in argv[2], if given; argv[3] = title, opening, menu, drones, desktop, traffic, swing, rewards, outfits, jobs, story, juno, missions, ground, solid, cliffs, moves, sound, pacing, phone, memory or effects runs just that part)
 const { chromium, devices } = require('playwright'), fs = require('fs'), http = require('http'), path = require('path');
 const root = path.join(__dirname, '..'), out = process.argv[2], types = { '.js': 'text/javascript', '.html': 'text/html', '.json': 'application/json' };
 let failures = 0;
@@ -16,7 +16,7 @@ const check = (name, ok, note = '') => { if (!ok) failures++; console.log(ok ? '
     return page;
   };
   const only = process.argv[3];
-  for (const [name, run] of [['title', titleTest], ['opening', openingTest], ['menu', menuTest], ['drones', dronesTest], ['desktop', desktop], ['traffic', trafficTest], ['swing', swingTest], ['stunts', stuntsTest], ['surprises', surprisesTest], ['rewards', rewardsTest], ['outfits', outfitsTest], ['jobs', jobsTest], ['story', storyTest], ['juno', junoTest], ['missions', missionsTest], ['solid', solidTest], ['cliffs', cliffsTest], ['moves', movesTest], ['sound', soundTest], ['pacing', pacingTest], ['phone', phoneTest], ['memory', memoryTest], ['effects', effectsTest]]) if (!only || only === name) await run();
+  for (const [name, run] of [['title', titleTest], ['opening', openingTest], ['menu', menuTest], ['drones', dronesTest], ['desktop', desktop], ['traffic', trafficTest], ['swing', swingTest], ['stunts', stuntsTest], ['surprises', surprisesTest], ['rewards', rewardsTest], ['outfits', outfitsTest], ['jobs', jobsTest], ['story', storyTest], ['juno', junoTest], ['missions', missionsTest], ['ground', groundTest], ['solid', solidTest], ['cliffs', cliffsTest], ['moves', movesTest], ['sound', soundTest], ['pacing', pacingTest], ['phone', phoneTest], ['memory', memoryTest], ['effects', effectsTest]]) if (!only || only === name) await run();
   await browser.close(); server.close(); process.exit(failures ? 1 : 0);
 
   async function titleTest() {
@@ -450,6 +450,21 @@ R.climb = []; for (const [x, z, yaw] of [[-56, -120, 3.1], [-205, 420, 0], [60, 
   await page.evaluate(() => { const J = game.jobs; J.begin(J.jobs[0]); for (let i = 0; i < 10; i++) game.step(1 / 60); }); await snap('jobs-parcel');
   await page.evaluate(() => { pilot(game.jobs.jobs[0]); for (let i = 0; i < 70; i++) game.step(1 / 60); }); check('the result opens after a delivery', await page.evaluate(() => game.jobs.open)); await snap('jobs-result');
   check('no page errors', !page.errors.length, page.errors.join('\n')); await page.close();
+  }
+
+  // every shape of ground is drawn as big as its outline: more means that it spills over its neighbours, such as paving over a lawn
+  async function groundTest() {
+  const page = await open({ viewport: { width: 640, height: 360 } }); await page.evaluate(() => { window.requestAnimationFrame = () => 0; });
+  const r = await page.evaluate(async () => {
+    const { Shape } = await import('./src/shape.js'), d = await (await fetch('data/city.json')).json(), area = (r) => { let a = 0; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) a += r[j] * r[i + 1] - r[i] * r[j + 1]; return Math.abs(a / 2); }, bad = []; let n = 0;
+    for (const k of ['road', 'pave', 'grass', 'plaza', 'kerb', 'granite', 'bed', 'ballast', 'martin', 'mall', 'land', 'farLand', 'farPark']) for (const rings of d[k]) {
+      const r = rings.map((q) => q.map((v) => v / 10)), { p } = new Shape().flat(r, 0), want = r.reduce((s, q, i) => (i ? s - area(q) : area(q)), 0); let got = 0; n++;
+      for (let i = 0; i < p.length; i += 9) got += Math.abs((p[i + 3] - p[i]) * (p[i + 8] - p[i + 2]) - (p[i + 6] - p[i]) * (p[i + 5] - p[i + 2])) / 2;
+      if (Math.abs(got - want) > 2) bad.push([k, ...r[0].slice(0, 2), Math.round(want), Math.round(got)].join(' '));
+    }
+    return { n, bad };
+  });
+  check('no patch of ground spills over its neighbours', r.n > 3000 && !r.bad.length, `${r.n} shapes, ${r.bad.length} wrong: ${r.bad.slice(0, 5).join('; ')}`); check('no errors on the ground', !page.errors.length, page.errors.join('\n')); await page.close();
   }
 
   async function solidTest() {
